@@ -2661,10 +2661,13 @@ document.addEventListener("click", e => { if (e.target.closest('[data-go="add"]'
 $app.innerHTML = `<div class="spinner"></div>`;
 // ---------- Rückfahrt: nach dem Anlegen anbieten (Start und Ziel getauscht) ----------
 let RET = null;   // { tripId?, routine?, from, to, after, reg? }
+const distKm = (a, b) => Math.hypot((a.lat - b.lat) * 111.32, (a.lon - b.lon) * 111.32 * Math.cos(a.lat * Math.PI / 180));
 function offerReturn(o) {
   if (!o.from || !o.to || plainStop(o.from.name) === plainStop(o.to.name)) return;
   // regelmäßig: nur einmal anbieten – nicht nach einer Änderung und nicht, wenn es den Rückweg schon gibt
-  if (o.reg && (W?.replaceR || ROUTINES.some(r => plainStop(r.from) === plainStop(o.to.name) && plainStop(r.to) === plainStop(o.from.name)))) return;
+  // gleicher Ort auch bei anderem Namen („Trebbin, Schule“ = Haltestelle „Trebbin, Markt“): Name oder weniger als 1 km Abstand
+  const near = (a, b) => (a?.name && b?.name && plainStop(a.name) === plainStop(b.name)) || (a?.lat != null && b?.lat != null && distKm(a, b) < 1);
+  if (W?.isReturn || (o.reg && (W?.replaceR || ROUTINES.some(r => near(r.fromPl || { name: r.from }, o.to) && near(r.toPl || { name: r.to }, o.from))))) return;
   RET = o;
 }
 const retCard = (match) => !RET || !match ? "" : `<section class="card ret-card"><div class="k">Rückfahrt</div>
@@ -2673,7 +2676,7 @@ const retCard = (match) => !RET || !match ? "" : `<section class="card ret-card"
 function bindRet() {
   $app.querySelector("[data-retno]")?.addEventListener("click", () => { RET = null; render(); });
   $app.querySelector("[data-retgo]")?.addEventListener("click", () => {
-    const o = RET; RET = null; startWizard(); W.rFrom = o.to; W.rTo = o.from;
+    const o = RET; RET = null; startWizard(); W.rFrom = o.to; W.rTo = o.from; W.isReturn = true;   // das ist schon der Rückweg: danach keinen weiteren anbieten
     if (o.reg) { W.regIntent = true; W.reg = { name: o.reg.name ? `${o.reg.name} zurück` : "", days: o.reg.days, kind: o.reg.kind || "fix", at: o.reg.at || "17:00", from: o.reg.from || "16:00", to: o.reg.to || "18:00", hol: o.reg.hol !== false, wmode: o.reg.wmode || "dep", wt: { ...(o.reg.wt || {}) } }; W.step = "regsetup"; }
     else { W.when = Math.max(Date.now(), (o.after || Date.now()) + 2 * 3600e3); W.step = "route"; W.retNote = "Start und Ziel sind getauscht – wähle noch die Uhrzeit."; }
     go("add"); });
