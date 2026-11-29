@@ -572,6 +572,15 @@ function weekText(w) {
   return Object.entries(by).sort((a, b) => a[1][0] - b[1][0]).map(([t, ds]) => `${daysText(ds)} ${t}`).join(" · ");
 }
 const weekWord = w => (w.mode === "arr" ? "Ankunft" : "Abfahrt");
+// „Ankunft bis“: die Verbindungen, die kurz vor der Zeit ankommen – keine, die mitten in der Nacht losfahren,
+// und keine, die früher los- und trotzdem nicht früher ankommen als eine andere (dann lieber länger schlafen)
+function arrPick(c, by, after = null) {
+  const arr = x => Date.parse(x.legs[x.legs.length - 1].to.plan), dep = x => Date.parse(x.legs[0].from.plan);
+  let l = c.filter(x => arr(x) <= by + MIN && dep(x) > Date.now() - MIN && (after == null || arr(x) > after + MIN));
+  l = l.filter(x => !l.some(y => y !== x && dep(y) > dep(x) && arr(y) <= arr(x)));
+  const near = l.filter(x => arr(x) >= by - 60 * MIN && dep(x) >= by - 3 * 60 * MIN);
+  return (near.length >= 2 ? near : l.slice(-2)).slice(-6);
+}
 // Geführte Eingabe: aus gespeicherten Werten (neu, ändern, Rückweg) die Schritt-Felder ableiten
 function regNorm(R) {
   if (R.g) return R;
@@ -596,12 +605,14 @@ function regToRoute() {
     const one = new Set(Object.values(wt)).size === 1;   // am Ende doch überall gleich: eine feste Verbindung
     if (R.diff && !one) { R.kind = "week"; R.wmode = R.mode; R.wt = wt; } else { R.kind = "fix"; R.wt = {}; R.at = Object.values(wt)[0]; }
   }
-  W.byArr = R.kind === "fix" && R.mode === "arr";
-  // Suche am nächsten Fahrtag zur gewählten Zeit (bei Abfahrt ein paar Minuten vorher, damit die Verbindung sicher dabei ist)
+  regWhen(); W.regPreset = true; W.step = "route"; render();
+}
+// Suchzeit aus der regelmäßigen Fahrt: nächster Fahrtag zur gewählten Uhrzeit (bei Abfahrt ein paar Minuten vorher, damit die Verbindung sicher dabei ist)
+function regWhen() {
+  const R = W.reg; W.byArr = R.kind === "fix" && R.mode === "arr"; W.arrAfter = null;
   const [h, m] = (R.mode === "win" ? R.from : R.at).split(":").map(Number);
   for (let i = 0; i < 8; i++) { const d = new Date(); d.setDate(d.getDate() + i); d.setHours(h, m, 0, 0); const dow = ((d.getDay() + 6) % 7) + 1;
     if (R.days.includes(dow) && d.getTime() > Date.now() + 5 * MIN) { W.when = d.getTime() - (W.byArr ? 0 : 10 * MIN); break; } }
-  W.regPreset = true; W.step = "route"; render();
 }
 function routineRow(r) {
   const open = R_OPEN === r.id, nx = r.next, tm = r.week ? `${weekWord(r.week)} ${weekText(r.week)}` : r.win ? `${r.win[0]}–${r.win[1]}` : r.dep;
@@ -2150,7 +2161,8 @@ function renderWizard() {
       if (W.regIntent && W.reg?.kind === "win") return saveWindowRoutine();
       if (W.regIntent && W.reg?.kind === "week") return saveWeekRoutine();     // Wochenplan: Verbindung wird je Tag gesucht   // Zeitfenster: keine einzelne Verbindung nötig
       if (W.quick) W.when = Date.now();
-      W.conns = null; W.error = ""; W.fav = null; W.step = "conns"; render(); };
+      if (W.regIntent && W.reg?.kind === "fix") regWhen();   // nach „Früher/Später“ und Zurück wieder von der eigentlichen Uhrzeit aus suchen
+      W.arrAfter = null; W.conns = null; W.error = ""; W.fav = null; W.step = "conns"; render(); };
     // Favorit antippen → Tag wählen → suchen (etwas vor der üblichen Uhrzeit, damit sie sicher dabei ist)
     const favSearch = (f, ms) => { W.when = Math.max(Date.now(), ms - 15 * MIN); W.rFrom = f.from; W.rTo = f.to; W.fav = f; W.favOpen = null; W.cal = null; W.conns = null; W.error = ""; W.step = "conns"; render(); };
     $app.querySelectorAll("[data-fav]").forEach(b => b.onclick = () => { const i = +b.dataset.fav; W.favOpen = W.favOpen === i ? null : i; W.cal = null; render(); });
@@ -2193,7 +2205,7 @@ function renderWizard() {
       : ph === "pre" ? `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}&arrive=1&time=${encodeURIComponent(new Date(W.arrBy || K.latest).toISOString())}`
       : `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}${!K && W.byArr ? "&arrive=1" : ""}${REGIONAL ? "&regional=1" : ""}&time=${encodeURIComponent(new Date(ph === "post" ? (W.postWhen || Date.parse(K.last.arr) - MIN) : W.when).toISOString())}`)
       .then(c => { if (ph === "pre" && W.depMin) c = c.filter(x => Date.parse(x.legs[x.legs.length - 1].to.plan) <= K.latest + MIN && Date.parse(x.legs[0].from.plan) >= W.depMin).slice(0, 4);   // spätere, die den festen Zug noch erreichen
-        else if (!K && W.byArr) c = c.filter(x => Date.parse(x.legs[x.legs.length - 1].to.plan) <= W.when + MIN && Date.parse(x.legs[0].from.plan) > Date.now() - MIN).slice(-6);   // Ankunft bis: die spätesten passenden
+        else if (!K && W.byArr) c = arrPick(c, W.when, W.arrAfter);
         if (REGIONAL) c = c.filter(x => !x.legs.some(l => isFVc(l)));
         if (ph === "pre" && !W.depMin) {   // alle, die den festen Zug noch erreichen – früher UND später als bisher, die nächstgelegenen zur bisherigen Abfahrt
           const ref = Date.parse(W.ref.dep), max = W.depMax || Infinity;
@@ -2207,11 +2219,15 @@ function renderWizard() {
     if (ec && ph === "pre") ec.onclick = () => { const a = Math.min(...W.conns.map(c => Date.parse(c.legs[c.legs.length - 1].to.plan))), d = Math.min(...W.conns.map(c => Date.parse(c.legs[0].from.plan)));
       if (Number.isFinite(d)) { W.arrBy = a - MIN; W.depMax = d - MIN; } else { W.arrBy = null; W.depMax = W.depMin ? W.depMin - MIN : null; }
       W.depMin = null; W.conns = null; render(); };
+    else if (ec && W.byArr && !K) ec.onclick = () => { const a = Math.min(...W.conns.map(c => Date.parse(c.legs[c.legs.length - 1].to.plan)));
+      W.when = Number.isFinite(a) ? a - MIN : W.when - 60 * MIN; W.arrAfter = null; W.conns = null; render(); };   // Ankunft bis: vor der frühesten gezeigten Ankunft
     else if (ec) ec.onclick = () => { const first = W.conns[0] ? Date.parse(W.conns[0].legs[0].from.plan) : W.when; W.when = Math.max(Date.now(), Math.min(W.when, first) - 60 * MIN); W.conns = null; render(); };
     document.getElementById("bufC")?.addEventListener("click", () => { W.buf = !W.buf; W.conns = null; render(); });
     const lc = document.getElementById("laterC");
     if (lc && ph === "pre") lc.onclick = () => { const d = Math.max(...W.conns.map(c => Date.parse(c.legs[0].from.plan))); W.depMin = (Number.isFinite(d) ? d : Date.parse(W.ref.dep)) + MIN; W.arrBy = null; W.depMax = null; W.conns = null; render(); };
     else if (lc && ph === "post") lc.onclick = () => { W.postWhen = Date.parse(W.conns[W.conns.length - 1].legs[0].from.plan) + MIN; W.conns = null; render(); };
+    else if (lc && W.byArr && !K) lc.onclick = () => { const a = Math.max(...W.conns.map(c => Date.parse(c.legs[c.legs.length - 1].to.plan)));
+      W.arrAfter = a; W.when = a + 60 * MIN; W.conns = null; render(); };   // Ankunft bis: die nächsten, die später ankommen
     else if (lc) lc.onclick = () => { W.when = Date.parse(W.conns[W.conns.length - 1].legs[0].from.plan) + MIN; W.conns = null; render(); };
     $app.querySelectorAll("[data-c]").forEach(b => b.onclick = () => pickConnection(W.conns[+b.dataset.c]));
     document.getElementById("otherTime")?.addEventListener("click", () => { W.step = "route"; W.conns = null; render(); });
