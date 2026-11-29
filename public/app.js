@@ -990,6 +990,9 @@ function optionsBlock(t) {
   if (t.win && !t.win.picked && t.phase === "before") return `${sosButton(t)}${windowCard(t)}`;
   // Plan B erst, wenn es live Abweichungen gibt (knapp, gefährdet, verpasst) – vorher passt man die Fahrt über „Ändern“ an
   if (!busy && OPT_OPEN !== t.id && (planOnly(t) || !["WATCH", "RISK", "LOST"].includes(t.status))) return "";
+  // Schon im letzten Zug, kein Umstieg mehr offen: eine Verspätung lässt sich dann nicht mehr umgehen – kein Plan B
+  const lastL = t.legs[t.legs.length - 1], inLast = lastL && Date.parse(lastL.dep.rt || lastL.dep.plan) <= Date.now() && !(t.transfers || []).some(x => x.status !== "DONE");
+  if (!busy && inLast && t.status !== "LOST") return "";
   const st = planOnly(t) ? "OK" : t.status, k = t.transfers.findIndex(x => x.status !== "DONE" && x.alt?.length), nAlt = k >= 0 ? (() => { const L = t.transfers[k].alt, h = dupAlts(L, bestIdx(L, t.plan.dep)); return L.filter((a, i) => !h.has(i) && !infeasible(a) && a.kind !== "asplanned" && betterAlt(a, t.transfers[k], t)).length; })() : 0;
   const tone = st === "LOST" ? "bad" : st === "RISK" ? "risk" : st === "WATCH" ? "watch" : "calm";
   const sub = st === "LOST" ? "Anschluss weg – so kommst du weiter" : st === "RISK" ? "Anschluss gefährdet – Möglichkeiten ansehen" : st === "WATCH" ? (t.transfers.some(x => x.status === "WATCH") ? "Umstieg knapp – Möglichkeiten ansehen" : "Verspätung – Möglichkeiten ansehen") : "Andere Verbindung suchen";
