@@ -259,7 +259,7 @@ function renderList(active) {
   const grouped = list => list.map((x, i) => `${!i || dayHead(list[i - 1]) !== dayHead(x) ? `<li class="day-sub">${esc(dayHead(x))}</li>` : ""}${row(x)}`).join("");
   const row = x => x.pend
     ? `<li class="crow-li"><button data-ropenr="${x.r.id}" class="crow pend"><span class="sdot d-pend"></span>
-      <span class="tr-main"><b>${x.r.win ? `${esc(x.r.win[0])}–${esc(x.r.win[1])}` : hm(x.r.next.at)} ↻ ${esc(x.r.name)}</b>${x.r.win ? `<span class="muted small">eine Fahrt in diesem Zeitfenster</span>` : ""}</span>
+      <span class="tr-main"><b>${x.r.win ? `${esc(x.r.win[0])}–${esc(x.r.win[1])}` : x.r.next.arrBy ? `an ${esc(x.r.next.arrBy)}` : x.r.week ? `ab ${esc(x.r.next.time || hm(x.r.next.at))}` : hm(x.r.next.at)} ↻ ${esc(x.r.name)}</b>${x.r.win ? `<span class="muted small">eine Fahrt in diesem Zeitfenster</span>` : x.r.next.arrBy ? `<span class="muted small">Verbindung zur Ankunft suche ich kurz vorher</span>` : ""}</span>
       <span class="tr-state small">${pendText(x.r)}</span></button></li>`
     : `<li class="crow-li"><button data-open="${x.t.id}" class="crow"><span class="sdot d-${planOnly(x.t) ? "PLAN" : x.t.status}"></span>
       <span class="tr-main"><b>${hm(x.t.legs[0].dep.rt)} ${x.t.follow === true ? "👀 " : ""}${x.t.rname ? `↻ ${esc(x.t.rname)}` : `${esc(cleanStop(x.t.legs[0].dep.name))} → ${esc(cleanStop(x.t.legs[x.t.legs.length - 1].arr.name))}`}</b></span>
@@ -540,6 +540,16 @@ async function saveWindowRoutine() {
     W = null; go("routines");
   } catch (e) { if (!W) return; W.busy = null; W.error = e.message; render(); }
 }
+async function saveWeekRoutine() {
+  const R = W.reg; W.busy = "Wird gespeichert …"; render();
+  try {
+    const r = await api("/api/routines", { method: "POST", body: { from: W.rFrom, to: W.rTo, name: R.name.trim(), days: R.days, week: { mode: R.wmode === "arr" ? "arr" : "dep", t: R.wt }, ticket: "flex", holidays: R.hol, minT: MINT, replace: W.replaceR || undefined } });
+    ROUTINES = await api("/api/routines").catch(() => ROUTINES);
+    flash = `Gespeichert: „${r.name}“, ${weekWord(r.week)} ${weekText(r.week)}. Die Fahrt erscheint jeweils kurz vorher auf der Startseite.`;
+    if (!W.retNo) offerReturn({ routine: r.id, from: W.rFrom, to: W.rTo, reg: { name: r.name, days: r.days, hol: r.holidays, kind: "week", wmode: "dep", wt: Object.fromEntries(r.days.map(d => [d, "16:00"])) } });
+    W = null; go("routines");
+  } catch (e) { if (!W) return; W.busy = null; W.error = e.message; render(); }
+}
 // Frage „Fährst du das regelmäßig?“ nur bei einer neuen, einzelnen Reise
 const canRegular = () => !!W && !W.editId && !W.multi && !W.quick && W.legs?.length > 0 && (W.regIntent || !ROUTINES.some(r => plainStop(r.from) === plainStop(W.legs[0].from.name) && plainStop(r.to) === plainStop(W.legs[W.legs.length - 1].to.name)));
 // ---------- Regelmäßige Fahrten ----------
@@ -556,27 +566,46 @@ function daysText(d) {
 const dateWord = date => { const d = new Date(`${date}T12:00:00Z`), t = new Date(), f = x => x.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
   const tm = new Date(Date.now() + 864e5); return date === f(t) ? "heute" : date === f(tm) ? "morgen" : d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }); };
 const dayChips = (sel, attr) => `<div class="chips days">${DOW.map((n, i) => `<button class="chip" ${attr}="${i + 1}" aria-pressed="${sel.includes(i + 1)}">${n}</button>`).join("")}</div>`;
+// Wochenplan: Zeiten je Tag kurz zusammenfassen, z. B. „Mo–Do 07:40 · Fr 06:50“
+function weekText(w) {
+  const by = {}; for (const [d, t] of Object.entries(w.t)) (by[t] ||= []).push(+d);
+  return Object.entries(by).sort((a, b) => a[1][0] - b[1][0]).map(([t, ds]) => `${daysText(ds)} ${t}`).join(" · ");
+}
+const weekWord = w => (w.mode === "arr" ? "Ankunft" : "Abfahrt");
+// Eingabe des Wochenplans: eine Zeile je Tag, leer = an dem Tag keine Fahrt
+function weekEditor(R) {
+  const n = Object.keys(R.wt).length, same = new Set(Object.values(R.wt)).size <= 1;
+  return `<div class="seg seg2" style="margin-top:10px"><button data-rwm="dep" aria-pressed="${R.wmode !== "arr"}"><b>Abfahrt ab</b><span>losfahren um …</span></button>
+      <button data-rwm="arr" aria-pressed="${R.wmode === "arr"}"><b>Ankunft bis</b><span>da sein um …</span></button></div>
+    <ul class="week-ed">${DOW.map((nm, i) => { const d = i + 1, t = R.wt[d];
+      return `<li><b>${nm}</b>${t ? `<input type="time" data-rwt="${d}" value="${esc(t)}" aria-label="${nm}"><button class="chip" data-rwx="${d}" aria-label="${nm} ohne Fahrt">✕</button>`
+        : `<button class="chip quiet-chip" data-rwadd="${d}">+ Fahrt</button>`}</li>`; }).join("")}</ul>
+    ${n > 1 && !same ? `<button class="btn sec mini" id="rwAll" style="margin:2px 0 6px">Erste Uhrzeit für alle Tage übernehmen</button>` : ""}
+    <p class="small muted" style="margin:4px 0 0">${R.wmode === "arr" ? "Ich suche an jedem Tag die Verbindung, mit der du pünktlich ankommst." : "Ich suche an jedem Tag die erste Verbindung ab dieser Uhrzeit."}</p>`;
+}
 function routineRow(r) {
-  const open = R_OPEN === r.id, nx = r.next, tm = r.win ? `${r.win[0]}–${r.win[1]}` : r.dep;
-  const nextTxt = nx ? `${dateWord(nx.date)} ${r.win ? tm : hm(nx.at)}` : "";
+  const open = R_OPEN === r.id, nx = r.next, tm = r.week ? `${weekWord(r.week)} ${weekText(r.week)}` : r.win ? `${r.win[0]}–${r.win[1]}` : r.dep;
+  const nextTxt = nx ? `${dateWord(nx.date)}${nx.arrBy ? "," : ""} ${r.win ? tm : nx.arrBy ? `Ankunft ${nx.arrBy}` : r.week ? `ab ${nx.time || hm(nx.at)}` : hm(nx.at)}` : "";
   const state = r.paused ? `<span class="badge">pausiert</span>` : nx ? `nächste: <b>${esc(nextTxt)}</b>` : "keine Fahrt in den nächsten 3 Wochen";
   const off = !r.paused && r.todayOff && r.todayOff !== "kein Fahrtag" ? ` · heute nicht (${esc(r.todayOff)})` : "";
   const t0 = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
   return `<div class="rrow ${open ? "open" : ""}" id="r-${r.id}"><button class="rhead" data-ropen="${r.id}" aria-expanded="${open}">
-      <span class="tr-main"><b>↻ ${esc(r.name)}</b><span class="small muted">${daysText(r.days)} · ${esc(tm)} · ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))}</span>
+      <span class="tr-main"><b>↻ ${esc(r.name)}</b><span class="small muted">${r.week ? "" : `${daysText(r.days)} · `}${esc(tm)} · ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))}</span>
       <span class="small">${state}${off}</span></span><span class="chev">${open ? "▴" : "▾"}</span></button>
     ${open ? `<div class="rbody">
-      ${nx && !r.paused ? `<p class="small explain">Am Fahrtag lege ich die Fahrt ${leadTxt(r)} vorher selbst an – du musst nichts tun. ${Date.parse(nx.at) - leadMs(r) <= Date.now() ? `Die Fahrt ${esc(nextTxt)} ist schon angelegt, du findest sie auf der Startseite.` : `Nächste: ${esc(nextTxt)}, Überwachung ab ${hm(new Date(Date.parse(nx.at) - leadMs(r)).toISOString())}.`}${r.win ? " Im Zeitfenster schlage ich dir die passenden Fahrten vor; die erste nehme ich, wenn du nichts wählst." : ""}</p>` : ""}
+      ${nx && !r.paused ? `<p class="small explain">Am Fahrtag lege ich die Fahrt ${leadTxt(r)} vorher selbst an – du musst nichts tun. ${Date.parse(nx.at) - leadMs(r) <= Date.now() ? `Die Fahrt ${esc(nextTxt)} ist schon angelegt, du findest sie auf der Startseite.` : `Nächste: ${esc(nextTxt)}, Überwachung ab ${hm(new Date(Date.parse(nx.at) - leadMs(r)).toISOString())}.`}${r.win ? " Im Zeitfenster schlage ich dir die passenden Fahrten vor; die erste nehme ich, wenn du nichts wählst." : ""}${r.week ? " Die passende Verbindung suche ich an jedem Tag neu." : ""}</p>` : ""}
+      ${r.week ? `<p class="small muted" style="margin:0 0 2px">Wochenplan (${r.week.mode === "arr" ? "Ankunft bis" : "Abfahrt ab"})</p>
+      <table class="week-tab">${DOW.map((nm, i) => r.week.t[i + 1] ? `<tr><td style="padding-right:12px"><b>${nm}</b></td><td>${esc(r.week.t[i + 1])}</td></tr>` : "").join("")}</table>` : `
       <p class="small muted" style="margin:0 0 2px">${r.win ? "Zeitfenster (Abfahrt)" : "Verbindung"}</p>
       ${r.win ? `<div class="win-row"><input type="time" id="rwf-${r.id}" data-rwin="${r.id}" value="${esc(r.win[0])}" aria-label="von"><span>bis</span><input type="time" id="rwt-${r.id}" data-rwin="${r.id}" value="${esc(r.win[1])}" aria-label="bis"></div>`
         : `<p class="small" style="margin:0 0 4px">${esc(r.dep)} ab ${esc(cleanStop(r.from))} · ${esc(r.label)}${r.via?.length ? `<br><span class="muted">Umstieg: ${r.via.map(v => `${esc(cleanStop(v.at))}${v.platform ? ` (${esc(platWord(v, v.platform))})` : ""} → ${esc(v.label)}`).join(", ")}</span>` : ""}</p>`}
-      <p class="small muted" style="margin:8px 0 0">Fahrtage</p>${dayChips(r.days, `data-rday="${r.id}" data-d`)}
+      <p class="small muted" style="margin:8px 0 0">Fahrtage</p>${dayChips(r.days, `data-rday="${r.id}" data-d`)}`}
       <label class="small chk"><input type="checkbox" data-rhol="${r.id}" ${r.holidays ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
       <p class="small muted" style="margin:10px 0 2px">Aussetzen (z. B. Urlaub, Ferien)</p>
       <div class="win-row"><input type="date" id="rsf-${r.id}" min="${t0}" value="${nx ? nx.date : t0}" aria-label="von"><span>bis</span><input type="date" id="rst-${r.id}" min="${t0}" value="${nx ? nx.date : t0}" aria-label="bis"></div>
       <button class="btn sec mini" data-rrange="${r.id}" style="margin:6px 0 0">Diese Tage aussetzen</button>
       ${r.skip.length ? `<p class="small" style="margin:6px 0 0">Ausgesetzt: ${skipChips(r)}</p>` : ""}
-      <button class="btn sec" data-rchange="${r.id}" style="margin:14px 0 8px">Zeit oder Strecke ändern</button>
+      <button class="btn sec" data-rchange="${r.id}" style="margin:14px 0 8px">${r.week ? "Wochenplan oder Strecke ändern" : "Zeit oder Strecke ändern"}</button>
       <div class="mini-row"><button class="btn sec mini" data-rname="${r.id}">Umbenennen</button>
         <button class="btn sec mini" data-rshare="${r.id}">↗ Teilen</button>
         <button class="btn sec mini" data-rpause="${r.id}">${r.paused ? "Wieder überwachen" : "Pausieren"}</button>
@@ -627,7 +656,8 @@ function changeRoutine(r) {
   if (!r) return;
   startWizard(); W.regIntent = true; W.step = "regsetup"; W.replaceR = r.id; W.rFrom = r.fromPl; W.rTo = r.toPl;
   const [h, m] = (r.win ? r.win[0] : r.dep).split(":").map(Number), pad = x => String(x).padStart(2, "0");
-  W.reg = { name: r.name, days: [...r.days], kind: r.win ? "win" : "fix", at: r.dep, from: r.win ? r.win[0] : r.dep, to: r.win ? r.win[1] : `${pad(Math.min(23, h + 1))}:${pad(m)}`, hol: r.holidays };
+  W.reg = { name: r.name, days: [...r.days], kind: r.week ? "week" : r.win ? "win" : "fix", at: r.dep, from: r.win ? r.win[0] : r.dep, to: r.win ? r.win[1] : `${pad(Math.min(23, h + 1))}:${pad(m)}`, hol: r.holidays,
+    wmode: r.week?.mode || "dep", wt: { ...(r.week?.t || {}) } };
   go("add");
 }
 // In den Einstellungen einer Reise: „Regelmäßig überwachen“
@@ -637,7 +667,7 @@ function routineForm(t) {
   if (r) {
     const date = new Date(t.legs[0].dep.plan).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }), dw = dateWord(date);
     return `<div class="rform"><p class="k" style="margin:14px 0 4px">Regelmäßig: ${esc(r.name)}</p>
-      <p class="small muted" style="margin:0 0 6px">${daysText(r.days)} · ${r.win ? `${esc(r.win[0])}–${esc(r.win[1])}` : esc(r.dep)} · ${r.paused ? "pausiert" : "wird überwacht"}</p>
+      <p class="small muted" style="margin:0 0 6px">${r.week ? `${weekWord(r.week)} ${esc(weekText(r.week))}` : `${daysText(r.days)} · ${r.win ? `${esc(r.win[0])}–${esc(r.win[1])}` : esc(r.dep)}`} · ${r.paused ? "pausiert" : "wird überwacht"}</p>
       ${t.phase === "before" ? `<button class="btn sec small-btn" data-rskip="${r.id}|${date}">${dw === "heute" || dw === "morgen" ? `${dw[0].toUpperCase()}${dw.slice(1)}` : `Am ${dw}`} nicht fahren</button>` : ""}
       <div class="mini-row"><button class="btn sec mini" data-rpause="${r.id}">${r.paused ? "Wieder überwachen" : "Pausieren (z. B. Urlaub)"}</button>
       <button class="btn danger mini" data-rstop="${r.id}">Regelmäßig beenden</button></div></div>`;
@@ -1928,28 +1958,41 @@ function renderWizard() {
 
   if (W.step === "regsetup") {
     // Neue regelmäßige Fahrt: zuerst Titel, Tage und Zeit – dann die Haltestellen
-    const R = W.reg;
+    const R = W.reg; R.wt ||= {}; R.wmode ||= "dep";
     $app.innerHTML = `<p class="steps">${W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt"}</p>
       ${W.replaceR ? `<p class="small muted" style="margin:0 0 8px">Ändere, was du möchtest – beim Speichern ersetzt das die bisherige Fassung (gilt für alle künftigen Fahrten).</p>` : ""}
       <label class="k" for="rsName">Titel</label>
       <input class="txt" id="rsName" maxlength="40" placeholder="z. B. Schule oder Arbeit" value="${esc(R.name)}">
-      <p class="k" style="margin:14px 0 4px">An welchen Tagen?</p>${dayChips(R.days, "data-rsd")}
       <p class="k" style="margin:14px 0 4px">Wann?</p>
-      <div class="seg seg2"><button data-rsk="fix" aria-pressed="${R.kind === "fix"}"><b>Feste Abfahrt</b><span>immer dieselbe Verbindung</span></button>
-        <button data-rsk="win" aria-pressed="${R.kind === "win"}"><b>Zeitfenster</b><span>alle Fahrten von–bis</span></button></div>
+      <div class="seg"><button data-rsk="fix" aria-pressed="${R.kind === "fix"}"><b>Feste Zeit</b><span>jeden Tag gleich</span></button>
+        <button data-rsk="win" aria-pressed="${R.kind === "win"}"><b>Zeitfenster</b><span>alle von–bis</span></button>
+        <button data-rsk="week" aria-pressed="${R.kind === "week"}"><b>Je Tag anders</b><span>Wochenplan</span></button></div>
+      ${R.kind === "week" ? weekEditor(R)
+        : `<p class="k" style="margin:14px 0 4px">An welchen Tagen?</p>${dayChips(R.days, "data-rsd")}
       ${R.kind === "win" ? `<div class="win-row"><input type="time" id="rsFrom" value="${esc(R.from)}"><span>bis</span><input type="time" id="rsTo" value="${esc(R.to)}"></div>`
-        : `<div class="win-row"><span>ab ca.</span><input type="time" id="rsAt" value="${esc(R.at)}"></div>`}
+        : `<div class="win-row"><span>ab ca.</span><input type="time" id="rsAt" value="${esc(R.at)}"></div>`}`}
       <label class="small chk"><input type="checkbox" id="rsHol" ${R.hol ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
       ${err}<button class="btn big-btn" id="rsNext">Weiter: Haltestellen wählen</button>${back}`;
     const keep = () => { R.name = document.getElementById("rsName").value; R.at = document.getElementById("rsAt")?.value || R.at;
-      R.from = document.getElementById("rsFrom")?.value || R.from; R.to = document.getElementById("rsTo")?.value || R.to; R.hol = document.getElementById("rsHol").checked; };
+      R.from = document.getElementById("rsFrom")?.value || R.from; R.to = document.getElementById("rsTo")?.value || R.to; R.hol = document.getElementById("rsHol").checked;
+      $app.querySelectorAll("[data-rwt]").forEach(i => { if (i.value) R.wt[i.dataset.rwt] = i.value; else delete R.wt[i.dataset.rwt]; }); };
     $app.querySelectorAll("[data-rsd]").forEach(b => b.onclick = () => { keep(); const d = +b.dataset.rsd; R.days = R.days.includes(d) ? R.days.filter(x => x !== d) : [...R.days, d].sort(); render(); });
-    $app.querySelectorAll("[data-rsk]").forEach(b => b.onclick = () => { keep(); R.kind = b.dataset.rsk; render(); });
+    $app.querySelectorAll("[data-rsk]").forEach(b => b.onclick = () => { keep(); R.kind = b.dataset.rsk;
+      // Wochenplan beim ersten Öffnen mit den bisher gewählten Tagen und der Uhrzeit vorbelegen
+      if (R.kind === "week" && !Object.keys(R.wt).length) for (const d of R.days) R.wt[d] = R.at;
+      if (R.kind !== "week" && Object.keys(R.wt).length) R.days = Object.keys(R.wt).map(Number).sort();
+      render(); });
+    $app.querySelectorAll("[data-rwm]").forEach(b => b.onclick = () => { keep(); R.wmode = b.dataset.rwm; render(); });
+    $app.querySelectorAll("[data-rwx]").forEach(b => b.onclick = () => { keep(); delete R.wt[b.dataset.rwx]; render(); });
+    $app.querySelectorAll("[data-rwadd]").forEach(b => b.onclick = () => { keep(); const d = +b.dataset.rwadd, prev = Object.keys(R.wt).map(Number).filter(x => x < d).pop();
+      R.wt[d] = R.wt[prev] || Object.values(R.wt)[0] || R.at; render(); });
+    document.getElementById("rwAll")?.addEventListener("click", () => { keep(); const t = R.wt[Object.keys(R.wt).sort()[0]]; for (const d of Object.keys(R.wt)) R.wt[d] = t; render(); });
     document.getElementById("rsNext").onclick = () => { keep();
+      if (R.kind === "week") { R.days = Object.keys(R.wt).map(Number).sort(); if (!R.days.length) { W.error = "Bitte mindestens für einen Tag eine Uhrzeit eintragen."; return render(); } }
       if (!R.days.length) { W.error = "Bitte mindestens einen Tag wählen."; return render(); }
       if (R.kind === "win" && !(R.to > R.from)) { W.error = "Das Ende des Zeitfensters muss nach dem Beginn liegen."; return render(); }
       // Suche am nächsten Fahrtag zur gewählten Zeit (ein paar Minuten vorher, damit die Verbindung sicher dabei ist)
-      const hhmm = R.kind === "win" ? R.from : R.at, [h, m] = hhmm.split(":").map(Number);
+      const hhmm = R.kind === "win" ? R.from : R.kind === "week" ? R.wt[R.days[0]] : R.at, [h, m] = hhmm.split(":").map(Number);
       for (let i = 0; i < 8; i++) { const d = new Date(); d.setDate(d.getDate() + i); d.setHours(h, m, 0, 0); const dow = ((d.getDay() + 6) % 7) + 1;
         if (R.days.includes(dow) && d.getTime() > Date.now() + 5 * MIN) { W.when = d.getTime() - 10 * MIN; break; } }
       W.regPreset = true; W.error = ""; W.step = "route"; render(); };
@@ -2018,13 +2061,13 @@ function renderWizard() {
       </section>
       <h3 class="sec-h" style="margin-top:22px">Oder selbst suchen: von wo nach wo?</h3>`}
 
-      ${W.regIntent && W.reg ? `<div class="reg-sum"><span>↻ <b>${esc(W.reg.name || "Neue regelmäßige Fahrt")}</b> · ${esc(daysText(W.reg.days))} · ${W.reg.kind === "win" ? `${esc(W.reg.from)}–${esc(W.reg.to)}` : `ab ${esc(W.reg.at)}`}</span><button class="link" id="regEdit">ändern</button></div>` : ""}
+      ${W.regIntent && W.reg ? `<div class="reg-sum"><span>↻ <b>${esc(W.reg.name || "Neue regelmäßige Fahrt")}</b> · ${W.reg.kind === "week" ? "" : `${esc(daysText(W.reg.days))} · `}${W.reg.kind === "win" ? `${esc(W.reg.from)}–${esc(W.reg.to)}` : W.reg.kind === "week" ? `${weekWord({ mode: W.reg.wmode })} ${esc(weekText({ t: W.reg.wt }))}` : `ab ${esc(W.reg.at)}`}</span><button class="link" id="regEdit">ändern</button></div>` : ""}
       ${W.retNote ? `<p class="small warn-t" style="margin:6px 2px 0">${esc(W.retNote)}</p>` : ""}
       ${stationField("rf", "Von", W.rFrom)}${W.rFrom && W.rTo ? `<button class="chip swap-chip" data-swap aria-label="Start und Ziel tauschen">⇅ Tauschen (Rückfahrt)</button>` : ""}${stationField("rt", "Nach", W.rTo)}
       ${(W.regIntent && W.reg) || W.quick ? "" : `<div class="seg tmode" role="group" aria-label="Zeit gilt für" style="margin:14px 0 6px;grid-template-columns:1fr 1fr"><button data-tmode="dep" aria-pressed="${!W.byArr}"><b>Abfahrt ab</b></button><button data-tmode="arr" aria-pressed="${!!W.byArr}"><b>Ankunft bis</b></button></div>${whenPicker("when")}
       <label class="small chk" style="margin-top:8px"><input type="checkbox" id="onlyReg" ${REGIONAL ? "checked" : ""}> Nur Nahverkehr (z. B. mit Deutschlandticket – ohne ICE/IC)</label>`}
       ${W.editId || W.quick ? "" : `<p class="small muted" style="margin:14px 0 4px">Zeit, die ich mindestens zum Umsteigen brauche</p>${minTChips()}`}
-      ${err}<button class="btn" id="go" ${W.rFrom && W.rTo ? "" : "disabled"}>${W.regIntent && W.reg?.kind === "win" ? "Speichern" : W.regIntent ? "Verbindung wählen" : "Verbindungen suchen"}</button>
+      ${err}<button class="btn" id="go" ${W.rFrom && W.rTo ? "" : "disabled"}>${W.regIntent && (W.reg?.kind === "win" || W.reg?.kind === "week") ? "Speichern" : W.regIntent ? "Verbindung wählen" : "Verbindungen suchen"}</button>
       ${W.regIntent || W.quick ? "" : `<button class="btn quiet" id="byTrain">Direkt aus der Abfahrtstafel wählen</button>`}
       ${W.editId || W.impOpen || W.regIntent || W.quick ? "" : `<button class="btn quiet" id="impOpen">Ticket schon gebucht? Foto oder Text einfügen …</button>`}${back}`;
     document.getElementById("impOpen")?.addEventListener("click", () => { W.impOpen = true; render(); scrollTo(0, 0); });
@@ -2061,7 +2104,8 @@ function renderWizard() {
     $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
     document.getElementById("regEdit")?.addEventListener("click", () => { W.step = "regsetup"; render(); });
     document.getElementById("go").onclick = () => {
-      if (W.regIntent && W.reg?.kind === "win") return saveWindowRoutine();   // Zeitfenster: keine einzelne Verbindung nötig
+      if (W.regIntent && W.reg?.kind === "win") return saveWindowRoutine();
+      if (W.regIntent && W.reg?.kind === "week") return saveWeekRoutine();     // Wochenplan: Verbindung wird je Tag gesucht   // Zeitfenster: keine einzelne Verbindung nötig
       if (W.quick) W.when = Date.now();
       W.conns = null; W.error = ""; W.fav = null; W.step = "conns"; render(); };
     // Favorit antippen → Tag wählen → suchen (etwas vor der üblichen Uhrzeit, damit sie sicher dabei ist)
@@ -2564,7 +2608,7 @@ function bindRet() {
   $app.querySelector("[data-retno]")?.addEventListener("click", () => { RET = null; render(); });
   $app.querySelector("[data-retgo]")?.addEventListener("click", () => {
     const o = RET; RET = null; startWizard(); W.rFrom = o.to; W.rTo = o.from;
-    if (o.reg) { W.regIntent = true; W.reg = { name: o.reg.name ? `${o.reg.name} zurück` : "", days: o.reg.days, kind: o.reg.kind || "fix", at: o.reg.at || "17:00", from: o.reg.from || "16:00", to: o.reg.to || "18:00", hol: o.reg.hol !== false }; W.step = "regsetup"; }
+    if (o.reg) { W.regIntent = true; W.reg = { name: o.reg.name ? `${o.reg.name} zurück` : "", days: o.reg.days, kind: o.reg.kind || "fix", at: o.reg.at || "17:00", from: o.reg.from || "16:00", to: o.reg.to || "18:00", hol: o.reg.hol !== false, wmode: o.reg.wmode || "dep", wt: { ...(o.reg.wt || {}) } }; W.step = "regsetup"; }
     else { W.when = Math.max(Date.now(), (o.after || Date.now()) + 2 * 3600e3); W.step = "route"; W.retNote = "Start und Ziel sind getauscht – wähle noch die Uhrzeit."; }
     go("add"); });
 }
@@ -2660,13 +2704,13 @@ async function shareConn(t, btn) {
   } catch (e) { alert(`Teilen ging nicht\n\n${e.message}`); }
   finally { if (btn) btn.disabled = false; }
 }
-const routineWhen = (R, legs) => `${daysText(R.days)} · ${R.win_to ? `alle Fahrten ${R.win_from}–${R.win_to}` : `ab ${R.dep}`}${R.holidays ? " · nicht an Feiertagen" : ""}`;
+const routineWhen = (R, legs) => R.week ? `${R.week.mode === "arr" ? "Ankunft bis" : "Abfahrt ab"} ${weekText(R.week)}${R.holidays ? " · nicht an Feiertagen" : ""}` : `${daysText(R.days)} · ${R.win_to ? `alle Fahrten ${R.win_from}–${R.win_to}` : `ab ${R.dep}`}${R.holidays ? " · nicht an Feiertagen" : ""}`;
 async function shareRoutine(r, btn) {
   if (!r) return; if (btn) btn.disabled = true;
   try {
     const { url } = await api(`/api/routines/${r.id}/share`, { method: "POST" });
     const head = `${cleanStop(r.from)} → ${cleanStop(r.to)}`;
-    const text = `Regelmäßige Fahrt: ${head}\n${daysText(r.days)} · ${r.win ? `alle Fahrten ${r.win[0]}–${r.win[1]}` : `ab ${r.dep} · ${r.label}`}\n\nIn Umstiegsheld übernehmen – dann wirst du an jedem Fahrtag gewarnt, wenn etwas nicht klappt:`;
+    const text = `Regelmäßige Fahrt: ${head}\n${r.week ? `${r.week.mode === "arr" ? "Ankunft bis" : "Abfahrt ab"} ${weekText(r.week)}` : `${daysText(r.days)} · ${r.win ? `alle Fahrten ${r.win[0]}–${r.win[1]}` : `ab ${r.dep} · ${r.label}`}`}\n\nIn Umstiegsheld übernehmen – dann wirst du an jedem Fahrtag gewarnt, wenn etwas nicht klappt:`;
     if (navigator.share) { try { await navigator.share({ title: head, text, url }); } catch (e) { if (e?.name !== "AbortError") throw e; } }
     else { await navigator.clipboard.writeText(`${text}\n${url}`); flash = "Link kopiert – du kannst ihn jetzt z. B. in WhatsApp einfügen."; render(); }
   } catch (e) { alert(`Teilen ging nicht\n\n${e.message}`); }

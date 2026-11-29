@@ -758,10 +758,28 @@ async function api(req, env, url) {
       const R = sh.routine, tpl = sh.legs, dep = R.win_from || R.dep;
       { const d = dupOf(tpl[0].from.name, tpl[tpl.length - 1].to.name, dep); if (d) return fail(409, dupMsg(d)); }
       const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${tpl[tpl.length - 1].to.name}`, days,
-        dep, ...(R.win_to ? { win_from: R.win_from, win_to: R.win_to } : {}), tpl, ticket: ["spar", "flex", "dticket", "bc100"].includes(R.ticket) ? R.ticket : "flex", min_t: Math.min(30, Math.max(0, +R.min_t || 0)),
+        dep, ...(R.week ? { week: R.week, days: Object.keys(R.week.t || {}).map(Number).sort() } : {}), ...(R.win_to ? { win_from: R.win_from, win_to: R.win_to } : {}), tpl, ticket: ["spar", "flex", "dticket", "bc100"].includes(R.ticket) ? R.ticket : "flex", min_t: Math.min(30, Math.max(0, +R.min_t || 0)),
         holidays: R.holidays !== false, paused: false, skip: [], made: [] });
       count("t_share_r");
       const { makeDue } = await import("./routines.js"); await makeDue(env, Date.now()).catch(() => {});
+      return json(routineView(r), 201);
+    }
+    if (b.week && b.from && b.to) {
+      // Wochenplan: je Tag eine eigene Uhrzeit (Abfahrt ab oder Ankunft bis) – die Verbindung sucht die App am Fahrtag selbst
+      const hhmm = s => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(s)) ? String(s) : null);
+      const t = {}; for (const [d, v] of Object.entries(b.week.t || {})) if (/^[1-7]$/.test(d) && hhmm(v)) t[d] = hhmm(v);
+      const wdays = Object.keys(t).map(Number).sort();
+      if (!wdays.length) return fail(400, "Bitte für mindestens einen Tag eine Uhrzeit eintragen.");
+      const week = { mode: b.week.mode === "arr" ? "arr" : "dep", t };
+      const pl = s => ({ name: String(s.name || "").slice(0, 80), eva: /^\d{6,9}$/.test(String(s.eva || "")) ? String(s.eva) : "", ...coord(s), ...sid(s) });
+      const from = pl(b.from), to = pl(b.to);
+      if (!from.name || !to.name || (!from.eva && from.lat == null) || (!to.eva && to.lat == null)) return fail(400, "Start oder Ziel unbekannt.");
+      const same = mineR.find(r => r.week && pn(r.tpl[0].from.name) === pn(from.name) && pn(r.tpl[r.tpl.length - 1].to.name) === pn(to.name) && JSON.stringify(r.week) === JSON.stringify(week));
+      if (same) return fail(409, dupMsg(same));
+      const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${to.name}`, days: wdays, dep: t[String(wdays[0])], week,
+        tpl: [{ jid: "", label: "", from, to }], ticket: ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex", min_t: Math.min(30, Math.max(0, +b.minT || 0)), holidays: b.holidays !== false, paused: false, skip: [], made: [] });
+      count("t_week");
+      await retire();
       return json(routineView(r), 201);
     }
     if (b.from && b.to) {
@@ -801,7 +819,7 @@ async function api(req, env, url) {
     const id = b64u(crypto.getRandomValues(new Uint8Array(8)));
     const tpl = r.tpl.map(({ jid, tid, ...l }) => ({ ...l, jid: "" }));
     await db.insert(env, "rb_shares", { id, legs: tpl, ends_at: new Date(Date.now() + 60 * 864e5).toISOString(),
-      routine: { days: r.days, dep: r.dep, win_from: r.win_from || null, win_to: r.win_to || null, holidays: r.holidays !== false, ticket: r.ticket, min_t: r.min_t || 0 } });
+      routine: { days: r.days, dep: r.dep, week: r.week || null, win_from: r.win_from || null, win_to: r.win_to || null, holidays: r.holidays !== false, ticket: r.ticket, min_t: r.min_t || 0 } });
     count("sh_new_r");
     return json({ id, url: `${url.origin}/?v=${id}` });
   }

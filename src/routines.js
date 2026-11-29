@@ -54,13 +54,24 @@ export function offReason(r, date) {
   if (r.holidays !== false) { const h = holidayName(date); if (h) return h; }
   return null;
 }
+// Wochenplan („je Tag anders“): week = { mode: "dep" | "arr", t: { "1": "07:40", "3": "09:15", … } } (1 = Montag).
+// dayR liefert die Fassung für einen Tag: dep = Abfahrt ab (bzw. geschätzte Abfahrt bei „Ankunft bis“), arrBy = Ankunft bis.
+export const WEEK_ARR_LEAD = 90;   // „Ankunft bis“: so viele Minuten vorher ungefähr losfahren (nur fürs Anlegen und Anzeigen)
+export function dayR(r, date) {
+  if (!r.week?.t) return r;
+  const t = r.week.t[String(isoDow(date))];
+  if (!t) return { ...r, dep: null };
+  if (r.week.mode === "arr") return { ...r, dep: wallTime(wallToMs(date, t) - WEEK_ARR_LEAD * MIN), arrBy: t, win_from: null, win_to: null };
+  return { ...r, dep: t, depAt: t, win_from: null, win_to: null };
+}
 // Nächste Fahrt (ab heute, solange die Abfahrt nicht vorbei ist) – für die Anzeige
 export function nextRun(r, now = Date.now()) {
   const today = berlinDate(now);
   for (let i = 0; i < 21; i++) {
-    const date = addDays(today, i), at = wallToMs(date, r.dep), end = r.win_to ? wallToMs(date, r.win_to) : at;
+    const date = addDays(today, i), R = dayR(r, date); if (!R.dep) continue;
+    const at = wallToMs(date, R.dep), end = R.win_to ? wallToMs(date, R.win_to) : R.arrBy ? wallToMs(date, R.arrBy) : at;
     if (end < now - 5 * MIN) continue;   // Zeitfenster: läuft es heute noch, zählt es heute
-    if (!offReason(r, date)) return { date, at: new Date(at).toISOString() };
+    if (!offReason(r, date)) return { date, at: new Date(at).toISOString(), ...(R.arrBy ? { arrBy: R.arrBy } : {}), ...(r.week ? { time: R.arrBy || R.dep } : {}) };
   }
   return null;
 }
@@ -78,6 +89,18 @@ export async function findForDay(env, r, date) {
   if (same) return { c: same, changed: false };
   const near = list.filter(c => Date.parse(c.legs[0].from.plan) >= at - 15 * MIN).sort((a, b) => Math.abs(Date.parse(a.legs[0].from.plan) - at) - Math.abs(Date.parse(b.legs[0].from.plan) - at))[0];
   return near ? { c: near, changed: true } : null;
+}
+
+// Wochenplan-Tag: „Abfahrt ab“ = erste Verbindung ab dieser Zeit, „Ankunft bis“ = späteste, die rechtzeitig ankommt
+export async function findForWeekDay(env, R, date) {
+  const tpl = R.tpl, from = tpl[0].from, to = tpl[tpl.length - 1].to;
+  if (R.arrBy) {
+    const by = wallToMs(date, R.arrBy), list = await connections(env, from, to, by, R.min_t || 0, true);
+    const ok = list.filter(c => Date.parse(c.legs[c.legs.length - 1].to.plan) <= by + 30e3).sort((a, b) => Date.parse(b.legs[0].from.plan) - Date.parse(a.legs[0].from.plan));
+    return ok[0] || null;
+  }
+  const at = wallToMs(date, R.depAt), list = await connections(env, from, to, at - 2 * MIN, R.min_t || 0);
+  return list.filter(c => Date.parse(c.legs[0].from.plan) >= at - MIN).sort((a, b) => Date.parse(a.legs[0].from.plan) - Date.parse(b.legs[0].from.plan))[0] || null;
 }
 
 // ---------- Zeitfenster („zwischen 07:00 und 08:00“): alle Fahrten im Fenster beobachten, du wählst, welche du nimmst ----------
@@ -131,9 +154,10 @@ export async function refreshWindow(env, t, now, watch) {
 const plain = n => String(n || "").replace(/\s*\([^)]*\)\s*$/, "").replace(/^(S\+U|S|U)\s+/i, "").replace(/[^a-zäöüß0-9]/gi, "").toLowerCase();
 export async function makeDue(env, now = Date.now(), watch = null) {
   const list = await db.activeRoutines(env).catch(() => []), msgs = [], tripsCache = new Map(), anyCache = new Map();
-  for (const r of list) {
+  for (const r0 of list) {
     for (const date of [berlinDate(now), berlinDate(now + DAY)]) {
-      if (offReason(r, date)) continue;
+      if (offReason(r0, date)) continue;
+      const r = dayR(r0, date); if (!r.dep) continue;   // Wochenplan: an diesem Tag keine Fahrt
       const at = wallToMs(date, r.dep);
       const until = r.win_to ? wallToMs(date, r.win_to) : at + 5 * MIN;   // ein angefangenes Zeitfenster wird trotzdem noch angelegt
       if (now < at - leadOf(r) || now > until) continue;
@@ -143,7 +167,7 @@ export async function makeDue(env, now = Date.now(), watch = null) {
       const all = anyCache.get(r.account_id) || tripsCache.get(r.account_id);   // auch schon beendete Fahrten zählen (Zeitfenster vorbei ≠ fehlt)
       const made = r.made || [], hasTrip = all.some(t => t.state?.routine === r.id && berlinDate(Date.parse(t.legs?.[0]?.from?.plan)) === date);
       if (made.includes(date) && (hasTrip || made.includes(`${date}!`))) continue;
-      r.made = [...made.filter(d => d !== date), made.includes(date) ? `${date}!` : date].slice(-14);
+      r.made = r0.made = [...made.filter(d => d !== date), made.includes(date) ? `${date}!` : date].slice(-14);
       if (made.includes(date)) r.made.push(date);
       await db.update(env, "rb_routines", r.id, { made: r.made });   // zuerst merken: nie doppelt anlegen
       // Hast du für diese Strecke an dem Tag schon selbst eine Reise angelegt? Dann diese nehmen statt einer zweiten
@@ -156,7 +180,7 @@ export async function makeDue(env, now = Date.now(), watch = null) {
         let failed = false;
         const list = await windowConns(env, r, date, now - MIN).catch(e => { console.log("Zeitfenster:", e.message); failed = true; return []; });
         // Suche gestört: nichts melden, beim nächsten Lauf noch einmal versuchen. Fenster schon angefangen: auch nichts melden.
-        if (failed) { r.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }
+        if (failed) { r.made = r0.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }
         if (!list.length && now > at) continue;
         if (!list.length) { msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung`, body: `Zwischen ${r.win_from} und ${r.win_to} habe ich keine Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
         const legs = await toLegs(env, list[0], r.min_t), toName = legs[legs.length - 1].to.name, opts = list.slice(1, 6).map(c => asOption(c, toName));
@@ -166,9 +190,19 @@ export async function makeDue(env, now = Date.now(), watch = null) {
             list: opts } } }));
         continue;
       }
+      if (r.week) {   // Wochenplan: jeden Tag die passende Verbindung zur Uhrzeit dieses Tages
+        let failed = false;
+        const c = await findForWeekDay(env, r, date).catch(e => { console.log("Wochenplan:", e.message); failed = true; return null; });
+        if (failed) { r.made = r0.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }
+        if (!c) { msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung gefunden`, body: `Für ${r.arrBy ? `Ankunft bis ${r.arrBy}` : `Abfahrt ab ${r.depAt}`} habe ich keine passende Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
+        const legs = await toLegs(env, c, r.min_t);
+        countR(), keep(await db.insert(env, "rb_trips", { account_id: r.account_id, device_id: null, ticket: r.ticket, legs, obs: [], active: true,
+          state: { routine: r.id, rname: r.name }, ends_at: legs[legs.length - 1].to.plan }));
+        continue;
+      }
       let failed = false;
       const hit = await findForDay(env, r, date).catch(e => { console.log("Regelmäßig:", e.message); failed = true; return null; });
-      if (failed) { r.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }   // Suche gestört: später noch einmal, ohne Meldung
+      if (failed) { r.made = r0.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }   // Suche gestört: später noch einmal, ohne Meldung
       if (!hit) { msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung gefunden`, body: `Für heute ${r.dep} habe ich keine passende Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
       const legs = (await resolveConnection(env, hit.c.legs)).map(({ live, ...l }) => ({ ...l, minT: r.min_t || 0 }));
       const dep = Date.parse(legs[0].from.plan), label = legs.map(l => l.label).join(" → ");
@@ -187,8 +221,9 @@ const countR = () => count("t_routine");
 export function routineView(r, now = Date.now()) {
   const n = nextRun(r, now), today = berlinDate(now);
   return { id: r.id, name: r.name, days: r.days, dep: r.dep, win: r.win_to ? [r.win_from, r.win_to] : null, holidays: r.holidays !== false, paused: !!r.paused, ticket: r.ticket,
-    from: r.tpl[0].from.name, to: r.tpl[r.tpl.length - 1].to.name, label: r.win_to ? `alle Fahrten zwischen ${r.win_from} und ${r.win_to}` : r.tpl.map(l => l.label).join(" → "),
+    week: r.week || null,
+    from: r.tpl[0].from.name, to: r.tpl[r.tpl.length - 1].to.name, label: r.week ? (r.week.mode === "arr" ? "je Tag: Ankunft bis …" : "je Tag: Abfahrt ab …") : r.win_to ? `alle Fahrten zwischen ${r.win_from} und ${r.win_to}` : r.tpl.map(l => l.label).join(" → "),
     next: n, lead: leadOf(r) / 60e3, today, todayOff: offReason({ ...r, paused: false }, today), skip: (r.skip || []).filter(d => d >= today),
     // für „Alle Fahrten ändern“ (Start/Ziel vorbelegen) und die Umstiege in der Übersicht
-    fromPl: pl(r.tpl[0].from), toPl: pl(r.tpl[r.tpl.length - 1].to), via: r.win_to ? [] : r.tpl.slice(1).map(l => ({ at: l.from.name, label: l.label, platform: l.from.platform || "" })), minT: r.min_t || 0 };
+    fromPl: pl(r.tpl[0].from), toPl: pl(r.tpl[r.tpl.length - 1].to), via: r.win_to || r.week ? [] : r.tpl.slice(1).map(l => ({ at: l.from.name, label: l.label, platform: l.from.platform || "" })), minT: r.min_t || 0 };
 }

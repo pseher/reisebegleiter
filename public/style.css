@@ -633,3 +633,12 @@ span.blk-a { border: 0; background: none; cursor: default; }
 .ios-steps { margin: 8px 0 0; padding-left: 22px; } .ios-steps li { margin: 6px 0; }
 .ios-share { display: inline-block; padding: 0 5px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
 .code-inline { font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+/* Wochenplan: eine Zeile je Tag */
+.week-ed { list-style: none; margin: 6px 0 4px; padding: 0; }
+.week-ed li { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); min-height: 48px; }
+.week-ed li:last-child { border-bottom: 0; }
+.week-ed li b { flex: 0 0 2.4em; }
+.week-ed input[type=time] { flex: 1; max-width: 9em; }
+.week-ed .chip { min-height: 40px; }
+.week-ed .quiet-chip { color: var(--muted); border-style: dashed; }
+.week-tab { margin: 2px 0 6px; font-size: 14px; }

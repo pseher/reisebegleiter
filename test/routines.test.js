@@ -1,7 +1,7 @@
 // Regelmäßige Fahrten: Zeitrechnung, Feiertage, Anlegen am Fahrtag
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wallToMs, berlinDate, holidayName, offReason, nextRun, makeDue, isoDow } from "../src/routines.js";
+import { wallToMs, berlinDate, holidayName, offReason, nextRun, makeDue, isoDow, dayR } from "../src/routines.js";
 import * as db from "../src/db.js";
 
 test("Ortszeit Berlin in Winter und Sommer", () => {
@@ -134,4 +134,23 @@ test("Nur Nahverkehr: erst 1 Std. vorher anlegen, mit Fernzug 3 Std.", async () 
   assert.equal(leadOf({ tpl: [{ label: "", fv: true }] }), 3 * 3600e3, "Zeitfenster mit Fernzug");
   assert.equal(leadOf({ tpl: [{ label: "", from: { lat: 52.497, lon: 13.288 }, to: { lat: 52.477, lon: 13.284 } }] }), 3600e3, "kurzer Weg in der Stadt");
   assert.equal(leadOf({ tpl: [{ label: "", from: { lat: 52.52, lon: 13.37 }, to: { lat: 52.13, lon: 11.63 } }] }), 3 * 3600e3, "Berlin–Magdeburg");
+});
+
+test("Wochenplan: je Tag eigene Zeit, Ankunft-bis rechnet Abfahrt vor", () => {
+  const r = { days: [1, 2, 5], holidays: false, skip: [], dep: "07:40", tpl: [{ from: { name: "A" }, to: { name: "B" } }],
+    week: { mode: "dep", t: { 1: "07:40", 2: "08:10", 5: "06:50" } } };
+  assert.equal(dayR(r, "2026-11-30").dep, "07:40");          // Mo
+  assert.equal(dayR(r, "2026-12-01").dep, "08:10");          // Di
+  assert.equal(dayR(r, "2026-12-02").dep, null);             // Mi: keine Fahrt
+  // Sonntagabend: nächste Fahrt ist Montag 07:40
+  let n = nextRun(r, Date.parse("2026-11-29T20:00:00Z"));
+  assert.equal(n.date, "2026-11-30"); assert.equal(n.time, "07:40");
+  // Dienstag nach der Fahrt: nächste ist Freitag 06:50
+  n = nextRun(r, Date.parse("2026-12-01T09:00:00Z"));
+  assert.equal(n.date, "2026-12-04"); assert.equal(n.time, "06:50");
+  const a = { ...r, week: { mode: "arr", t: { 1: "08:00" } }, days: [1] };
+  const d = dayR(a, "2026-11-30");
+  assert.equal(d.arrBy, "08:00"); assert.equal(d.dep, "06:30");
+  n = nextRun(a, Date.parse("2026-11-29T20:00:00Z"));
+  assert.equal(n.arrBy, "08:00");
 });
