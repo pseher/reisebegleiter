@@ -640,5 +640,4 @@ span.blk-a { border: 0; background: none; cursor: default; }
 .week-ed li b { flex: 0 0 2.4em; }
 .week-ed input[type=time] { flex: 1; max-width: 9em; }
 .week-ed .chip { min-height: 40px; }
-.week-ed .quiet-chip { color: var(--muted); border-style: dashed; }
 .week-tab { margin: 2px 0 6px; font-size: 14px; }
