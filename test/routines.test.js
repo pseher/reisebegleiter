@@ -154,3 +154,11 @@ test("Wochenplan: je Tag eigene Zeit, Ankunft-bis rechnet Abfahrt vor", () => {
   n = nextRun(a, Date.parse("2026-11-29T20:00:00Z"));
   assert.equal(n.arrBy, "08:00");
 });
+
+test("Wochenplan: Ankunft kurz nach Mitternacht – geschätzte Abfahrt am Vortag", () => {
+  const r = { days: [1], holidays: false, skip: [], dep: "00:30", tpl: [{ from: { name: "A" }, to: { name: "B" } }], week: { mode: "arr", t: { 1: "00:30" } } };
+  const d = dayR(r, "2026-11-30");
+  assert.equal(new Date(d.atMs).toISOString(), "2026-11-29T22:00:00.000Z");   // So 23:00 Berlin
+  const n = nextRun(r, Date.parse("2026-11-29T19:00:00Z"));
+  assert.equal(n.date, "2026-11-30"); assert.equal(n.at, "2026-11-29T22:00:00.000Z"); assert.equal(n.arrBy, "00:30");
+});

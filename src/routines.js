@@ -61,7 +61,8 @@ export function dayR(r, date) {
   if (!r.week?.t) return r;
   const t = r.week.t[String(isoDow(date))];
   if (!t) return { ...r, dep: null };
-  if (r.week.mode === "arr") return { ...r, dep: wallTime(wallToMs(date, t) - WEEK_ARR_LEAD * MIN), arrBy: t, win_from: null, win_to: null };
+  // Ankunft bis: geschätzte Abfahrt als genauer Zeitpunkt – bei Ankunft kurz nach Mitternacht liegt sie am Vortag
+  if (r.week.mode === "arr") { const atMs = wallToMs(date, t) - WEEK_ARR_LEAD * MIN; return { ...r, dep: wallTime(atMs), atMs, arrBy: t, win_from: null, win_to: null }; }
   return { ...r, dep: t, depAt: t, win_from: null, win_to: null };
 }
 // Nächste Fahrt (ab heute, solange die Abfahrt nicht vorbei ist) – für die Anzeige
@@ -69,7 +70,7 @@ export function nextRun(r, now = Date.now()) {
   const today = berlinDate(now);
   for (let i = 0; i < 21; i++) {
     const date = addDays(today, i), R = dayR(r, date); if (!R.dep) continue;
-    const at = wallToMs(date, R.dep), end = R.win_to ? wallToMs(date, R.win_to) : R.arrBy ? wallToMs(date, R.arrBy) : at;
+    const at = R.atMs ?? wallToMs(date, R.dep), end = R.win_to ? wallToMs(date, R.win_to) : R.arrBy ? wallToMs(date, R.arrBy) : at;
     if (end < now - 5 * MIN) continue;   // Zeitfenster: läuft es heute noch, zählt es heute
     if (!offReason(r, date)) return { date, at: new Date(at).toISOString(), ...(R.arrBy ? { arrBy: R.arrBy } : {}), ...(r.week ? { time: R.arrBy || R.dep } : {}) };
   }
@@ -158,14 +159,17 @@ export async function makeDue(env, now = Date.now(), watch = null) {
     for (const date of [berlinDate(now), berlinDate(now + DAY)]) {
       if (offReason(r0, date)) continue;
       const r = dayR(r0, date); if (!r.dep) continue;   // Wochenplan: an diesem Tag keine Fahrt
-      const at = wallToMs(date, r.dep);
+      const at = r.atMs ?? wallToMs(date, r.dep);
       const until = r.win_to ? wallToMs(date, r.win_to) : at + 5 * MIN;   // ein angefangenes Zeitfenster wird trotzdem noch angelegt
       if (now < at - leadOf(r) || now > until) continue;
       if (!tripsCache.has(r.account_id)) tripsCache.set(r.account_id, await db.tripsOf(env, r.account_id).catch(() => []));
       // Schon angelegt? Normalerweise ja – fehlt die Fahrt aber (z. B. Fehler beim Anlegen), einmal neu anlegen
       if (!anyCache.has(r.account_id)) anyCache.set(r.account_id, await db.tripsAnyOf(env, r.account_id).catch(() => null));
       const all = anyCache.get(r.account_id) || tripsCache.get(r.account_id);   // auch schon beendete Fahrten zählen (Zeitfenster vorbei ≠ fehlt)
-      const made = r.made || [], hasTrip = all.some(t => t.state?.routine === r.id && berlinDate(Date.parse(t.legs?.[0]?.from?.plan)) === date);
+      const made = r.made || [], hasTrip = all.some(t => t.state?.routine === r.id && (berlinDate(Date.parse(t.legs?.[0]?.from?.plan)) === date
+        || (r.arrBy && berlinDate(Date.parse(t.legs?.[t.legs.length - 1]?.to?.plan)) === date)));   // Ankunft bis: zählt der Ankunftstag
+      // keine Verbindung gefunden: gemeldet – nicht in der nächsten Minute noch einmal versuchen und wieder melden
+      const noRetry = async () => { r.made = r0.made = [...new Set([...r.made, date, `${date}!`])].slice(-14); await db.update(env, "rb_routines", r.id, { made: r.made }); };
       if (made.includes(date) && (hasTrip || made.includes(`${date}!`))) continue;
       r.made = r0.made = [...made.filter(d => d !== date), made.includes(date) ? `${date}!` : date].slice(-14);
       if (made.includes(date)) r.made.push(date);
@@ -182,7 +186,7 @@ export async function makeDue(env, now = Date.now(), watch = null) {
         // Suche gestört: nichts melden, beim nächsten Lauf noch einmal versuchen. Fenster schon angefangen: auch nichts melden.
         if (failed) { r.made = r0.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }
         if (!list.length && now > at) continue;
-        if (!list.length) { msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung`, body: `Zwischen ${r.win_from} und ${r.win_to} habe ich keine Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
+        if (!list.length) { await noRetry(); msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung`, body: `Zwischen ${r.win_from} und ${r.win_to} habe ich keine Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
         const legs = await toLegs(env, list[0], r.min_t), toName = legs[legs.length - 1].to.name, opts = list.slice(1, 6).map(c => asOption(c, toName));
         if (watch) await watch(opts, r.min_t).catch(() => {});
         countR(), keep(await db.insert(env, "rb_trips", { account_id: r.account_id, device_id: null, ticket: r.ticket, legs, obs: [], active: true, ends_at: legs[legs.length - 1].to.plan,
@@ -194,7 +198,7 @@ export async function makeDue(env, now = Date.now(), watch = null) {
         let failed = false;
         const c = await findForWeekDay(env, r, date).catch(e => { console.log("Wochenplan:", e.message); failed = true; return null; });
         if (failed) { r.made = r0.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }
-        if (!c) { msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung gefunden`, body: `Für ${r.arrBy ? `Ankunft bis ${r.arrBy}` : `Abfahrt ab ${r.depAt}`} habe ich keine passende Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
+        if (!c) { await noRetry(); msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung gefunden`, body: `Für ${r.arrBy ? `Ankunft bis ${r.arrBy}` : `Abfahrt ab ${r.depAt}`} habe ich keine passende Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
         const legs = await toLegs(env, c, r.min_t);
         countR(), keep(await db.insert(env, "rb_trips", { account_id: r.account_id, device_id: null, ticket: r.ticket, legs, obs: [], active: true,
           state: { routine: r.id, rname: r.name }, ends_at: legs[legs.length - 1].to.plan }));
@@ -203,7 +207,7 @@ export async function makeDue(env, now = Date.now(), watch = null) {
       let failed = false;
       const hit = await findForDay(env, r, date).catch(e => { console.log("Regelmäßig:", e.message); failed = true; return null; });
       if (failed) { r.made = r0.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }   // Suche gestört: später noch einmal, ohne Meldung
-      if (!hit) { msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung gefunden`, body: `Für heute ${r.dep} habe ich keine passende Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
+      if (!hit) { await noRetry(); msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung gefunden`, body: `Für heute ${r.dep} habe ich keine passende Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
       const legs = (await resolveConnection(env, hit.c.legs)).map(({ live, ...l }) => ({ ...l, minT: r.min_t || 0 }));
       const dep = Date.parse(legs[0].from.plan), label = legs.map(l => l.label).join(" → ");
       const note = hit.changed ? `Heute andere Verbindung: ${label}, ab ${hm(dep)} (sonst ${r.dep}).` : null;

@@ -543,10 +543,10 @@ async function saveWindowRoutine() {
 async function saveWeekRoutine() {
   const R = W.reg; W.busy = "Wird gespeichert …"; render();
   try {
-    const r = await api("/api/routines", { method: "POST", body: { from: W.rFrom, to: W.rTo, name: R.name.trim(), days: R.days, week: { mode: R.wmode === "arr" ? "arr" : "dep", t: R.wt }, ticket: "flex", holidays: R.hol, minT: MINT, replace: W.replaceR || undefined } });
+    const r = await api("/api/routines", { method: "POST", body: { from: W.rFrom, to: W.rTo, name: R.name.trim(), days: R.days, week: { mode: R.wmode === "arr" ? "arr" : "dep", t: R.wt, base: R.at }, ticket: "flex", holidays: R.hol, minT: MINT, replace: W.replaceR || undefined } });
     ROUTINES = await api("/api/routines").catch(() => ROUTINES);
-    flash = `Gespeichert: „${r.name}“, ${weekWord(r.week)} ${weekText(r.week)}. Die Fahrt erscheint jeweils kurz vorher auf der Startseite.`;
-    if (!W.retNo) offerReturn({ routine: r.id, from: W.rFrom, to: W.rTo, reg: { name: r.name, days: r.days, hol: r.holidays, kind: "week", wmode: "dep", wt: Object.fromEntries(r.days.map(d => [d, "16:00"])) } });
+    flash = `Gespeichert: „${r.name}“, ${weekWord(r.week)} ${weekText(r.week)}. Die Fahrt erscheint jeweils ${leadTxt(r)} vorher auf der Startseite.`;
+    if (!W.retNo) offerReturn({ routine: r.id, from: W.rFrom, to: W.rTo, reg: { name: r.name, days: r.days, hol: r.holidays, kind: "fix", at: "" } });   // Rückweg: Zeiten bewusst neu eingeben
     W = null; go("routines");
   } catch (e) { if (!W) return; W.busy = null; W.error = e.message; render(); }
 }
@@ -577,13 +577,13 @@ function regNorm(R) {
   if (R.g) return R;
   R.picked = !!(R.mode || R.wmode || R.kind === "win" || W.replaceR);   // ganz neu: noch nichts vorausgewählt
   R.mode = R.kind === "win" ? "win" : R.kind === "week" ? (R.wmode === "arr" ? "arr" : "dep") : R.mode || "dep";
-  R.ddays = []; R.dt = {}; R.dsame = true; R.diff = false;
+  R.ddays = []; R.dt = {}; R.dsame = true; R.diff = false; R.dall = "";
   if (R.kind === "week" && R.wt && Object.keys(R.wt).length) {
     const cnt = {}; for (const t of Object.values(R.wt)) cnt[t] = (cnt[t] || 0) + 1;
-    R.at = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || Object.values(R.wt).indexOf(a) - Object.values(R.wt).indexOf(b))[0];
+    R.at = R.wbase && Object.values(R.wt).includes(R.wbase) ? R.wbase : Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || Object.values(R.wt).indexOf(a) - Object.values(R.wt).indexOf(b))[0];
     R.days = Object.keys(R.wt).map(Number).sort();
     for (const d of R.days) if (R.wt[d] !== R.at) { R.ddays.push(d); R.dt[d] = R.wt[d]; }
-    R.diff = R.ddays.length > 0; R.dsame = new Set(Object.values(R.dt)).size <= 1;
+    R.diff = R.ddays.length > 0; R.dsame = new Set(Object.values(R.dt)).size <= 1; if (R.dsame) R.dall = R.dt[R.ddays[0]] || "";
   }
   R.g = true; return R;
 }
@@ -591,8 +591,11 @@ function regNorm(R) {
 function regToRoute() {
   const R = W.reg;
   if (R.mode === "win") R.kind = "win";
-  else if (R.diff && R.ddays.length) { R.kind = "week"; R.wmode = R.mode; R.wt = Object.fromEntries(R.days.map(d => [d, R.ddays.includes(d) ? R.dt[d] : R.at])); }
-  else { R.kind = "fix"; R.wt = {}; }
+  else {
+    const wt = Object.fromEntries(R.days.map(d => [d, R.diff && R.ddays.includes(d) ? (R.dsame || R.ddays.length === 1 ? R.dall : R.dt[d]) : R.at]));
+    const one = new Set(Object.values(wt)).size === 1;   // am Ende doch überall gleich: eine feste Verbindung
+    if (R.diff && !one) { R.kind = "week"; R.wmode = R.mode; R.wt = wt; } else { R.kind = "fix"; R.wt = {}; R.at = Object.values(wt)[0]; }
+  }
   W.byArr = R.kind === "fix" && R.mode === "arr";
   // Suche am nächsten Fahrtag zur gewählten Zeit (bei Abfahrt ein paar Minuten vorher, damit die Verbindung sicher dabei ist)
   const [h, m] = (R.mode === "win" ? R.from : R.at).split(":").map(Number);
@@ -674,7 +677,7 @@ function changeRoutine(r) {
   startWizard(); W.regIntent = true; W.step = "regsetup"; W.replaceR = r.id; W.rFrom = r.fromPl; W.rTo = r.toPl;
   const [h, m] = (r.win ? r.win[0] : r.dep).split(":").map(Number), pad = x => String(x).padStart(2, "0");
   W.reg = { name: r.name, days: [...r.days], kind: r.week ? "week" : r.win ? "win" : "fix", at: r.dep, from: r.win ? r.win[0] : r.dep, to: r.win ? r.win[1] : `${pad(Math.min(23, h + 1))}:${pad(m)}`, hol: r.holidays,
-    wmode: r.week?.mode || "dep", wt: { ...(r.week?.t || {}) } };
+    wmode: r.week?.mode || "dep", wt: { ...(r.week?.t || {}) }, wbase: r.week?.base || "" };
   go("add");
 }
 // In den Einstellungen einer Reise: „Regelmäßig überwachen“
@@ -1968,9 +1971,9 @@ function connList(list) {
 
 function renderWizard() {
   if (!W) startWizard();
-  const n = W.legs.length, head = `<p class="steps">${W.editId ? "Fahrt ändern" : W.regIntent ? "Neue regelmäßige Fahrt" : n ? `Teilstrecke ${n + 1}` : "Neue Fahrt"}</p>`;
+  const n = W.legs.length, head = `<p class="steps">${W.editId ? "Fahrt ändern" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : n ? `Teilstrecke ${n + 1}` : "Neue Fahrt"}</p>`;
   const back = `<button id="wBack" hidden aria-hidden="true"></button>`;   // Zurück steht oben in der Kopfleiste
-  if (W.busy) { $app.innerHTML = `<p class="steps">${W.editId ? "Fahrt ändern" : W.regIntent ? "Neue regelmäßige Fahrt" : "Neue Fahrt"}</p><h1>${esc(W.busy)}</h1><div class="spinner"></div>`; return; }
+  if (W.busy) { $app.innerHTML = `<p class="steps">${W.editId ? "Fahrt ändern" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : "Neue Fahrt"}</p><h1>${esc(W.busy)}</h1><div class="spinner"></div>`; return; }
   const err = W.error ? `<p class="err">${esc(W.error)}</p>` : "";
 
   if (W.step === "regsetup" || W.step === "regtime" || W.step === "regdiff") {
@@ -1985,7 +1988,8 @@ function renderWizard() {
         <label class="k" for="rsName">Titel</label>
         <input class="txt" id="rsName" maxlength="40" placeholder="z. B. Schule oder Arbeit" value="${esc(R.name)}">
         <h1 style="margin-top:18px">Worauf kommt es dir an?</h1>
-        <ul class="list">${opt("dep", "Abfahrtszeit", "Ich will um eine bestimmte Uhrzeit losfahren")}${opt("arr", "Ankunftszeit", "Ich muss um eine bestimmte Uhrzeit da sein")}${opt("win", "Zeitfenster", "Mir passt jede Fahrt zwischen … und …")}</ul>${err}${back}`;
+        <ul class="list">${opt("dep", "Abfahrtszeit", "Ich will um eine bestimmte Uhrzeit losfahren")}${opt("arr", "Ankunftszeit", "Ich muss um eine bestimmte Uhrzeit da sein")}${opt("win", "Zeitfenster", "Mir passt jede Fahrt zwischen … und …")}</ul>
+        ${R.picked ? `<button class="btn big-btn" data-rmode="${R.mode}">Weiter</button>` : `<p class="small muted" style="margin:6px 0 0">Tippe an, was passt – dann geht es weiter.</p>`}${err}${back}`;
       $app.querySelectorAll("[data-rmode]").forEach(b => b.onclick = () => { R.name = document.getElementById("rsName").value; R.mode = b.dataset.rmode; R.picked = true; W.error = ""; W.step = "regtime"; render(); });
     } else if (W.step === "regtime") {
       $app.innerHTML = `${head(2)}
@@ -1998,36 +2002,41 @@ function renderWizard() {
           : `<p class="k" style="margin:16px 0 6px">Gilt diese Uhrzeit an all diesen Tagen?</p>
         <button class="btn big-btn" data-rsame="1">Ja, immer gleich – weiter zu den Haltestellen</button>
         <button class="btn sec" data-rsame="0">Nein, an manchen Tagen anders</button>`}${back}`;
-      const keep = () => { R.at = document.getElementById("rsAt")?.value || R.at; R.from = document.getElementById("rsFrom")?.value || R.from;
+      const keep = () => { const at = document.getElementById("rsAt"); if (at) R.at = at.value; R.from = document.getElementById("rsFrom")?.value || R.from;
         R.to = document.getElementById("rsTo")?.value || R.to; R.hol = document.getElementById("rsHol").checked; };
       $app.querySelectorAll("[data-rsd]").forEach(b => b.onclick = () => { keep(); const d = +b.dataset.rsd; R.days = R.days.includes(d) ? R.days.filter(x => x !== d) : [...R.days, d].sort(); render(); });
       $app.querySelectorAll("[data-rsame]").forEach(b => b.onclick = () => { keep();
         if (!R.days.length) { W.error = "Bitte mindestens einen Tag wählen."; return render(); }
         if (R.mode === "win" && !(R.to > R.from)) { W.error = "Das Ende des Zeitfensters muss nach dem Beginn liegen."; return render(); }
+        if (R.mode !== "win" && !R.at) { W.error = "Bitte eine Uhrzeit eintragen."; return render(); }
         if (R.mode !== "win" && R.days.length < 2 && b.dataset.rsame === "0") { W.error = "Bei nur einem Tag gibt es nichts Abweichendes – wähle weitere Tage oder „Ja, immer gleich“."; return render(); }
         R.diff = b.dataset.rsame === "0"; R.ddays = R.ddays.filter(d => R.days.includes(d)); W.error = "";
         if (R.diff) { W.step = "regdiff"; return render(); }
         regToRoute(); });
     } else {
-      const sel = R.ddays, rest = R.days.filter(d => !sel.includes(d));
+      const sel = R.ddays, rest = R.days.filter(d => !sel.includes(d)), lab = arr ? "Ankunft bis" : "Abfahrt ab", one = R.dsame || sel.length === 1;
+      const tOf = d => (one ? R.dall : R.dt[d]) || "";
       $app.innerHTML = `${head(3)}
         <h1>An welchen Tagen ist es anders?</h1>
-        <p class="small muted" style="margin:0 0 6px">Sonst gilt ${arr ? "Ankunft bis" : "Abfahrt ab"} ${esc(R.at)}. Tippe die Tage an, an denen eine andere Uhrzeit gilt.</p>
+        <p class="small muted" style="margin:0 0 6px">Sonst gilt ${lab} ${esc(R.at)}. Tippe die Tage an, an denen eine andere Uhrzeit gilt.</p>
         <div class="chips days">${R.days.map(d => `<button class="chip" data-rdd="${d}" aria-pressed="${sel.includes(d)}">${DOW[d - 1]}</button>`).join("")}</div>
-        ${sel.length ? `${sel.length > 1 ? `<p class="k" style="margin:16px 0 4px">Neue Uhrzeit</p>
-        <div class="seg seg2"><button data-rds="1" aria-pressed="${R.dsame}"><b>Für alle gleich</b><span>eine Uhrzeit</span></button>
-          <button data-rds="0" aria-pressed="${!R.dsame}"><b>Für jeden Tag</b><span>einzeln</span></button></div>` : `<p class="k" style="margin:16px 0 4px">Neue Uhrzeit</p>`}
-        ${R.dsame || sel.length === 1 ? `<div class="win-row"><span>${sel.map(d => DOW[d - 1]).join(", ")}</span><input type="time" id="rdT" value="${esc(R.dt[sel[0]] || R.at)}"></div>`
-          : `<ul class="week-ed">${sel.map(d => `<li><b>${DOW[d - 1]}</b><input type="time" data-rdt="${d}" value="${esc(R.dt[d] || R.at)}" aria-label="${DOW[d - 1]}"></li>`).join("")}</ul>`}
-        <p class="small muted" style="margin:10px 0 0">${rest.length ? `${daysText(rest)}: ${esc(R.at)} · ` : ""}${R.dsame || sel.length === 1 ? `${daysText(sel)}: ${esc(R.dt[sel[0]] || R.at)}` : sel.map(d => `${DOW[d - 1]}: ${esc(R.dt[d] || R.at)}`).join(" · ")}</p>` : ""}
+        ${sel.length ? `<p class="k" style="margin:16px 0 4px">Neue Uhrzeit (${lab})</p>
+        ${sel.length > 1 ? `<div class="seg seg2"><button data-rds="1" aria-pressed="${R.dsame}"><b>Für alle gleich</b><span>eine Uhrzeit</span></button>
+          <button data-rds="0" aria-pressed="${!R.dsame}"><b>Für jeden Tag</b><span>einzeln</span></button></div>` : ""}
+        ${one ? `<div class="win-row"><span>${sel.map(d => DOW[d - 1]).join(", ")}</span><input type="time" id="rdT" value="${esc(R.dall)}"></div>`
+          : `<ul class="week-ed">${sel.map(d => `<li><b>${DOW[d - 1]}</b><input type="time" data-rdt="${d}" value="${esc(R.dt[d] || "")}" aria-label="${DOW[d - 1]}"></li>`).join("")}</ul>`}
+        <div class="reg-sum" style="margin-top:12px"><span><b>${lab}</b><br>${[...R.days].map(d => `${DOW[d - 1]} ${esc(sel.includes(d) ? tOf(d) || "–" : R.at)}`).join(" · ")}</span></div>` : ""}
         ${err}<button class="btn big-btn" id="rdNext" ${sel.length ? "" : "disabled"}>Weiter: Haltestellen wählen</button>${back}`;
-      const keep = () => { const one = document.getElementById("rdT"); if (one) for (const d of sel) R.dt[d] = one.value || R.at;
-        $app.querySelectorAll("[data-rdt]").forEach(i => R.dt[i.dataset.rdt] = i.value || R.at); };
+      const keep = () => { const o = document.getElementById("rdT"); if (o) R.dall = o.value;
+        $app.querySelectorAll("[data-rdt]").forEach(i => R.dt[i.dataset.rdt] = i.value); };
       $app.querySelectorAll("[data-rdd]").forEach(b => b.onclick = () => { keep(); const d = +b.dataset.rdd; R.ddays = sel.includes(d) ? sel.filter(x => x !== d) : [...sel, d].sort(); W.error = ""; render(); });
-      $app.querySelectorAll("[data-rds]").forEach(b => b.onclick = () => { keep(); R.dsame = b.dataset.rds === "1"; if (R.dsame) for (const d of sel) R.dt[d] = R.dt[sel[0]]; render(); });
-      $app.querySelectorAll("#rdT, [data-rdt]").forEach(i => i.addEventListener("change", () => { keep(); render(); }));
+      // Umschalten: einzelne Zeiten und die gemeinsame Zeit getrennt merken – nichts geht verloren
+      $app.querySelectorAll("[data-rds]").forEach(b => b.onclick = () => { keep(); R.dsame = b.dataset.rds === "1"; W.error = ""; render(); });
+      $app.querySelectorAll("#rdT, [data-rdt]").forEach(i => i.addEventListener("change", () => { keep(); W.error = ""; render(); }));
       document.getElementById("rdNext").onclick = () => { keep();
-        if (sel.every(d => R.dt[d] === R.at)) { W.error = `Die neue Uhrzeit ist dieselbe wie sonst (${R.at}). Bitte eine andere Uhrzeit wählen.`; return render(); }
+        const miss = sel.filter(d => !tOf(d));
+        if (miss.length) { W.error = `Bitte die neue Uhrzeit für ${miss.map(d => DOW[d - 1]).join(", ")} eintragen.`; return render(); }
+        if (sel.every(d => tOf(d) === R.at)) { W.error = `Die neue Uhrzeit ist dieselbe wie sonst (${R.at}). Bitte eine andere Uhrzeit wählen.`; return render(); }
         W.error = ""; regToRoute(); };
     }
   }
@@ -2074,7 +2083,7 @@ function renderWizard() {
     // Schnell weg: Ziele, die du schon kennst, zum Antippen
     const dests = []; if (W.quick) for (const d of [...trips.filter(t => t.active !== false).map(t => t.legs[t.legs.length - 1].arr), ...FAVS.map(f => f.to)])
       if (d && (d.eva || d.lat != null) && !dests.some(x => plainStop(x.name) === plainStop(d.name)) && dests.length < 6) dests.push({ eva: d.eva || "", name: d.name, lat: d.lat, lon: d.lon });
-    $app.innerHTML = `<p class="steps">${W.editId ? "Fahrt ändern" : W.quick ? "Schnell weg von hier" : W.regIntent ? "Neue regelmäßige Fahrt" : "Neue Fahrt"}</p>
+    $app.innerHTML = `<p class="steps">${W.editId ? "Fahrt ändern" : W.quick ? "Schnell weg von hier" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : "Neue Fahrt"}</p>
       ${W.quick ? `<h1>Wohin?</h1>
         <div class="pl-head"><span class="small muted">Meine Orte</span>${PLACES.length ? `<button class="link small" data-pledit>${W.plEdit ? "Fertig" : "Bearbeiten"}</button>` : ""}</div>
         <div class="rchips">${PLACES.map((pl, i) => `<button class="rchip pl" ${W.plEdit ? "data-plmod" : "data-pl"}="${i}">${esc(pl.icon)} ${esc(pl.name)}${W.plEdit ? " ✎" : ""}</button>`).join("")}<button class="rchip add" data-pladd>＋ ${PLACES.length ? "Ort" : "Zuhause, Arbeit … speichern"}</button></div>
@@ -2547,7 +2556,7 @@ async function saveTrip(ticket) {
         flash = `Gespeichert: „${r.name}“, ${daysText(r.days)} ${r.win ? `${r.win[0]}–${r.win[1]}` : r.dep}. Die Fahrt erscheint jeweils ein paar Stunden vorher hier.`;
         if (W.pushAsk) W.pushAsk.then(x => (x === "granted" ? enablePush() : null)).catch(() => {});
         const fromReg = W.regIntent, optOut = W.pushNo, lg = W.legs;
-        if (!W.retNo) offerReturn({ routine: r.id, from: W.rFrom || placeOfStop(lg[0].from), to: W.rTo || placeOfStop(lg[lg.length - 1].to), reg: { name: r.name, days: r.days, hol: r.holidays, kind: "fix", at: "17:00" } });
+        if (!W.retNo) offerReturn({ routine: r.id, from: W.rFrom || placeOfStop(lg[0].from), to: W.rTo || placeOfStop(lg[lg.length - 1].to), reg: { name: r.name, days: r.days, hol: r.holidays, kind: "fix", at: "" } });
         W = null; await loadTrips(); openId = null; go("routines"); if (!optOut) askPushSoon(); return;
       }
     }
@@ -2636,7 +2645,12 @@ document.addEventListener("click", e => { if (e.target.closest('[data-go="add"]'
 $app.innerHTML = `<div class="spinner"></div>`;
 // ---------- Rückfahrt: nach dem Anlegen anbieten (Start und Ziel getauscht) ----------
 let RET = null;   // { tripId?, routine?, from, to, after, reg? }
-function offerReturn(o) { if (o.from && o.to && plainStop(o.from.name) !== plainStop(o.to.name)) RET = o; }
+function offerReturn(o) {
+  if (!o.from || !o.to || plainStop(o.from.name) === plainStop(o.to.name)) return;
+  // regelmäßig: nur einmal anbieten – nicht nach einer Änderung und nicht, wenn es den Rückweg schon gibt
+  if (o.reg && (W?.replaceR || ROUTINES.some(r => plainStop(r.from) === plainStop(o.to.name) && plainStop(r.to) === plainStop(o.from.name)))) return;
+  RET = o;
+}
 const retCard = (match) => !RET || !match ? "" : `<section class="card ret-card"><div class="k">Rückfahrt</div>
   <p style="margin:0 0 8px">${RET.reg ? "Auch den Rückweg regelmäßig überwachen?" : "Auch die Rückfahrt überwachen?"} <span class="muted">${esc(cleanStop(RET.to.name))} → ${esc(cleanStop(RET.from.name))}</span></p>
   <div class="row"><button class="btn ${RET.reg ? "" : "sec "}small-btn" data-retgo>${RET.reg ? "Rückweg anlegen" : "Rückfahrt suchen"}</button><button class="btn quiet small-btn" data-retno>Nein danke</button></div></section>`;
@@ -2754,7 +2768,7 @@ async function shareRoutine(r, btn) {
 }
 async function takeSharedRoutine(code, sh) {
   const R = sh.routine, legs = sh.legs, head = `${cleanStop(legs[0].from.name)} → ${cleanStop(legs[legs.length - 1].to.name)}`;
-  const via = R.win_to ? "" : `\n\n${legs.map(l => `${l.label} ${cleanStop(l.from.name)} → ${cleanStop(l.to.name)}`).join("\n")}`;
+  const via = R.win_to || R.week ? "" : `\n\n${legs.map(l => `${l.label} ${cleanStop(l.from.name)} → ${cleanStop(l.to.name)}`).join("\n")}`;
   const yes = await ask(`Regelmäßige Fahrt übernehmen?\n\n${head}\n${routineWhen(R)}${via}\n\nJemand hat dir diese Strecke geschickt. An jedem Fahrtag lege ich die Fahrt ein paar Stunden vorher für dich an und melde mich, wenn etwas nicht klappt. Tage und Zeit kannst du danach ändern.`, { ok: "Bei mir überwachen", cancel: "Nein danke" });
   if (!yes) return;
   try {

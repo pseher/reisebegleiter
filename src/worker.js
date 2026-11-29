@@ -33,7 +33,7 @@ async function device(env, req) {
 const ownTrip = async (env, dev, id) => { const t = await db.get(env, "rb_trips", id); return t && (t.account_id || t.device_id) === dev.account_id ? t : null; };
 const LABEL = s => String(s || "").replace(/[^\p{L}\p{N} .\-]/gu, "").slice(0, 30) || null;
 const CODE_MIN = 10;
-const cleanDays = d => [...new Set((Array.isArray(d) ? d : []).map(Number).filter(x => x >= 1 && x <= 7))].sort();
+const cleanDays = d => [...new Set((Array.isArray(d) ? d : []).map(Number).filter(x => Number.isInteger(x) && x >= 1 && x <= 7))].sort();
 const cleanName = s => String(s || "").replace(/[<>]/g, "").trim().slice(0, 40);   // Verbindungscode gilt 10 Minuten
 
 // Fehlende Koordinaten von DB-Bahnhöfen aus der Stationsliste ergänzen (auch für ältere Reisen)
@@ -749,14 +749,17 @@ async function api(req, env, url) {
     if (mineR.length >= 12) return fail(400, "Höchstens 12 regelmäßige Fahrten.");
     // Gleiche Strecke zur gleichen Zeit gibt es schon? Dann keine zweite (sonst doppelte Mitteilungen)
     const pn = n => String(n || "").replace(/\s*\([^)]*\)\s*$/, "").replace(/^(S\+U|S|U)\s+/i, "").replace(/[^a-zäöüß0-9]/gi, "").toLowerCase();
-    const dupOf = (fromN, toN, dep) => mineR.find(r => pn(r.tpl[0].from.name) === pn(fromN) && pn(r.tpl[r.tpl.length - 1].to.name) === pn(toN) && r.dep === dep);
+    // Doppelt? Gleiche Strecke und – Wochenplan nur mit gleichem Wochenplan, sonst gleiche Uhrzeit an mindestens einem gemeinsamen Tag
+    const wkey = w => (w ? JSON.stringify({ mode: w.mode, t: w.t }) : "");
+    const dupOf = (fromN, toN, dep, week = null, ds = null) => mineR.find(r => pn(r.tpl[0].from.name) === pn(fromN) && pn(r.tpl[r.tpl.length - 1].to.name) === pn(toN)
+      && (r.week || week ? wkey(r.week) === wkey(week) : r.dep === dep && (!ds || ds.some(d => (r.days || []).includes(d)))));
     const dupMsg = r => `Diese Strecke zu dieser Zeit wird schon überwacht („${r.name}“). Du findest sie unter „Regelmäßige Fahrten“.`;
     if (b.share) {
       // aus einem geteilten Link: gleiche Strecke, Tage und Zeiten wie beim Absender
       const sh = /^[A-Za-z0-9_-]{8,16}$/.test(String(b.share)) ? await db.get(env, "rb_shares", String(b.share)).catch(() => null) : null;
       if (!sh?.routine || Date.parse(sh.ends_at) < Date.now()) return fail(404, "Diesen Link gibt es nicht (mehr).");
       const R = sh.routine, tpl = sh.legs, dep = R.win_from || R.dep;
-      { const d = dupOf(tpl[0].from.name, tpl[tpl.length - 1].to.name, dep); if (d) return fail(409, dupMsg(d)); }
+      { const d = dupOf(tpl[0].from.name, tpl[tpl.length - 1].to.name, dep, R.week || null, R.week ? null : days); if (d) return fail(409, dupMsg(d)); }
       const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${tpl[tpl.length - 1].to.name}`, days,
         dep, ...(R.week ? { week: R.week, days: Object.keys(R.week.t || {}).map(Number).sort() } : {}), ...(R.win_to ? { win_from: R.win_from, win_to: R.win_to } : {}), tpl, ticket: ["spar", "flex", "dticket", "bc100"].includes(R.ticket) ? R.ticket : "flex", min_t: Math.min(30, Math.max(0, +R.min_t || 0)),
         holidays: R.holidays !== false, paused: false, skip: [], made: [] });
@@ -770,12 +773,11 @@ async function api(req, env, url) {
       const t = {}; for (const [d, v] of Object.entries(b.week.t || {})) if (/^[1-7]$/.test(d) && hhmm(v)) t[d] = hhmm(v);
       const wdays = Object.keys(t).map(Number).sort();
       if (!wdays.length) return fail(400, "Bitte für mindestens einen Tag eine Uhrzeit eintragen.");
-      const week = { mode: b.week.mode === "arr" ? "arr" : "dep", t };
+      const week = { mode: b.week.mode === "arr" ? "arr" : "dep", t, ...(hhmm(b.week.base) ? { base: hhmm(b.week.base) } : {}) };   // base: die Grundzeit, wie eingegeben
       const pl = s => ({ name: String(s.name || "").slice(0, 80), eva: /^\d{6,9}$/.test(String(s.eva || "")) ? String(s.eva) : "", ...coord(s), ...sid(s) });
       const from = pl(b.from), to = pl(b.to);
       if (!from.name || !to.name || (!from.eva && from.lat == null) || (!to.eva && to.lat == null)) return fail(400, "Start oder Ziel unbekannt.");
-      const same = mineR.find(r => r.week && pn(r.tpl[0].from.name) === pn(from.name) && pn(r.tpl[r.tpl.length - 1].to.name) === pn(to.name) && JSON.stringify(r.week) === JSON.stringify(week));
-      if (same) return fail(409, dupMsg(same));
+      { const d = dupOf(from.name, to.name, null, week); if (d) return fail(409, dupMsg(d)); }
       const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${to.name}`, days: wdays, dep: t[String(wdays[0])], week,
         tpl: [{ jid: "", label: "", from, to }], ticket: ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex", min_t: Math.min(30, Math.max(0, +b.minT || 0)), holidays: b.holidays !== false, paused: false, skip: [], made: [] });
       count("t_week");
@@ -789,7 +791,7 @@ async function api(req, env, url) {
       const pl = s => ({ name: String(s.name || "").slice(0, 80), eva: /^\d{6,9}$/.test(String(s.eva || "")) ? String(s.eva) : "", ...coord(s), ...sid(s) });
       const from = pl(b.from), to = pl(b.to);
       if (!from.name || !to.name || (!from.eva && from.lat == null) || (!to.eva && to.lat == null)) return fail(400, "Start oder Ziel unbekannt.");
-      { const d = dupOf(from.name, to.name, wf); if (d) return fail(409, dupMsg(d)); }
+      { const d = dupOf(from.name, to.name, wf, null, days); if (d) return fail(409, dupMsg(d)); }
       // aus einer gerade angelegten Reise: deren Tag gilt als erledigt, die Reise gehört dazu
       const t0 = b.tripId ? await ownTrip(env, dev, String(b.tripId)) : null, made = t0 ? [berlinDate(Date.parse(t0.legs[0].from.plan))] : [];
       const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${to.name}`, days, dep: wf, win_from: wf, win_to: wt,
@@ -802,7 +804,7 @@ async function api(req, env, url) {
     const t = await ownTrip(env, dev, String(b.tripId || ""));
     if (!t) return fail(404, "Reise nicht gefunden");
     const legs = (t.state?.undo?.legs && b.original ? t.state.undo.legs : t.legs), dep0 = Date.parse(legs[0].from.plan);
-    { const d = dupOf(legs[0].from.name, legs[legs.length - 1].to.name, wallTime(dep0)); if (d) return fail(409, dupMsg(d)); }
+    { const d = dupOf(legs[0].from.name, legs[legs.length - 1].to.name, wallTime(dep0), null, days); if (d) return fail(409, dupMsg(d)); }
     const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${legs[legs.length - 1].to.name}`, days, dep: wallTime(dep0),
       tpl: legs.map(({ jid, tid, ...l }) => ({ ...l, jid: "" })), ticket: t.ticket, min_t: +legs[0].minT || 0, holidays: b.holidays !== false, paused: false, skip: [], made: [berlinDate(dep0)] });
     // gerade erst für diese regelmäßige Fahrt angelegt und noch weit weg: wieder weg – sie erscheint zur üblichen Zeit (1 bzw. 3 Std. vorher)
@@ -849,7 +851,10 @@ async function api(req, env, url) {
     if (method === "PATCH") {
       const b = await req.json().catch(() => ({})), patch = {};
       if (b.name != null) patch.name = cleanName(b.name) || r.name;
-      if (b.days != null) { const d = cleanDays(b.days); if (!d.length) return fail(400, "Bitte mindestens einen Tag wählen."); patch.days = d; }
+      if (b.days != null) { const d = cleanDays(b.days); if (!d.length) return fail(400, "Bitte mindestens einen Tag wählen."); patch.days = d;
+        // Wochenplan: Tage ohne Uhrzeit gehen nur über „Wochenplan ändern“; abgewählte Tage fallen aus dem Plan
+        if (r.week) { if (d.some(x => !r.week.t[String(x)])) return fail(400, "Neue Tage bitte über „Wochenplan oder Strecke ändern“ mit Uhrzeit eintragen.");
+          const t = Object.fromEntries(d.map(x => [String(x), r.week.t[String(x)]])); patch.week = { ...r.week, t }; patch.dep = t[String(d[0])]; } }
       if (b.holidays != null) patch.holidays = !!b.holidays;
       if (b.winFrom && b.winTo && r.win_to) {
         const ok = s => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s));

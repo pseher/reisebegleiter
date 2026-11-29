@@ -641,3 +641,7 @@ span.blk-a { border: 0; background: none; cursor: default; }
 .week-ed input[type=time] { flex: 1; max-width: 9em; }
 .week-ed .chip { min-height: 40px; }
 .week-tab { margin: 2px 0 6px; font-size: 14px; }
+/* Wochenplan Schritt 3: Uhrzeitfelder so groß wie das Einzelfeld */
+.week-ed input[type=time] { flex: 1; max-width: 12em; min-height: var(--tap); font: inherit; padding: 8px 10px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); }
+/* Gewählte Tage deutlich: gefüllt */
+.chips.days .chip[aria-pressed=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
