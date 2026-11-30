@@ -2094,7 +2094,11 @@ function renderWizard() {
     const keepT = (w, pre) => { const a = document.getElementById(pre + "A"), b = document.getElementById(pre + "B"); if (a) w.a = a.value; if (b) w.b = b.value; };
     const bindT = (w, pre) => $app.querySelectorAll(`[data-pkk^="${pre}|"]`).forEach(b => b.onclick = () => { keepT(w, pre); w.kind = b.dataset.pkk.split("|")[1]; render(); });
     const bindPl = (attr, set) => { $app.querySelectorAll(`[data-${attr}]`).forEach(b => b.onclick = () => { set(placeObj(PLACES[+b.dataset[attr.replace(/-(\w)/g, (_, c) => c.toUpperCase())]])); W.error = ""; render(); }); };
-    const newPl = () => $app.querySelectorAll("[data-pknewpl]").forEach(b => b.onclick = () => { W.pl = { icon: "📍", name: "", place: null }; W.plIdx = null; W.plBack = W.step; W.step = "place"; render(); });
+    const newPl = () => $app.querySelectorAll("[data-pknewpl]").forEach(b => b.onclick = () => { W.pkPlFor = b.dataset.pknewpl; startPlace(null); });
+    // gerade angelegter Ort: gleich dort eintragen, wo „＋ Ort anlegen“ getippt wurde
+    if (W.plSaved && W.pkPlFor) { const pl = PLACES.find(x => x.id === W.plSaved);
+      if (pl) { const o = placeObj(pl); if (W.pkPlFor === "pkf") K.w1.from = o; else if (W.pkPlFor === "pkt") K.w1.to = o; else if (W.pkPlFor === "pkt2" && K.w2) K.w2.to = o; }
+      W.plSaved = null; W.pkPlFor = null; }
     const next = (step, check) => () => { const e = check ? check() : ""; if (e) { W.error = e; return render(); } W.error = ""; W.step = step; render(); };
     if (W.step === "pkname") {
       $app.innerHTML = `${hd(1)}<h1>Wie heißt das Paket?</h1>
@@ -2244,7 +2248,7 @@ function renderWizard() {
       if (!P.place) { W.error = "Bitte eine Adresse, Haltestelle oder „Hier“ wählen."; return render(); }
       if (PLACES.some((x, i) => i !== W.plIdx && x.name.toLowerCase() === P.name.toLowerCase())) { W.error = `„${P.name}“ gibt es schon.`; return render(); }
       const list = edit ? PLACES.map((x, i) => (i === W.plIdx ? P : x)) : [...PLACES, P];
-      W.error = ""; await savePlaces(list); W.step = W.plBack || "route"; W.pl = null; W.plEdit = false; render(); };
+      W.error = ""; await savePlaces(list); W.plSaved = P.id; W.step = W.plBack || "route"; W.pl = null; W.plEdit = false; render(); };
     document.getElementById("plDel")?.addEventListener("click", async () => {
       if (!(await ask(`„${P.name}“ löschen?`, { ok: "Löschen", danger: true }))) return;
       await savePlaces(PLACES.filter((_, i) => i !== W.plIdx)); W.step = W.plBack || "route"; W.pl = null; render(); });

@@ -1031,7 +1031,8 @@ async function api(req, env, url) {
   if (p === "/api/places" && method === "PUT") {
     const b = await req.json().catch(() => null);
     if (!Array.isArray(b) || b.length > 20) return fail(400, "Orte ungültig");
-    const places = b.map(x => ({ id: String(x.id || "").slice(0, 40), icon: String(x.icon || "📍").slice(0, 4), name: String(x.name || "").trim().slice(0, 30),
+    // ohne Kennung nicht verwerfen, sondern eine vergeben
+    const places = b.map(x => ({ id: String(x.id || `p${crypto.randomUUID().slice(0, 8)}`).slice(0, 40), icon: String(x.icon || "📍").slice(0, 4), name: String(x.name || "").trim().slice(0, 30),
       place: { name: String(x.place?.name || "").slice(0, 80), area: String(x.place?.area || "").slice(0, 60), eva: /^\d{6,9}$/.test(String(x.place?.eva || "")) ? String(x.place.eva) : "", ...coord(x.place || {}), ...(x.place?.stop ? { stop: true } : {}) } }))
       .filter(x => x.id && x.name && (x.place.eva || x.place.lat != null));
     const a = await db.get(env, "rb_accounts", dev.account_id);

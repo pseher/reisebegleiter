@@ -48,3 +48,9 @@ test("Paket anlegen, Tage zuordnen, mehrere pro Tag, ändern, löschen", async (
   const B = (await call("/api/register", { method: "POST", body: {} })).data;
   assert.equal((await call(`/api/packages/${e.data[0].pkg}`, { auth: B, method: "DELETE" })).status, 404);
 });
+
+test("Orte: ohne Kennung bekommt der Ort eine und wird gespeichert", async () => {
+  const A = (await call("/api/register", { method: "POST", body: {} })).data;
+  const r = await call("/api/places", { auth: A, method: "PUT", body: [{ icon: "🏠", name: "Zuhause", place: { name: "Musterweg 1", lat: 52.5, lon: 13.4 } }] });
+  assert.equal(r.status, 200); assert.equal(r.data.length, 1); assert.equal(r.data[0].name, "Zuhause"); assert.ok(r.data[0].id);
+});
