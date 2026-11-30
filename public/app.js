@@ -1448,14 +1448,15 @@ function renderTrip(t, many) {
   $app.querySelectorAll("[data-bahn]").forEach(b => b.onclick = async () => {
     const fl = t.legs.filter(isFlixL);
     if (fl.length) {
-      const dbNeed = !["dticket", "spar", "bc100"].includes(t.ticket) && t.legs.some(l => isTrainLeg(l) && !isFlixL(l));
+      const dbNeed = bahnNeed(t);
       const a = await ask(`Flixtrain-Ticket nötig\n\n${fl.map(l => `${l.label} (${hm(l.dep.plan)} ${cleanStop(l.dep.name)} → ${cleanStop(l.arr.name)})`).join("\n")}\n\nDas ist Flixtrain – das Ticket dafür gibt es nur bei Flixtrain, nicht bei der Bahn.${dbNeed ? "\n\nFür die übrigen Züge brauchst du zusätzlich ein Bahn-Ticket." : ""}`, { ok: "Zu flixtrain.de", alt: dbNeed ? "Bahn-Ticket" : null });
       if (a === true) return window.open("https://www.flixtrain.de/", "_blank", "noopener");
       if (a !== "alt") return;
     }
     const url = bahnUrl(t), x = bahnUrl.last;
     const show = n => cleanStop(n.replace(/, Berlin$/, ""));
-    const ok = await ask(`Weiter zu bahn.de?\n\nDas wird übergeben:\nStart: ${show(x.from)}\nZiel: ${show(x.to)}\nAbfahrt: ${day(x.at)}, ${hm(x.at)}\n1 Person, 2. Klasse${t.legs.filter(isTrainLeg).length > 1 ? `\n\nWähle dort diese Züge: ${t.legs.filter(isTrainLeg).map(l => `${l.label} (${hm(l.dep.plan)})`).join(" → ")}` : ""}${x.cut ? `\n\nIns Ausland kann ich die Fahrt nur bis zum letzten deutschen Bahnhof übergeben. Die Strecke ${show(x.to)} → ${x.cut} ergänzt du bitte bei bahn.de oder buchst sie beim Bahnunternehmen im Ausland.` : ""}\n\nPrüfe bei der Bahn Reisende, Ermäßigung und Verbindung. Gebucht und bezahlt wird nur dort.`, { ok: "Zu bahn.de", cancel: "Abbrechen" });
+    const ok = await ask(`Weiter zu bahn.de?\n\nDas wird übergeben:\nStart: ${show(x.from)}\nZiel: ${show(x.to)}\nAbfahrt: ${day(x.at)}, ${hm(x.at)}\n1 Person, 2. Klasse${t.legs.filter(isTrainLeg).length > 1 ? `\n\nWähle dort diese Züge: ${t.legs.filter(isTrainLeg).map(l => `${l.label} (${hm(l.dep.plan)})`).join(" → ")}` : ""}${x.cut ? `\n\nIns Ausland kann ich die Fahrt nur bis zum letzten deutschen Bahnhof übergeben. Die Strecke ${show(x.to)} → ${x.cut} ergänzt du bitte bei bahn.de oder buchst sie beim Bahnunternehmen im Ausland.` : ""}\n\nPrüfe bei der Bahn Reisende, Ermäßigung und Verbindung. Gebucht und bezahlt wird nur dort.`, { ok: "Zu bahn.de", alt: "Hab ich schon", cancel: "Abbrechen" });
+    if (ok === "alt") { await api(`/api/trips/${t.id}`, { method: "PATCH", body: { bought: true } }).catch(() => {}); t.bought = true; return render(); }
     if (ok) window.open(url, "_blank", "noopener");
   });
   $app.querySelectorAll("[data-edit]").forEach(b => b.onclick = async () => {
@@ -2779,7 +2780,7 @@ function renderWizard() {
       none: ["flex", "Weiß ich nicht", "Kein Problem – dann gibt es keine Hinweise zur Zugbindung."] };
     // überall dieselbe Reihenfolge
     const opts = ["spar", "flex", "dticket", "bc100", "none"].map(k => O[k]);
-    $app.innerHTML = `<p class="steps">Fast fertig</p><h1>Welches Ticket hast du?</h1><p class="muted small">Nur für den Hinweis zur Zugbindung. Es wird nichts gekauft oder gebucht.</p>
+    $app.innerHTML = `<p class="steps">Fast fertig</p><h1>Welches Ticket hast du – oder willst du kaufen?</h1><p class="muted small">Für den Hinweis zur Zugbindung. Hier wird nichts gekauft; den Knopf „Ticket kaufen“ zur Bahn findest du danach in der Fahrt.</p>
       ${err}<ul class="list">${opts.map(([k, t, d]) => `<li><button data-t="${k}"><b>${t}</b>${W.ticketGuess === k && t !== "Weiß ich nicht" ? ` <span class="chip-t">erkannt</span>` : ""}<br><span class="small muted">${d}</span></button></li>`).join("")}</ul>${back}`;
     $app.querySelectorAll("[data-t]").forEach(b => b.onclick = async () => {
       // Deutschlandticket + Fernzug: ehrlich warnen (im ICE/IC gilt es nicht)
@@ -3065,7 +3066,9 @@ const tripLines = legs => { const a = legs[0], z = legs[legs.length - 1], f = l 
 // Nur „richtige“ Züge (Regional- und Fernverkehr) – S-Bahn, U-Bahn, Tram und Bus bucht man nicht bei der Bahn
 const isTrainLeg = l => !/^(SUBURBAN|SUBWAY|METRO|TRAM|BUS|COACH|FERRY)$/.test(l.mode || "") && !/^(S|U|STR|Tram|Bus|Fähre)\s?\d*\b/i.test(String(l.label || ""))
   && (/RAIL|HIGHSPEED|LONG_DISTANCE|NIGHT/.test(l.mode || "") || /^(ICE|IC|EC|ECE|ICD|IRE|RE|RB|MEX|RJX?|NJ|EN|D|TGV|EST|FEX)\s?\d/i.test(String(l.label || "")));
-const showBahn = t => t.phase === "before" && !t.follow && (t.legs.some(isFlixL) || (!["dticket", "spar", "bc100"].includes(t.ticket) && t.legs.some(isTrainLeg)));   // Flixtrain-Ticket gibt es nie über die Bahn   // Sparpreis/BahnCard 100: Ticket ist schon da
+// „Ticket kaufen“ auch bei Sparpreis/Flexpreis – aus, wenn das Ticket schon da ist (Deutschlandticket, BahnCard 100, aus Ticket übernommen oder „Schon gekauft“ getippt)
+const bahnNeed = t => !["dticket", "bc100"].includes(t.ticket) && !t.bought && t.legs.some(l => isTrainLeg(l) && !isFlixL(l));
+const showBahn = t => t.phase === "before" && !t.follow && (t.legs.some(isFlixL) || bahnNeed(t));   // Flixtrain-Ticket gibt es nie über die Bahn   // Sparpreis/BahnCard 100: Ticket ist schon da
 // Suche auf bahn.de vorbelegt (Start, Ziel, Abfahrt) – auf dem Handy öffnet sich ggf. der DB Navigator
 // Ziel für die Bahn-Übergabe: Ankunft des letzten Zugs an einem deutschen Bahnhof (Bahnhofsnummer 80…).
 // Ins Ausland findet die Bahn-Suche mit unseren Daten oft keine Verbindung – dann bis zum letzten deutschen Bahnhof übergeben.

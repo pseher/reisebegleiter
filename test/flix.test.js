@@ -25,3 +25,18 @@ test("Automatische Suchen ohne Flixtrain, App-Suche mit Markierung", async () =>
     assert.equal(withF.filter(c => !c.flix).length, plain.length, "DB-Verbindungen werden nicht verdrängt");
   } finally { delete globalThis.RB_MOCK_FLIX; }
 });
+
+test("Ticket gekauft: aus Import vorbelegt, per PATCH setzbar", async () => {
+  const { default: worker } = await import("../src/worker.js");
+  const env = { MOCK: "1" }, J = { "Content-Type": "application/json" };
+  const call = (path, method = "GET", body, h = {}) => worker.fetch(new Request(`http://x${path}`, { method, headers: { ...J, ...h }, body: body ? JSON.stringify(body) : undefined }), env, { waitUntil: p => p });
+  const A = await (await call("/api/register", "POST", {})).json(), H = { Authorization: `Bearer ${A.id}.${A.token}` };
+  const at = m => new Date(Date.now() + m * 60e3).toISOString();
+  const legs = k => [{ jid: "", label: `ICE ${k}`, mode: "HIGHSPEED_RAIL", from: { name: "Berlin Hbf", eva: "8011160", plan: at(300 + k) }, to: { name: "Leipzig Hbf", eva: "8010205", plan: at(370 + k) } }];
+  const a = await (await call("/api/trips", "POST", { legs: legs(1), ticket: "spar", src: "search" }, H)).json();
+  const b = await (await call("/api/trips", "POST", { legs: legs(2), ticket: "spar", src: "import" }, H)).json();
+  assert.equal(a.bought, false); assert.equal(b.bought, true);
+  await call(`/api/trips/${a.id}`, "PATCH", { bought: true }, H);
+  const list = await (await call("/api/trips", "GET", null, H)).json();
+  assert.equal(list.find(x => x.id === a.id).bought, true);
+});

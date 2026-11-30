@@ -93,7 +93,7 @@ function view(trip, now = Date.now()) {
   const sosV = st.sos && now - st.sos.at < 45 * MIN ? { ...st.sos, list: (st.sos.list || []).map(a => ({ ...a, zb: hasFV && changesFV(trip.legs.slice((a.from ?? 0) + 1), a.legs || []) })) } : null;
   const win = st.win ? { from: st.win.from, to: st.win.to, picked: !!st.win.picked, prev: st.win.prev && Date.parse(st.win.prev.arr) > now ? { dep: st.win.prev.dep, label: st.win.prev.label } : null, list: (st.win.list || []).map(a => ({ ...a, zb: hasFV && changesFV(trip.legs, a.legs || []) })) } : null;
   const stuck = st.stuck && now - st.stuck.at < 3 * 3600e3 ? { home: st.stuck.home || [], at: iso(st.stuck.at) } : null;
-  return { id: trip.id, stuck, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, ticket: trip.ticket, plan: current, canUndo, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(v.legs[v.legs.length - 1].arr.plan), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
+  return { id: trip.id, stuck, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, ticket: trip.ticket, plan: current, canUndo, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(v.legs[v.legs.length - 1].arr.plan), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
     status: v.status, phase: v.phase, title: v.title, sub: v.sub, next: v.next ? { ...v.next, at: iso(v.next.at), plan: iso(v.next.plan), depAt: iso(v.next.depAt), then: v.next.then ? { ...v.next.then, at: iso(v.next.then.at) } : null } : null, zbLifted: v.zbLifted, zbWhy: v.zbWhy, finalDelay: v.finalDelay, current: v.current,
     legs: v.legs.map(l => ({ ...l, dep: { ...l.dep, plan: iso(l.dep.plan), rt: iso(l.dep.rt) }, arr: { ...l.arr, plan: iso(l.arr.plan), rt: iso(l.arr.rt) } })),
     transfers: v.transfers.map((t, k) => ({ ...t, arrRt: iso(t.arrRt), depRt: iso(t.depRt), alt: (st.alt?.[k] || []).map(a => ({ ...a, zb: altZb(a, k) })), altChecked: !!st.altAt?.[k] })) };
@@ -476,7 +476,7 @@ async function api(req, env, url) {
     const sigOf = L => L.map(l => `${String(l.label).replace(/\s/g, "")}@${Date.parse(l.from.plan)}>${Date.parse(l.to.plan)}`).join("|");
     const twin = (await db.tripsOf(env, dev.account_id).catch(() => [])).find(t => t.active && !t.state?.follow && (sigOf(t.legs) === sigOf(clean) || tripSig(t.legs) === tripSig(clean)));
     if (twin) return json({ ...view(twin, Date.now()), existed: true }, 200);
-    const trip = await db.insert(env, "rb_trips", { device_id: dev.id, account_id: dev.account_id, ticket, legs: clean, obs: [], state: {}, active: true, ends_at: clean[clean.length - 1].to.plan });
+    const trip = await db.insert(env, "rb_trips", { device_id: dev.id, account_id: dev.account_id, ticket, legs: clean, obs: [], state: b.src === "import" ? { bought: true } : {}, active: true, ends_at: clean[clean.length - 1].to.plan });
     countTrip(clean, ["search", "board", "import", "quick", "fav", "share"].includes(b.src) ? b.src : "other");
     const now = Date.now(), cache = new Map();
     // Erste Prüfung darf das Anlegen nicht scheitern lassen – sonst ist die Reise da, die App meldet aber einen Fehler
@@ -759,6 +759,7 @@ async function api(req, env, url) {
     if (method === "PATCH") {
       const b = await req.json().catch(() => ({}));
       if (["spar", "flex", "dticket", "bc100"].includes(b.ticket)) await db.update(env, "rb_trips", t.id, { ticket: b.ticket });
+      if (typeof b.bought === "boolean") { t.state = { ...(t.state || {}), bought: b.bought }; await db.update(env, "rb_trips", t.id, { state: t.state }); }   // „Ticket schon gekauft“ → Kaufen-Knopf aus
       if ("mustLeg" in b) { const mi = b.mustLeg == null ? -1 : +b.mustLeg; await db.update(env, "rb_trips", t.id, { legs: t.legs.map((l, i) => ({ ...l, must: i === mi })), state: { ...(t.state || {}), alt: {}, altAt: {} } }); }
       if (b.minT != null) { const m = Math.min(30, Math.max(0, +b.minT || 0)); await db.update(env, "rb_trips", t.id, { legs: t.legs.map(l => ({ ...l, minT: m })) }); }
       // Pflichtzug oder Umstiegszeit geändert: gleich neu bewerten, damit Möglichkeiten sofort da sind
