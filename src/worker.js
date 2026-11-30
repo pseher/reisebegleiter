@@ -18,6 +18,38 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 const fail = (status, error) => json({ error }, status);
 const sha = async s => b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 
+// Notschalter: Variable NOTSCHALTER im Cloudflare-Dashboard (Worker → Einstellungen → Variablen), z. B. "registrierung,hilfe".
+// Leer oder nicht gesetzt = alles an. Wirkt ohne neuen Code nach dem Speichern.
+const NOT_MSG = {
+  registrierung: "Neue Geräte können gerade nicht angemeldet werden. Bitte später noch einmal versuchen.",
+  hilfe: "Die Hilfe-Fragen sind gerade kurz abgeschaltet. Die Themen auf der Hilfe-Seite gehen weiter.",
+  teilen: "Teilen ist gerade kurz abgeschaltet. Bitte später noch einmal versuchen.",
+  koppeln: "Geräte verbinden und Wiederherstellen sind gerade kurz abgeschaltet. Bitte später noch einmal versuchen.",
+  import: "Verbindungen aus Screenshot oder Text übernehmen ist gerade kurz abgeschaltet.",
+  suche: "Die Verbindungssuche ist gerade kurz abgeschaltet. Deine gespeicherten Fahrten bleiben erhalten.",
+  alles: "Umstiegsheld ist gerade kurz in Wartung. Bitte in einer Weile noch einmal versuchen.",
+};
+export const notAus = env => new Set(String(env.NOTSCHALTER || "").toLowerCase().split(/[\s,;]+/).filter(k => NOT_MSG[k] || k === "ueberwachung"));
+export function notKey(p, method) {
+  if (p === "/api/config" || p === "/api/health") return null;
+  if (p === "/api/register") return "registrierung";
+  if (p.startsWith("/api/help/")) return "hilfe";
+  if (method === "POST" && /^\/api\/(trips|routines|packages)\/[0-9a-f-]{36}\/(share|live)$/i.test(p)) return "teilen";
+  if (/^\/api\/(shared|live)\//.test(p)) return "teilen";
+  if (/^\/api\/(link\/|recovery\/restore)/.test(p)) return "koppeln";
+  if (p === "/api/import") return "import";
+  if (/^\/api\/(stations|stopdepartures|tripstops|departures|connections|resolve|leg|places\/search)(\/|$)/.test(p)) return "suche";
+  return "";
+}
+function notGate(env, p, method) {
+  const off = notAus(env); if (!off.size) return null;
+  const k = notKey(p, method); if (k === null) return null;
+  const hit = k && off.has(k) ? k : off.has("alles") ? "alles" : null;
+  if (!hit) return null;
+  count(`off_${hit}`);
+  return fail(503, NOT_MSG[hit]);
+}
+
 // Gerät per „Bearer <id>.<schlüssel>“ prüfen
 async function device(env, req) {
   const m = /^Bearer ([0-9a-f-]{36})\.([\w-]{20,})$/i.exec(req.headers.get("Authorization") || "");
@@ -197,6 +229,7 @@ export function countTrip(legs, src) {
 
 async function api(req, env, url) {
   const p = url.pathname, method = req.method;
+  const gate = notGate(env, p, method); if (gate) return gate;
 
   if (p === "/api/config") { const v = await vapid(env).catch(() => null); return json({ vapid: v?.pub || null, mock: env.MOCK === "1" }); }
 
@@ -204,7 +237,7 @@ async function api(req, env, url) {
   if (p === "/api/health") {
     const diag = env.MOCK === "1" || keyOk(req.headers.get("X-Diag-Key"), env.DIAG_KEY);
     if (!diag) return json({ ok: true });
-    const out = { version: "stationsliste", dbKeys: !!(env.DB_CLIENT_ID && env.DB_API_KEY), supabase: !!env.SUPABASE_SERVICE_KEY, vapid: !!env.VAPID_JWK };
+    const out = { notschalter: [...notAus(env)], version: "stationsliste", dbKeys: !!(env.DB_CLIENT_ID && env.DB_API_KEY), supabase: !!env.SUPABASE_SERVICE_KEY, vapid: !!env.VAPID_JWK };
     if (url.searchParams.get("probe") === "1" && out.dbKeys) {
             out.stations = (await searchStations(env, "München")).slice(0, 2).map(x => `${x.name} ${x.eva}`).join(", ");
       try { const d = await rawBoard(env, "dep", "8000261", isoBerlin(Date.now()), 1); out.openboards = `ok: ${(d.departures || []).length} Abfahrten`; }
@@ -1157,6 +1190,8 @@ export default {
     return env.ASSETS.fetch(req);
   },
   async scheduled(_event, env, ctx) {
+    const off = notAus(env);
+    if (off.has("ueberwachung") || off.has("alles")) { console.log("Notschalter: Überwachung aus"); return; }
     ctx.waitUntil(runMonitor(env).then(r => console.log("Lauf:", JSON.stringify(r))).catch(e => console.log("Cron-Fehler:", e.stack || e.message)));
     ctx.waitUntil(healthCheck(env, (title, body) => notifyOps(env, title, body)).catch(e => console.log("Server-Prüfung:", e.message)));
   },

@@ -43,3 +43,11 @@ den Workers-Paid-Tarif (5 $/Monat) nehmen.
 `/api/health` und `/api/debug/board` geben ihre Details nur noch mit Schlüssel aus:
 in Cloudflare unter Settings → Variables and Secrets ein Secret `DIAG_KEY` anlegen (beliebiger langer Text)
 und dann `/api/health?probe=1` mit dem Header `X-Diag-Key: <DIAG_KEY>` aufrufen (z. B. `curl -H "X-Diag-Key: …" https://umstiegsheld.de/api/health?probe=1`), mindestens 16 Zeichen. Ohne Schlüssel antwortet `/api/health` nur `{"ok":true}`.
+
+## Notschalter (im Notfall Funktionen abschalten, ohne Code)
+
+Cloudflare → Workers & Pages → reisebegleiter → Einstellungen → Variablen und Geheimnisse → Variable **NOTSCHALTER** (Typ Text) anlegen oder ändern → Bereitstellen. Wirkt nach wenigen Sekunden; `keep_vars = true` sorgt dafür, dass der nächste git push den Wert nicht löscht.
+
+Werte (mehrere mit Komma): `registrierung`, `hilfe` (KI-Fragen und Mails), `teilen` (Links erstellen und öffnen), `koppeln` (Geräte verbinden, Wiederherstellen), `import` (Screenshot/Text), `suche` (Verbindungs- und Haltestellensuche), `ueberwachung` (Cron-Lauf – dann keine Mitteilungen!), `alles` (Wartung; nur /api/config und /api/health laufen weiter).
+
+Wieder einschalten: Wert leeren oder Variable löschen → Bereitstellen. Nutzer sehen eine freundliche Meldung (HTTP 503). Gesperrte Aufrufe zählen in rb_stats als `off_<bereich>`.
