@@ -107,7 +107,7 @@ export async function resolveExtracted(env, leg, cache, prevTo = null) {
   // Keine Ankunftszeit (Ticket)? Beim Verbindungsplaner nachsehen: gleicher Zug, gleiche Abfahrt
   let toTrack = leg.to_platform || "", fromTrack = leg.from_platform || "";
   if (!arrIso && f && t) {
-    const cs = await connections(env, f.eva, t.eva, Date.parse(depIso) - 60e3).catch(() => []);
+    const cs = await connections(env, f.eva, t.eva, Date.parse(depIso) - 60e3, 0, false, { flix: true }).catch(() => []);
     const hit = cs.find(c => c.legs.length === 1 && Math.abs(Date.parse(c.legs[0].from.plan) - Date.parse(depIso)) <= 2 * 60e3 && (!num || String(c.legs[0].num).replace(/\D/g, "") === num || c.legs[0].label.endsWith(num)))
       || cs.find(c => Math.abs(Date.parse(c.legs[0].from.plan) - Date.parse(depIso)) <= 2 * 60e3 && c.legs.length === 1);
     if (hit) { arrIso = hit.legs[0].to.plan; toTrack ||= hit.legs[0].to.track; fromTrack ||= hit.legs[0].from.track; }

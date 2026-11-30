@@ -598,9 +598,33 @@ function windowCard(t) {
 // Ticket-Frage nur, wenn Fernverkehr dabei ist (Zugbindung gibt es nur dort) – bei Bus, S-/U-Bahn, Tram, Regionalzug gleich anlegen
 const FV_RE_C = /^(ICE|IC|EC|ECE|ICD|RJX?|NJ|EN|TGV|EST|D)\s?\d/i;
 const isFVc = l => FV_RE_C.test(String(l?.label || "").trim()) || ["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL"].includes(l?.mode);
+// Flixtrain ist kein DB-Zug: keine Zugbindung, DB-Tickets gelten dort nicht
+const isFlixL = l => /^FLX\s?\d/i.test(String(l?.label || "").trim());
+const isFlixC = c => !!c?.flix || (c?.legs || []).some(isFlixL);
+const isDBFV = l => isFVc(l) && !isFlixL(l);
+// Hinweis, wenn eine ausgeblendete Flixtrain-Verbindung deutlich besser wäre
+function flixBetter(fx, db, byArr) {
+  if (!fx.length) return null;
+  const dep = c => Date.parse(c.legs[0].from.plan), arr = c => Date.parse(c.legs[c.legs.length - 1].to.plan), dur = c => arr(c) - dep(c), m = ms => Math.round(ms / 60e3);
+  if (!db.length) { const c = [...fx].sort((a, b) => dep(a) - dep(b))[0]; return { c, why: "Ohne Flixtrain habe ich hier keine Verbindung gefunden." }; }
+  if (byArr) { const f = fx.reduce((a, b) => dep(b) > dep(a) ? b : a), d = Math.max(...db.map(dep));
+    if (dep(f) - d >= 15 * 60e3) return { c: f, why: `${m(dep(f) - d)} Min. später los` }; }
+  else { const f = fx.reduce((a, b) => arr(b) < arr(a) ? b : a), d = Math.min(...db.map(arr));
+    if (d - arr(f) >= 15 * 60e3) return { c: f, why: `${m(d - arr(f))} Min. früher am Ziel` }; }
+  const f = fx.reduce((a, b) => dur(b) < dur(a) ? b : a), d = Math.min(...db.map(dur));
+  if (d - dur(f) >= 20 * 60e3) return { c: f, why: `${m(d - dur(f))} Min. kürzer unterwegs` };
+  return null;
+}
+function flixNote() {
+  if (W.flix) return `<p class="small muted row" style="align-items:center;gap:8px;margin:0 2px 10px"><span style="flex:1">Flixtrain wird mit angezeigt – dafür brauchst du ein eigenes Flixtrain-Ticket.</span><button class="chip sm-chip" id="flixOff" style="flex:0 0 auto">Nur DB anzeigen</button></p>`;
+  const h = W.flixHint; if (!h || !W.conns) return "";
+  const L = h.c.legs;
+  return `<div class="banner info small"><b>Mit Flixtrain ginge es besser:</b> ab ${hm(L[0].from.plan)}, an ${hm(L[L.length - 1].to.plan)} – ${esc(h.why)}. Flixtrain ist ein eigenes Unternehmen: DB-Tickets (auch Sparpreis, Deutschlandticket) gelten dort nicht.
+    <div style="margin-top:8px"><button class="btn sec mini" id="flixOn">Flixtrain-Verbindungen zeigen</button></div></div>`;
+}
 function toTicket() {
   const all = (W.multi || [W.legs]).flat();
-  if (W.quick || !all.some(isFVc)) return saveTrip(W.regIntent && REGIONAL ? "dticket" : W.oldTicket || "flex");
+  if (W.quick || !all.some(isDBFV)) return saveTrip(W.regIntent && REGIONAL ? "dticket" : W.oldTicket || "flex");
   if (W.replaceR && W.oldTicket) return saveTrip(W.oldTicket);   // fester Weg geändert: Ticket von vorher übernehmen, nicht neu fragen
   W.step = "ticket"; render();
 }
@@ -1356,7 +1380,9 @@ let TL_OPEN = false;   // „Ganze Reise“ unterwegs aufgeklappt?
 // Ticket sichtbar in der Fahrt: Sparpreis = Zugbindung; Deutschlandticket im Fernzug gilt nicht
 function ticketNote(t) {
   const fv = t.legs.filter(l => isFVc({ label: l.label, mode: l.mode })).map(l => esc(l.label));
-  if (t.ticket === "spar") return ` · Sparpreis${fv.length ? ` (Zugbindung: ${[...new Set(fv)].join(", ")})` : ""}`;
+  const zb = t.legs.filter(l => isDBFV({ label: l.label, mode: l.mode })).map(l => esc(l.label));
+  const fl = [...new Set(t.legs.filter(isFlixL).map(l => esc(l.label)))], flT = fl.length ? ` · ${fl.join(", ")}: Flixtrain-Ticket nötig` : "";
+  if (t.ticket === "spar") return ` · Sparpreis${zb.length ? ` (Zugbindung: ${[...new Set(zb)].join(", ")})` : ""}${flT}`;
   if (t.ticket === "dticket") return fv.length ? ` · <span class="warn-t">Deutschlandticket gilt nicht im ${[...new Set(fv)].join(", ")}</span>` : " · Deutschlandticket";
   if (t.ticket === "bc100") return " · BahnCard 100";
   return "";
@@ -1420,6 +1446,13 @@ function renderTrip(t, many) {
   // Regelmäßige Fahrt: gilt die Änderung nur heute oder für alle Fahrten?
   $app.querySelectorAll("[data-share]").forEach(b => b.onclick = () => shareTrip(t, b));
   $app.querySelectorAll("[data-bahn]").forEach(b => b.onclick = async () => {
+    const fl = t.legs.filter(isFlixL);
+    if (fl.length) {
+      const dbNeed = !["dticket", "spar", "bc100"].includes(t.ticket) && t.legs.some(l => isTrainLeg(l) && !isFlixL(l));
+      const a = await ask(`Flixtrain-Ticket nötig\n\n${fl.map(l => `${l.label} (${hm(l.dep.plan)} ${cleanStop(l.dep.name)} → ${cleanStop(l.arr.name)})`).join("\n")}\n\nDas ist Flixtrain – das Ticket dafür gibt es nur bei Flixtrain, nicht bei der Bahn.${dbNeed ? "\n\nFür die übrigen Züge brauchst du zusätzlich ein Bahn-Ticket." : ""}`, { ok: "Zu flixtrain.de", alt: dbNeed ? "Bahn-Ticket" : null });
+      if (a === true) return window.open("https://www.flixtrain.de/", "_blank", "noopener");
+      if (a !== "alt") return;
+    }
     const url = bahnUrl(t), x = bahnUrl.last;
     const show = n => cleanStop(n.replace(/, Berlin$/, ""));
     const ok = await ask(`Weiter zu bahn.de?\n\nDas wird übergeben:\nStart: ${show(x.from)}\nZiel: ${show(x.to)}\nAbfahrt: ${day(x.at)}, ${hm(x.at)}\n1 Person, 2. Klasse${t.legs.filter(isTrainLeg).length > 1 ? `\n\nWähle dort diese Züge: ${t.legs.filter(isTrainLeg).map(l => `${l.label} (${hm(l.dep.plan)})`).join(" → ")}` : ""}${x.cut ? `\n\nIns Ausland kann ich die Fahrt nur bis zum letzten deutschen Bahnhof übergeben. Die Strecke ${show(x.to)} → ${x.cut} ergänzt du bitte bei bahn.de oder buchst sie beim Bahnunternehmen im Ausland.` : ""}\n\nPrüfe bei der Bahn Reisende, Ermäßigung und Verbindung. Gebucht und bezahlt wird nur dort.`, { ok: "Zu bahn.de", cancel: "Abbrechen" });
@@ -2530,14 +2563,15 @@ function renderWizard() {
       ${ph === "none" ? "" : `${err}${W.conns && (ph === "pre" ? true : !K && W.when > Date.now() + 5 * MIN) ? `<button class="btn sec mini" id="earlierC">↑ Frühere Verbindungen</button>` : ""}
       ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `✓ Mehr Puffer (mind. ${searchMin()} Min.)` : "⏱ Mehr Puffer beim Umsteigen"}</button>
         ${W.buf ? `<p class="small muted" style="margin:4px 2px 10px">Oft dieselbe Ankunft, nur früher los. Deine eingestellte Umstiegszeit für die Überwachung bleibt.</p>` : ""}` : ""}
-      <div>${!W.conns ? `<div class="spinner"></div>` : ph === "pre" && !W.conns.length ? `<p class="muted">${W.depMin ? `Später erreichst du den ${esc(K.first.label)} um ${hm(K.first.dep)} nicht mehr.` : "Keine passende Verbindung gefunden."}</p>` : !W.conns.length ? `<p class="muted">Keine passende Verbindung gefunden.${REGIONAL ? " „Nur Nahverkehr“ ist an – vielleicht fährt hier nur ein Fernzug." : W.byArr ? " Probier eine spätere Ankunftszeit." : ""}</p>` : connList(W.conns)}</div>
+      ${ph === "none" ? "" : flixNote()}<div>${!W.conns ? `<div class="spinner"></div>` : ph === "pre" && !W.conns.length ? `<p class="muted">${W.depMin ? `Später erreichst du den ${esc(K.first.label)} um ${hm(K.first.dep)} nicht mehr.` : "Keine passende Verbindung gefunden."}</p>` : !W.conns.length ? `<p class="muted">Keine passende Verbindung gefunden.${REGIONAL ? " „Nur Nahverkehr“ ist an – vielleicht fährt hier nur ein Fernzug." : W.byArr ? " Probier eine spätere Ankunftszeit." : ""}</p>` : connList(W.conns)}</div>
       ${W.conns && (W.conns.length || K) ? `${ph === "pre" && (!W.conns.length || W.conns.length < 4) && W.depMin ? "" : ph === "pre" && !W.conns.length ? "" : `<button class="btn sec mini" id="laterC">↓ Spätere Verbindungen</button>`}` : ""}`}
       ${ph === "post" && K.pre ? `<button class="btn quiet" id="backPre">Zurück zu Teil 1</button>` : ""}
       ${W.conns || ph === "none" ? (W.editId ? `<button class="btn quiet" id="otherRoute">Anderer Tag, Start oder Ziel …</button>` : SPECIAL) : ""}${back}`;
     if (!W.conns && ph !== "none") api(ph === "pre" && W.depMin ? `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}&time=${encodeURIComponent(new Date(W.depMin).toISOString())}`
       : ph === "pre" ? `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}&arrive=1&time=${encodeURIComponent(new Date(W.arrBy || K.latest).toISOString())}`
       : `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}${!K && W.byArr ? "&arrive=1" : ""}${REGIONAL ? "&regional=1" : ""}&time=${encodeURIComponent(new Date(ph === "post" ? (W.postWhen || Date.parse(K.last.arr) - MIN) : W.when).toISOString())}`)
-      .then(c => { if (ph === "pre" && W.depMin) c = c.filter(x => Date.parse(x.legs[x.legs.length - 1].to.plan) <= K.latest + MIN && Date.parse(x.legs[0].from.plan) >= W.depMin).slice(0, 4);   // spätere, die den festen Zug noch erreichen
+      .then(c => { { const fx = c.filter(isFlixC), db = c.filter(x => !isFlixC(x)); W.flixHint = W.flix || REGIONAL ? null : flixBetter(fx, db, !K && W.byArr); if (!W.flix) c = db; }
+        if (ph === "pre" && W.depMin) c = c.filter(x => Date.parse(x.legs[x.legs.length - 1].to.plan) <= K.latest + MIN && Date.parse(x.legs[0].from.plan) >= W.depMin).slice(0, 4);   // spätere, die den festen Zug noch erreichen
         else if (!K && W.byArr) c = arrPick(c, W.when, W.arrAfter);
         if (REGIONAL) c = c.filter(x => !x.legs.some(l => isFVc(l)));
         if (ph === "pre" && !W.depMin) {   // alle, die den festen Zug noch erreichen – früher UND später als bisher, die nächstgelegenen zur bisherigen Abfahrt
@@ -2556,6 +2590,8 @@ function renderWizard() {
       W.when = Number.isFinite(a) ? a - MIN : W.when - 60 * MIN; W.arrAfter = null; W.conns = null; render(); };   // Ankunft bis: vor der frühesten gezeigten Ankunft
     else if (ec) ec.onclick = () => { const first = W.conns[0] ? Date.parse(W.conns[0].legs[0].from.plan) : W.when; W.when = Math.max(Date.now(), Math.min(W.when, first) - 60 * MIN); W.conns = null; render(); };
     document.getElementById("bufC")?.addEventListener("click", () => { W.buf = !W.buf; W.conns = null; render(); });
+    document.getElementById("flixOn")?.addEventListener("click", () => { W.flix = true; W.flixHint = null; W.conns = null; render(); });
+    document.getElementById("flixOff")?.addEventListener("click", () => { W.flix = false; W.conns = null; render(); });
     const lc = document.getElementById("laterC");
     if (lc && ph === "pre") lc.onclick = () => { const d = Math.max(...W.conns.map(c => Date.parse(c.legs[0].from.plan))); W.depMin = (Number.isFinite(d) ? d : Date.parse(W.ref.dep)) + MIN; W.arrBy = null; W.depMax = null; W.conns = null; render(); };
     else if (lc && ph === "post") lc.onclick = () => { W.postWhen = Date.parse(W.conns[W.conns.length - 1].legs[0].from.plan) + MIN; W.conns = null; render(); };
@@ -3029,7 +3065,7 @@ const tripLines = legs => { const a = legs[0], z = legs[legs.length - 1], f = l 
 // Nur „richtige“ Züge (Regional- und Fernverkehr) – S-Bahn, U-Bahn, Tram und Bus bucht man nicht bei der Bahn
 const isTrainLeg = l => !/^(SUBURBAN|SUBWAY|METRO|TRAM|BUS|COACH|FERRY)$/.test(l.mode || "") && !/^(S|U|STR|Tram|Bus|Fähre)\s?\d*\b/i.test(String(l.label || ""))
   && (/RAIL|HIGHSPEED|LONG_DISTANCE|NIGHT/.test(l.mode || "") || /^(ICE|IC|EC|ECE|ICD|IRE|RE|RB|MEX|RJX?|NJ|EN|D|TGV|EST|FEX)\s?\d/i.test(String(l.label || "")));
-const showBahn = t => t.phase === "before" && !["dticket", "spar", "bc100"].includes(t.ticket) && !t.follow && t.legs.some(isTrainLeg);   // Sparpreis/BahnCard 100: Ticket ist schon da
+const showBahn = t => t.phase === "before" && !t.follow && (t.legs.some(isFlixL) || (!["dticket", "spar", "bc100"].includes(t.ticket) && t.legs.some(isTrainLeg)));   // Flixtrain-Ticket gibt es nie über die Bahn   // Sparpreis/BahnCard 100: Ticket ist schon da
 // Suche auf bahn.de vorbelegt (Start, Ziel, Abfahrt) – auf dem Handy öffnet sich ggf. der DB Navigator
 // Ziel für die Bahn-Übergabe: Ankunft des letzten Zugs an einem deutschen Bahnhof (Bahnhofsnummer 80…).
 // Ins Ausland findet die Bahn-Suche mit unseren Daten oft keine Verbindung – dann bis zum letzten deutschen Bahnhof übergeben.

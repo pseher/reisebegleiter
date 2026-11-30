@@ -84,6 +84,13 @@ export function mockPlan(params) {
       if (j2) its.push([leg(j, from, "8010205"), { mode: "WALK", duration: 360 }, leg(j2, "8010205", to)]);
     }
   }
+  // Test: zusätzlich eine schnellere Flixtrain-Fahrt (globalThis.RB_MOCK_FLIX oder Umgebungsvariable RB_MOCK_FLIX=1)
+  if ((globalThis.RB_MOCK_FLIX || (typeof process !== "undefined" && process.env?.RB_MOCK_FLIX === "1")) && its.length) {
+    const b = its[0].filter(l => l.mode !== "WALK"), s0 = Date.parse(b[0].scheduledStartTime) + 4 * 60e3, e0 = Date.parse(b[b.length - 1].scheduledEndTime) - 30 * 60e3;
+    its.push([{ ...b[0], routeShortName: "FLX", tripShortName: "1332", to: { ...b[b.length - 1].to, scheduledArrival: new Date(e0).toISOString() },
+      scheduledStartTime: new Date(s0).toISOString(), startTime: new Date(s0).toISOString(), scheduledEndTime: new Date(e0).toISOString(), endTime: new Date(e0).toISOString(), duration: (e0 - s0) / 1e3,
+      from: { ...b[0].from, scheduledDeparture: new Date(s0).toISOString() } }]);
+  }
   return { itineraries: its.sort((a, b) => Date.parse(a[0].scheduledStartTime) - Date.parse(b[0].scheduledStartTime)).slice(0, 6).map(legs => {
     const tr = legs.filter(l => l.mode !== "WALK");
     return { startTime: tr[0].startTime, endTime: tr[tr.length - 1].endTime, duration: (Date.parse(tr[tr.length - 1].endTime) - Date.parse(tr[0].startTime)) / 1e3, legs };

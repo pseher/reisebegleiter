@@ -67,6 +67,9 @@ export function simplify(data) {
 // from/to: DB-Bahnhofsnummer oder ein Ort { eva?, lat, lon } (z. B. Bus-Haltestelle ohne DB-Nummer)
 const pointOf = x => (x && typeof x === "object" ? (x.eva && byEva(x.eva)) || (x.lat != null && x.lon != null ? { eva: "", lat: +x.lat, lon: +x.lon } : null) : byEva(x));
 const FV_LABEL = /^(ICE|IC|EC|ECE|ICD|RJX?|NJ|EN|TGV|EST|FLX|D)\s?\d/i;
+// Flixtrain: eigenes Unternehmen, DB-Tickets gelten dort nicht → standardmäßig nicht vorschlagen
+export const isFlixLeg = l => /^FLX\s?\d/i.test(String(l?.label || "").trim());
+export const isFlixConn = c => c.legs.some(isFlixLeg);
 export const isFVConn = c => c.legs.some(l => FV_MODES.has(l.mode) || FV_LABEL.test(String(l.label || "")));
 export async function connections(env, from, to, timeMs, minT = 0, arriveBy = false, opts = {}) {
   const a = pointOf(from), b = pointOf(to);
@@ -81,7 +84,14 @@ export async function connections(env, from, to, timeMs, minT = 0, arriveBy = fa
       .filter(c => { const k = c.legs.map(x => `${x.label}@${x.from.plan}`).join("|"); if (seen.has(k)) return false; seen.add(k); return true; })
       .sort((x, y) => Date.parse(x.legs[0].from.plan) - Date.parse(y.legs[0].from.plan));   // nach der angezeigten Planzeit
     // „Ankunft bis“: die Verbindungen kurz vor der Zeit sind die interessanten, nicht die frühesten im Suchfenster
-    if (arriveBy) l.splice(0, Math.max(0, l.length - 8)); else l.length = Math.min(l.length, 8);
+    // Ohne opts.flix keine Flixtrain-Verbindungen; mit opts.flix werden sie markiert und zusätzlich zu bis zu 8 DB-Verbindungen geliefert
+    const db = l.filter(c => !isFlixConn(c)), fx = opts.flix ? l.filter(isFlixConn) : [];
+    if (arriveBy) db.splice(0, Math.max(0, db.length - 8)); else db.length = Math.min(db.length, 8);
+    const d0 = db.length ? Date.parse(db[0].legs[0].from.plan) : -Infinity, d1 = db.length ? Date.parse(db[db.length - 1].legs[0].from.plan) : Infinity;
+    const fxIn = fx.filter(c => { const d = Date.parse(c.legs[0].from.plan); return d >= d0 - 30 * MIN && d <= d1 + 30 * MIN; });
+    const fxKeep = arriveBy ? fxIn.slice(-4) : fxIn.slice(0, 4);
+    fxKeep.forEach(c => { c.flix = true; });
+    l.length = 0; l.push(...[...db, ...fxKeep].sort((x, y) => Date.parse(x.legs[0].from.plan) - Date.parse(y.legs[0].from.plan)));
     await rideOn(env, l, mt).catch(e => console.log("Weiterfahren:", e.message));
     return l;
   };

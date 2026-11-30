@@ -49,7 +49,9 @@ export function holidayName(date) {
 // Fährt die Strecke an diesem Tag? (null = ja, sonst der Grund)
 const prevDate = d => new Date(Date.parse(`${d}T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
 // Deutschlandticket („Nur Nahverkehr“): bei der täglichen Suche keine ICE/IC
-const NV = r => ({ regional: r.ticket === "dticket" });
+// Suche für regelmäßige Fahrten: Deutschlandticket → nur Nahverkehr; Flixtrain nur, wenn die gespeicherte Vorlage selbst einen enthält
+const hasFlix = tpl => (tpl || []).some(l => /^FLX\s?\d/i.test(String(l?.label || "").trim()));
+const NV = r => ({ regional: r.ticket === "dticket", flix: hasFlix(r.tpl) });
 export function offReason(r, date) {
   if (r.paused) return "pausiert";
   if (!(r.days || []).includes(isoDow(date))) return "kein Fahrtag";
@@ -88,7 +90,7 @@ const sig = legs => legs.map(lineKey).join("|");
 // Passende Verbindung für diesen Tag suchen: gleiche Linien zur gleichen Zeit, sonst die nächstgelegene
 export async function findForDay(env, r, date) {
   const at = wallToMs(date, r.dep), tpl = r.tpl, from = tpl[0].from, to = tpl[tpl.length - 1].to;
-  const list = await connections(env, from, to, at - 10 * MIN, r.min_t || 0);   // feste Verbindung: so suchen, wie sie gewählt wurde
+  const list = await connections(env, from, to, at - 10 * MIN, r.min_t || 0, false, { flix: hasFlix(tpl) });   // feste Verbindung: so suchen, wie sie gewählt wurde
   const want = sig(tpl);
   const same = list.find(c => sig(c.legs) === want && Math.abs(Date.parse(c.legs[0].from.plan) - at) <= 3 * MIN);
   if (same) return { c: same, changed: false };
