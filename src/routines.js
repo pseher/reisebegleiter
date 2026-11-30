@@ -225,7 +225,7 @@ const countR = () => count("t_routine");
 export function routineView(r, now = Date.now()) {
   const n = nextRun(r, now), today = berlinDate(now);
   return { id: r.id, name: r.name, days: r.days, dep: r.dep, win: r.win_to ? [r.win_from, r.win_to] : null, holidays: r.holidays !== false, paused: !!r.paused, ticket: r.ticket,
-    week: r.week || null,
+    week: r.week || null, pkg: r.pkg || null, pkgName: r.pkg_name || null,
     from: r.tpl[0].from.name, to: r.tpl[r.tpl.length - 1].to.name, label: r.week ? (r.week.mode === "arr" ? "je Tag: Ankunft bis …" : "je Tag: Abfahrt ab …") : r.win_to ? `alle Fahrten zwischen ${r.win_from} und ${r.win_to}` : r.tpl.map(l => l.label).join(" → "),
     next: n, lead: leadOf(r) / 60e3, today, todayOff: offReason({ ...r, paused: false }, today), skip: (r.skip || []).filter(d => d >= today),
     // für „Alle Fahrten ändern“ (Start/Ziel vorbelegen) und die Umstiege in der Übersicht

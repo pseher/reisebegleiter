@@ -298,13 +298,15 @@ function renderList(active) {
 
 // Regelmäßige Fahrten: verwalten oder neu anlegen
 function renderRoutines() {
+  const SINGLE = ROUTINES.filter(r => !r.pkg);   // Fahrten aus Paketen stehen unten bei den Paketen
   $app.innerHTML = `${flashBox()}<h1>Regelmäßige Fahrten</h1>
     <p class="muted small" style="margin-top:0">Z. B. Schulweg oder Arbeitsweg: An jedem Fahrtag lege ich die Fahrt ein paar Stunden vorher an und sag dir Bescheid, wenn etwas nicht klappt.</p>
     ${retCard(RET?.routine)}
-    <button class="btn ${ROUTINES.length || RET?.routine ? "sec" : "big-btn"}" data-regstart>＋ Neue regelmäßige Fahrt</button>
-    ${ROUTINES.length ? `<div class="sec-row"><span>${ROUTINES.some(r => r.paused) ? `Deine regelmäßigen Fahrten · ${ROUTINES.length}${ROUTINES.filter(r => r.paused).length ? ` (${ROUTINES.filter(r => r.paused).length} pausiert)` : ""}` : `Werden überwacht · ${ROUTINES.length}`}</span></div><div class="card flat rlist">${ROUTINES.map(routineRow).join("")}</div>`
-      : `<p class="muted small">Noch keine – leg oben deine erste an.</p>`}`;
-  bindRoutines(); bindRet();
+    <button class="btn ${ROUTINES.length || RET?.routine ? "sec" : "big-btn"}" data-regstart>＋ Einzelne regelmäßige Fahrt</button>
+    ${SINGLE.length ? `<div class="sec-row"><span>${SINGLE.some(r => r.paused) ? `Deine regelmäßigen Fahrten · ${SINGLE.length}${SINGLE.filter(r => r.paused).length ? ` (${SINGLE.filter(r => r.paused).length} pausiert)` : ""}` : `Werden überwacht · ${SINGLE.length}`}</span></div><div class="card flat rlist">${SINGLE.map(routineRow).join("")}</div>`
+      : ""}
+    ${pkSection()}`;
+  bindRoutines(); bindRet(); bindPk();
   bindCommon();
 }
 
@@ -566,6 +568,94 @@ function daysText(d) {
 const dateWord = date => { const d = new Date(`${date}T12:00:00Z`), t = new Date(), f = x => x.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
   const tm = new Date(Date.now() + 864e5); return date === f(t) ? "heute" : date === f(tm) ? "morgen" : d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }); };
 const dayChips = (sel, attr) => `<div class="chips days">${DOW.map((n, i) => `<button class="chip" ${attr}="${i + 1}" aria-pressed="${sel.includes(i + 1)}">${n}</button>`).join("")}</div>`;
+// ---------- Pakete: „Früh“, „Spät“, „Schule“, „Training“ … mit Hin- und Rückweg; einem Tag können mehrere zugeordnet sein ----------
+const PK_NAMES = ["Früh", "Spät", "Nacht", "Schule", "Training", "Arbeit"];
+let PK_DAY = null;   // geöffneter Tag in der Wochenübersicht
+// Pakete aus den regelmäßigen Fahrten zusammensetzen (gleiche pkg-Kennung)
+function packages() {
+  const m = new Map();
+  for (const r of ROUTINES) if (r.pkg) { if (!m.has(r.pkg)) m.set(r.pkg, { id: r.pkg, name: r.pkgName || r.name, days: r.days, holidays: r.holidays, ways: [] }); m.get(r.pkg).ways.push(r); }
+  for (const k of m.values()) k.ways.sort((a, b) => (/\(zurück\)$/.test(a.name) ? 1 : 0) - (/\(zurück\)$/.test(b.name) ? 1 : 0));
+  return [...m.values()].sort((a, b) => pkStart(a).localeCompare(pkStart(b)));
+}
+// Zeit eines Wegs: Zeitfenster, Abfahrt ab, Ankunft bis
+const wayKind = r => (r.win ? "win" : r.week?.mode === "arr" ? "arr" : "dep");
+const wayTime = r => (r.win ? `${r.win[0]}–${r.win[1]}` : r.week?.mode === "arr" ? `an ${r.week.base || r.dep}` : `ab ${r.week?.base || r.dep}`);
+const wayMin = r => { const t = r.win ? r.win : [r.week?.base || r.dep, r.week?.base || r.dep]; return t.map(x => +x.slice(0, 2) * 60 + +x.slice(3)); };
+const pkStart = k => (k.ways[0].win ? k.ways[0].win[0] : k.ways[0].week?.base || k.ways[0].dep);
+// Überschneidung an einem Tag: zwei Wege aus verschiedenen Paketen liegen weniger als 10 Min. auseinander
+function pkClash(list) {
+  const w = list.flatMap(k => k.ways.map(r => ({ k: k.id, n: k.name, m: wayMin(r) })));
+  for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++)
+    if (w[i].k !== w[j].k && w[i].m[0] < w[j].m[1] + 10 && w[j].m[0] < w[i].m[1] + 10) return `${w[i].n} und ${w[j].n} liegen zeitlich sehr nah beieinander.`;
+  return "";
+}
+function pkSection() {
+  const P = packages();
+  const intro = `<p class="small muted" style="margin:0 0 8px">Ein Paket ist z. B. „Früh“: Hinweg 6:35–6:55 und Rückweg 16:20–16:50. Leg es einmal an und ordne es dann den Tagen zu – auch mehrere an einem Tag (morgens Schule, nachmittags Training).</p>`;
+  if (!P.length) return `<div class="sec-row"><span>Pakete</span></div>${intro}<button class="btn sec" data-pkstart>＋ Paket anlegen</button>`;
+  const rows = DOW.map((nm, i) => { const d = i + 1, on = P.filter(k => k.days.includes(d)), clash = pkClash(on), open = PK_DAY === d;
+    return `<li class="pk-day${open ? " open" : ""}"><button class="pk-dbtn" data-pkday="${d}" aria-expanded="${open}"><b>${nm}</b>
+      <span class="pk-chips">${on.length ? on.map(k => `<span class="pk-chip">${esc(k.name)} <span class="muted">${esc(pkStart(k))}</span></span>`).join("") : `<span class="muted">frei</span>`}</span>
+      ${clash ? `<span class="warn-t" aria-label="Überschneidung">⚠</span>` : ""}<span class="chev">${open ? "▴" : "▾"}</span></button>
+      ${open ? `<div class="pk-pick">${clash ? `<p class="small warn-t" style="margin:0 0 6px">⚠ ${esc(clash)}</p>` : ""}<p class="small muted" style="margin:0 0 6px">Was gilt am ${["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][i]}?</p>
+        <div class="chips">${P.map(k => `<button class="chip" data-pkon="${k.id}|${d}" aria-pressed="${k.days.includes(d)}">${k.days.includes(d) ? "✓ " : ""}${esc(k.name)}</button>`).join("")}</div></div>` : ""}</li>`; }).join("");
+  const cards = P.map(k => `<li class="pk-card"><div><b>${esc(k.name)}</b> <span class="small muted">· ${k.days.length ? daysText(k.days) : "keinem Tag zugeordnet"}</span></div>
+    ${k.ways.map(r => `<div class="small">${/\(zurück\)$/.test(r.name) ? "zurück" : "hin"}: ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))} · <b>${esc(wayTime(r))}</b></div>`).join("")}
+    <div class="row" style="margin-top:6px;gap:6px"><button class="btn sec mini" data-pkedit="${k.id}">Ändern</button><button class="btn quiet mini" data-pkdel="${k.id}">Löschen</button></div></li>`).join("");
+  return `<div class="sec-row"><span>Deine Woche</span></div>
+    <ul class="card flat pk-week">${rows}</ul>
+    <div class="sec-row"><span>Pakete · ${P.length}</span></div><ul class="card flat pk-list">${cards}</ul>
+    <button class="btn sec" data-pkstart>＋ Weiteres Paket</button>`;
+}
+function bindPk() {
+  $app.querySelectorAll("[data-pkstart]").forEach(b => b.onclick = () => pkWizard());
+  $app.querySelectorAll("[data-pkday]").forEach(b => b.onclick = () => { PK_DAY = PK_DAY === +b.dataset.pkday ? null : +b.dataset.pkday; render(); });
+  $app.querySelectorAll("[data-pkon]").forEach(b => b.onclick = async () => { const [id, d0] = b.dataset.pkon.split("|"), d = +d0, k = packages().find(x => x.id === id); if (!k) return;
+    const days = k.days.includes(d) ? k.days.filter(x => x !== d) : [...k.days, d].sort();
+    for (const r of ROUTINES) if (r.pkg === id) r.days = days;   // sofort zeigen
+    render(); await rCall(`/api/packages/${id}`, { method: "PATCH", body: { days } }); reloadRoutines(); });
+  $app.querySelectorAll("[data-pkedit]").forEach(b => b.onclick = () => pkWizard(packages().find(k => k.id === b.dataset.pkedit)));
+  $app.querySelectorAll("[data-pkdel]").forEach(b => b.onclick = async () => { const k = packages().find(x => x.id === b.dataset.pkdel);
+    if (!k || !(await ask(`Paket „${k.name}“ löschen? Seine Fahrten werden nicht mehr überwacht.`, { ok: "Löschen", danger: true }))) return;
+    await rCall(`/api/packages/${k.id}`, { method: "DELETE" }); flash = `„${k.name}“ gelöscht.`; reloadRoutines(); });
+}
+// Assistent: Name → Hinweg (Von/Nach) → Wann hin? → Rückweg? → Tage
+function pkWizard(k = null) {
+  startWizard(); W.regIntent = true; W.pkMode = true; W.step = "pkname";
+  const way = r => r && { from: r.fromPl, to: r.toPl, kind: wayKind(r), a: r.win ? r.win[0] : r.week?.base || r.dep, b: r.win ? r.win[1] : "" };
+  W.pk = k ? { id: k.id, name: k.name, days: [...k.days], hol: k.holidays, w1: way(k.ways[0]), ret: k.ways.length > 1, w2: way(k.ways[1]) || null }
+    : { name: "", days: [], hol: true, w1: { from: null, to: null, kind: "win", a: "", b: "" }, ret: true, w2: null };
+  go("add");
+}
+const pkPlaceKey = x => (x ? `${x.lat ?? ""},${x.lon ?? ""},${x.eva || ""}` : "");
+function pkPlaces(sel, attr, otherKey) {
+  return `<div class="rchips">${PLACES.map((pl, i) => { const o = placeObj(pl), on = sel && (pkPlaceKey(o) === pkPlaceKey(sel) || o.name === sel.name);
+    return `<button class="rchip" data-${attr}="${i}" aria-pressed="${!!on}" ${pkPlaceKey(o) === otherKey ? "disabled" : ""}>${esc(pl.icon)} ${esc(pl.name)}</button>`; }).join("")}
+    <button class="rchip" data-pknewpl="${attr}">＋ Ort anlegen</button></div>
+    ${sel && !PLACES.some(pl => pkPlaceKey(placeObj(pl)) === pkPlaceKey(sel) || placeObj(pl).name === sel.name) ? `<p class="small" style="margin:4px 0 0">Gewählt: <b>${esc(cleanStop(sel.name))}</b></p>` : ""}`;
+}
+function pkTimeEd(w, pre) {
+  const seg = [["win", "Zeitfenster", "alle von–bis"], ["dep", "Abfahrt ab", "losfahren um"], ["arr", "Ankunft bis", "da sein um"]];
+  return `<div class="seg">${seg.map(([k, t, s]) => `<button data-pkk="${pre}|${k}" aria-pressed="${w.kind === k}"><b>${t}</b><span>${s}</span></button>`).join("")}</div>
+    ${w.kind === "win" ? `<div class="win-row"><input type="time" id="${pre}A" value="${esc(w.a)}" aria-label="von"><span>bis</span><input type="time" id="${pre}B" value="${esc(w.b)}" aria-label="bis"></div>`
+      : `<div class="win-row"><span>${w.kind === "arr" ? "Ankunft bis" : "Abfahrt ab"}</span><input type="time" id="${pre}A" value="${esc(w.a)}"></div>`}`;
+}
+function pkCheckTime(w) {
+  if (!w.a) return "Bitte eine Uhrzeit eintragen.";
+  if (w.kind === "win" && !(w.b > w.a)) return "Beim Zeitfenster muss „bis“ nach „von“ liegen.";
+  return "";
+}
+async function pkSave() {
+  const K = W.pk, way = w => ({ from: w.from, to: w.to, kind: w.kind, a: w.a, b: w.kind === "win" ? w.b : undefined });
+  W.busy = "Wird gespeichert …"; render();
+  try {
+    await api("/api/packages", { method: "POST", body: { name: K.name.trim(), days: K.days, holidays: K.hol, minT: MINT, replace: K.id || undefined, ways: [way(K.w1), ...(K.ret ? [way(K.w2)] : [])] } });
+    ROUTINES = await api("/api/routines").catch(() => ROUTINES);
+    flash = `Paket „${K.name.trim()}“ gespeichert${K.days.length ? ` für ${daysText(K.days)}` : " – ordne es unten den Tagen zu"}.`;
+    W = null; go("routines");
+  } catch (e) { if (!W) return; W.busy = null; W.error = e.message; render(); }
+}
 // Wochenplan: Zeiten je Tag kurz zusammenfassen, z. B. „Mo–Do 07:40 · Fr 06:50“
 function weekText(w) {
   const by = {}; for (const [d, t] of Object.entries(w.t)) (by[t] ||= []).push(+d);
@@ -1990,7 +2080,65 @@ function renderWizard() {
   if (W.busy) { $app.innerHTML = `<p class="steps">${W.editId ? "Fahrt ändern" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : "Neue Fahrt"}</p><h1>${esc(W.busy)}</h1><div class="spinner"></div>`; return; }
   const err = W.error ? `<p class="err">${esc(W.error)}</p>` : "";
 
-  if (W.step === "regsetup" || W.step === "regtime" || W.step === "regdiff") {
+  if (W.step && W.step.startsWith("pk")) {
+    const K = W.pk, hd = n => `<p class="steps">${K.id ? "Paket ändern" : "Neues Paket"} · Schritt ${n} von 5</p>`;
+    const keepT = (w, pre) => { const a = document.getElementById(pre + "A"), b = document.getElementById(pre + "B"); if (a) w.a = a.value; if (b) w.b = b.value; };
+    const bindT = (w, pre) => $app.querySelectorAll(`[data-pkk^="${pre}|"]`).forEach(b => b.onclick = () => { keepT(w, pre); w.kind = b.dataset.pkk.split("|")[1]; render(); });
+    const bindPl = (attr, set) => { $app.querySelectorAll(`[data-${attr}]`).forEach(b => b.onclick = () => { set(placeObj(PLACES[+b.dataset[attr.replace(/-(\w)/g, (_, c) => c.toUpperCase())]])); W.error = ""; render(); }); };
+    const newPl = () => $app.querySelectorAll("[data-pknewpl]").forEach(b => b.onclick = () => { W.pl = { icon: "📍", name: "", place: null }; W.plIdx = null; W.plBack = W.step; W.step = "place"; render(); });
+    const next = (step, check) => () => { const e = check ? check() : ""; if (e) { W.error = e; return render(); } W.error = ""; W.step = step; render(); };
+    if (W.step === "pkname") {
+      $app.innerHTML = `${hd(1)}<h1>Wie heißt das Paket?</h1>
+        <div class="rchips">${PK_NAMES.map(n => `<button class="rchip" data-pkn="${n}" aria-pressed="${K.name === n}">${n}</button>`).join("")}</div>
+        <input class="txt" id="pkName" maxlength="30" placeholder="oder eigener Name" value="${esc(K.name)}" style="margin-top:8px">
+        ${err}<button class="btn big-btn" id="pkNext">Weiter</button>${back}`;
+      $app.querySelectorAll("[data-pkn]").forEach(b => b.onclick = () => { K.name = b.dataset.pkn; W.error = ""; W.step = "pkway"; render(); });   // Vorschlag: ein Tipp, weiter
+      document.getElementById("pkNext").onclick = () => { K.name = document.getElementById("pkName").value.trim(); next("pkway", () => (K.name ? "" : "Bitte einen Namen wählen oder eintragen."))(); };
+    } else if (W.step === "pkway") {
+      const w = K.w1;
+      $app.innerHTML = `${hd(2)}<h1>Hinweg: von wo nach wo?</h1>
+        ${PLACES.length ? "" : `<div class="hint-box small">Tipp: Leg deine Orte einmal an – z. B. 🏠 Zuhause, 🎓 Schule, 💼 Arbeit, 🏃 Sport. Dann geht jedes Paket mit ein paar Tipps.</div>`}
+        <p class="k" style="margin:12px 0 4px">Von</p>${pkPlaces(w.from, "pkf", pkPlaceKey(w.to))}
+        <p class="k" style="margin:14px 0 4px">Nach</p>${pkPlaces(w.to, "pkt", pkPlaceKey(w.from))}
+        ${err}<button class="btn big-btn" id="pkNext">Weiter</button>${back}`;
+      bindPl("pkf", o => { w.from = o; }); bindPl("pkt", o => { w.to = o; }); newPl();
+      document.getElementById("pkNext").onclick = next("pkwhen", () => (!w.from || !w.to ? "Bitte Von und Nach wählen." : pkPlaceKey(w.from) === pkPlaceKey(w.to) ? "Von und Nach sind gleich." : ""));
+    } else if (W.step === "pkwhen") {
+      $app.innerHTML = `${hd(3)}<h1>Wann hin?</h1><p class="small muted" style="margin:0 0 8px">${esc(cleanStop(K.w1.from.name))} → ${esc(cleanStop(K.w1.to.name))}</p>
+        ${pkTimeEd(K.w1, "pk1")}${err}<button class="btn big-btn" id="pkNext">Weiter</button>${back}`;
+      bindT(K.w1, "pk1");
+      document.getElementById("pkNext").onclick = () => { keepT(K.w1, "pk1");
+        if (!K.w2) K.w2 = { from: K.w1.to, to: K.w1.from, kind: K.w1.kind === "arr" ? "dep" : K.w1.kind, a: "", b: "" };   // Rückweg: Strecke umgedreht vorschlagen
+        next("pkret", () => pkCheckTime(K.w1))(); };
+    } else if (W.step === "pkret") {
+      const w = K.w2;
+      $app.innerHTML = `${hd(4)}<h1>Rückweg auch überwachen?</h1>
+        <div class="seg seg2"><button data-pkr="1" aria-pressed="${K.ret}"><b>Ja</b><span>mit Rückweg</span></button><button data-pkr="0" aria-pressed="${!K.ret}"><b>Nein</b><span>nur Hinweg</span></button></div>
+        ${K.ret ? `<p class="k" style="margin:14px 0 4px">Zurück nach</p>${pkPlaces(w.to, "pkt2", pkPlaceKey(w.from))}
+          <p class="small muted" style="margin:4px 0 0">Ab ${esc(cleanStop(w.from.name))}. Z. B. direkt zum Training statt nach Hause? Dann hier den anderen Ort wählen.</p>
+          <p class="k" style="margin:14px 0 4px">Wann zurück?</p>${pkTimeEd(w, "pk2")}` : ""}
+        ${err}<button class="btn big-btn" id="pkNext">Weiter</button>${back}`;
+      $app.querySelectorAll("[data-pkr]").forEach(b => b.onclick = () => { if (K.ret) keepT(w, "pk2"); K.ret = b.dataset.pkr === "1"; W.error = ""; render(); });
+      bindPl("pkt2", o => { keepT(w, "pk2"); w.to = o; }); newPl(); if (K.ret) bindT(w, "pk2");
+      document.getElementById("pkNext").onclick = () => { if (K.ret) keepT(w, "pk2");
+        next("pkdays", () => (!K.ret ? "" : !w.to ? "Bitte wählen, wohin es zurückgeht." : pkPlaceKey(w.to) === pkPlaceKey(w.from) ? "Zurück nach: bitte einen anderen Ort als den Start wählen." : pkCheckTime(w)))(); };
+    } else if (W.step === "pkdays") {
+      const P = packages().filter(k => k.id !== K.id), clash = DOW.map((nm, i) => [nm, pkClash([...P.filter(k => k.days.includes(i + 1)),
+        { id: "neu", name: K.name, ways: [K.w1, ...(K.ret ? [K.w2] : [])].map(w => ({ win: w.kind === "win" ? [w.a, w.b] : null, dep: w.a, week: w.kind === "win" ? null : { mode: w.kind, base: w.a } })) }].filter(k => k.id === "neu" ? K.days.includes(i + 1) : true))]).filter(x => x[1]);
+      $app.innerHTML = `${hd(5)}<h1>An welchen Tagen gilt „${esc(K.name)}“?</h1>
+        ${dayChips(K.days, "data-pkd")}
+        <label class="small chk"><input type="checkbox" id="pkHol" ${K.hol ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
+        <p class="small muted" style="margin:6px 0 0">${K.days.length ? "" : "Du kannst die Tage auch später in der Wochenübersicht zuordnen."}</p>
+        ${clash.length ? `<p class="small warn-t">⚠ ${clash.map(([nm, c]) => `${nm}: ${esc(c)}`).join(" ")}</p>` : ""}
+        <div class="reg-sum" style="margin-top:12px"><span><b>${esc(K.name)}</b><br>hin: ${esc(cleanStop(K.w1.from.name))} → ${esc(cleanStop(K.w1.to.name))} · ${esc(K.w1.kind === "win" ? `${K.w1.a}–${K.w1.b}` : `${K.w1.kind === "arr" ? "an" : "ab"} ${K.w1.a}`)}
+          ${K.ret ? `<br>zurück: ${esc(cleanStop(K.w2.from.name))} → ${esc(cleanStop(K.w2.to.name))} · ${esc(K.w2.kind === "win" ? `${K.w2.a}–${K.w2.b}` : `${K.w2.kind === "arr" ? "an" : "ab"} ${K.w2.a}`)}` : ""}</span></div>
+        ${err}<button class="btn big-btn" id="pkSave">Paket speichern</button>${back}`;
+      $app.querySelectorAll("[data-pkd]").forEach(b => b.onclick = () => { K.hol = document.getElementById("pkHol").checked; const d = +b.dataset.pkd; K.days = K.days.includes(d) ? K.days.filter(x => x !== d) : [...K.days, d].sort(); render(); });
+      document.getElementById("pkSave").onclick = () => { K.hol = document.getElementById("pkHol").checked; pkSave(); };
+    }
+  }
+
+  else if (W.step === "regsetup" || W.step === "regtime" || W.step === "regdiff") {
     // Neue regelmäßige Fahrt, Schritt für Schritt: 1. Abfahrt/Ankunft/Zeitfenster  2. Zeit und Tage  3. abweichende Tage  – dann die Haltestellen
     const R = regNorm(W.reg), arr = R.mode === "arr", word = arr ? "ankommen" : "losfahren";
     const head = n => `<p class="steps">${W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt"} · Schritt ${n}</p>`;
@@ -2015,7 +2163,7 @@ function renderWizard() {
         ${err}${R.mode === "win" ? `<button class="btn big-btn" data-rsame="1">Weiter: Haltestellen wählen</button>`
           : `<p class="k" style="margin:16px 0 6px">Gilt diese Uhrzeit an all diesen Tagen?</p>
         <button class="btn big-btn" data-rsame="1">Ja, immer gleich – weiter zu den Haltestellen</button>
-        <button class="btn sec" data-rsame="0">Nein, an manchen Tagen anders</button>`}${back}`;
+        <p class="small muted" style="margin:8px 2px 0">An manchen Tagen andere Zeiten, z. B. Früh- und Spätdienst? Dafür gibt es <b>Pakete</b> – unter „Regelmäßige Fahrten“.</p>`}${back}`;
       const keep = () => { const at = document.getElementById("rsAt"); if (at) R.at = at.value; R.from = document.getElementById("rsFrom")?.value || R.from;
         R.to = document.getElementById("rsTo")?.value || R.to; R.hol = document.getElementById("rsHol").checked; };
       $app.querySelectorAll("[data-rsd]").forEach(b => b.onclick = () => { keep(); const d = +b.dataset.rsd; R.days = R.days.includes(d) ? R.days.filter(x => x !== d) : [...R.days, d].sort(); render(); });
@@ -2425,7 +2573,8 @@ function renderWizard() {
   const bk = document.getElementById("wBack");
   if (bk) bk.onclick = () => {
     W.error = "";
-    if (W.step === "regsetup") { W = null; return go("routines"); }
+    if (W.step === "regsetup" || W.step === "pkname") { W = null; return go("routines"); }
+    { const pk = ["pkname", "pkway", "pkwhen", "pkret", "pkdays"], i = pk.indexOf(W.step); if (i > 0) { W.error = ""; W.step = pk[i - 1]; return render(); } }
     if (W.step === "regtime") { W.step = "regsetup"; return render(); }
     if (W.step === "regdiff") { W.step = "regtime"; return render(); }
     if (W.step === "place") { W.step = W.plBack || "route"; W.pl = null; return render(); }

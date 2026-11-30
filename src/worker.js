@@ -736,6 +736,67 @@ async function api(req, env, url) {
   }
 
   // ---------- Regelmäßige Fahrten ----------
+  // ---------- Pakete: z. B. „Früh“ = Hinweg + Rückweg mit eigenen Zeiten; einem Tag können mehrere Pakete zugeordnet sein ----------
+  // Ein Paket sind 1–2 regelmäßige Fahrten mit derselben pkg-Kennung und denselben Tagen. Tage ändern = Tage aller Fahrten des Pakets ändern.
+  if (p === "/api/packages" && method === "POST") {
+    const b = await req.json().catch(() => ({}));
+    const hhmm = s => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(s)) ? String(s) : null);
+    const name = cleanName(b.name); if (!name) return fail(400, "Bitte einen Namen für das Paket wählen.");
+    const days = cleanDays(b.days), ways = (Array.isArray(b.ways) ? b.ways : []).slice(0, 2);
+    if (!ways.length) return fail(400, "Bitte mindestens einen Weg angeben.");
+    const pl = s => ({ name: String(s?.name || "").slice(0, 80), eva: /^\d{6,9}$/.test(String(s?.eva || "")) ? String(s.eva) : "", ...coord(s || {}), ...sid(s || {}) });
+    const rows = [];
+    for (const [i, w] of ways.entries()) {
+      const from = pl(w.from), to = pl(w.to), kind = ["win", "dep", "arr"].includes(w.kind) ? w.kind : "win", a = hhmm(w.a), z = hhmm(w.b);
+      const wn = ways.length > 1 ? (i ? "zurück" : "hin") : "";
+      if (!from.name || !to.name || (!from.eva && from.lat == null) || (!to.eva && to.lat == null)) return fail(400, `${wn ? `Weg ${wn}: ` : ""}Start oder Ziel unbekannt.`);
+      if (kind === "win" && (!a || !z || z <= a)) return fail(400, `${wn ? `Weg ${wn}: ` : ""}Bitte ein Zeitfenster wählen (bis muss nach von liegen).`);
+      if (kind !== "win" && !a) return fail(400, `${wn ? `Weg ${wn}: ` : ""}Bitte eine Uhrzeit wählen.`);
+      rows.push({ from, to, kind, a, z, nm: wn ? `${name} (${wn})` : name });
+    }
+    const allR = await db.routinesOf(env, dev.account_id), old = b.replace && /^[0-9a-f-]{36}$/.test(String(b.replace)) ? allR.filter(r => r.pkg === String(b.replace)) : [];
+    if (allR.length - old.length + rows.length > 24) return fail(400, "Höchstens 24 regelmäßige Fahrten.");
+    const pkg = crypto.randomUUID(), out = [];
+    for (const w of rows) {
+      const base = { account_id: dev.account_id, name: w.nm, pkg, pkg_name: name, days, tpl: [{ jid: "", label: "", from: w.from, to: w.to }], ticket: ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex",
+        min_t: Math.min(30, Math.max(0, +b.minT || 0)), holidays: b.holidays !== false, paused: false, skip: [], made: [] };
+      out.push(await db.insert(env, "rb_routines", w.kind === "win" ? { ...base, dep: w.a, win_from: w.a, win_to: w.z }
+        : { ...base, dep: w.a, week: { mode: w.kind, base: w.a, t: Object.fromEntries(days.map(d => [String(d), w.a])) } }));
+    }
+    // geändertes Paket: alte Fahrten und ihre noch nicht begonnenen Reisen weg
+    if (old.length) { for (const r of old) await db.remove(env, "rb_routines", r.id);
+      for (const t of await db.tripsOf(env, dev.account_id)) if (old.some(r => r.id === t.state?.routine) && Date.parse(t.legs[0].from.plan) > Date.now()) await db.remove(env, "rb_trips", t.id); }
+    count("t_pkg");
+    const { makeDue } = await import("./routines.js"); await makeDue(env, Date.now()).catch(() => {});
+    return json(out.map(r => routineView(r)), 201);
+  }
+  const mpk = /^\/api\/packages\/([0-9a-f-]{36})$/.exec(p);
+  if (mpk) {
+    const list = (await db.routinesOf(env, dev.account_id)).filter(r => r.pkg === mpk[1]);
+    if (!list.length) return fail(404, "Paket nicht gefunden");
+    if (method === "DELETE") {
+      for (const r of list) await db.remove(env, "rb_routines", r.id);
+      for (const t of await db.tripsOf(env, dev.account_id)) if (list.some(r => r.id === t.state?.routine) && Date.parse(t.legs[0].from.plan) > Date.now()) await db.remove(env, "rb_trips", t.id);
+      return json({ ok: true });
+    }
+    if (method === "PATCH") {
+      // Tage zuordnen (auch keine: Paket ruht), Feiertage, Name
+      const b = await req.json().catch(() => ({})), out = [];
+      const days = b.days != null ? cleanDays(b.days) : null, name = b.name != null ? cleanName(b.name) : null;
+      for (const r of list) {
+        const patch = {};
+        if (days) { patch.days = days; if (r.week) { const t0 = r.week.base || r.dep; patch.week = { ...r.week, t: Object.fromEntries(days.map(d => [String(d), r.week.t?.[String(d)] || t0])) }; } }
+        if (b.holidays != null) patch.holidays = b.holidays !== false;
+        if (name) { patch.pkg_name = name; patch.name = r.name.replace(/^.*?( \((hin|zurück)\))?$/, `${name}$1`); }
+        await db.update(env, "rb_routines", r.id, patch); out.push({ ...r, ...patch });
+      }
+      // abgewählte Tage: schon angelegte, noch nicht begonnene Reisen dieser Tage weg
+      const { makeDue, isoDow } = await import("./routines.js");
+      if (days) for (const t of await db.tripsOf(env, dev.account_id)) { const r = list.find(x => x.id === t.state?.routine), d0 = Date.parse(t.legs[0].from.plan);
+        if (r && d0 > Date.now() && !days.includes(isoDow(berlinDate(d0)))) await db.remove(env, "rb_trips", t.id); } await makeDue(env, Date.now()).catch(() => {});
+      return json(out.map(r => routineView(r)));
+    }
+  }
   if (p === "/api/routines" && method === "GET") return json((await db.routinesOf(env, dev.account_id)).map(r => routineView(r)));
   if (p === "/api/routines" && method === "POST") {
     // aus einer angelegten Reise: gleiche Strecke, gleiche Abfahrtszeit, gewählte Tage
@@ -746,7 +807,7 @@ async function api(req, env, url) {
     const mineR = oldR ? allR.filter(r => r.id !== oldR.id) : allR;
     const retire = async () => { if (!oldR) return; await db.remove(env, "rb_routines", oldR.id);
       for (const t of await db.tripsOf(env, dev.account_id)) if (t.state?.routine === oldR.id && Date.parse(t.legs[0].from.plan) > Date.now()) await db.remove(env, "rb_trips", t.id); };
-    if (mineR.length >= 12) return fail(400, "Höchstens 12 regelmäßige Fahrten.");
+    if (mineR.length >= 24) return fail(400, "Höchstens 24 regelmäßige Fahrten.");
     // Gleiche Strecke zur gleichen Zeit gibt es schon? Dann keine zweite (sonst doppelte Mitteilungen)
     const pn = n => String(n || "").replace(/\s*\([^)]*\)\s*$/, "").replace(/^(S\+U|S|U)\s+/i, "").replace(/[^a-zäöüß0-9]/gi, "").toLowerCase();
     // Doppelt? Gleiche Strecke und – Wochenplan nur mit gleichem Wochenplan, sonst gleiche Uhrzeit an mindestens einem gemeinsamen Tag

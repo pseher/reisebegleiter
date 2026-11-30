@@ -645,3 +645,13 @@ span.blk-a { border: 0; background: none; cursor: default; }
 .week-ed input[type=time] { flex: 1; max-width: 12em; min-height: var(--tap); font: inherit; padding: 8px 10px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); }
 /* Gewählte Tage deutlich: gefüllt */
 .chips.days .chip[aria-pressed=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+/* Pakete: Wochenübersicht und Liste */
+.pk-week, .pk-list { list-style: none; padding: 0; margin: 0 0 12px; }
+.pk-day + .pk-day, .pk-card + .pk-card { border-top: 1px solid var(--line); }
+.pk-dbtn { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pk-dbtn > b { flex: 0 0 2.2em; }
+.pk-chips { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
+.pk-chip { background: color-mix(in srgb, var(--accent) 14%, var(--card)); border-radius: 999px; padding: 3px 10px; font-size: 14px; }
+.pk-pick { padding: 4px 12px 12px; }
+.pk-card { padding: 10px 12px; }
+.hint-box { background: color-mix(in srgb, var(--accent) 10%, var(--card)); border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px; }
