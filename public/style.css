@@ -655,3 +655,12 @@ span.blk-a { border: 0; background: none; cursor: default; }
 .pk-pick { padding: 4px 12px 12px; }
 .pk-card { padding: 10px 12px; }
 .hint-box { background: color-mix(in srgb, var(--accent) 10%, var(--card)); border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px; }
+/* Regelmäßige Fahrten: zwei Wege zur Auswahl */
+.choose2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 14px; }
+.choose { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+.choose b { font-size: 16px; }
+.choose span { font-size: 13px; color: var(--muted); flex: 1; }
+.choose em { font-style: normal; font-weight: 600; color: var(--accent); margin-top: 4px; }
+.pk-what { margin: 4px 0 14px; }
+.pk-what summary { cursor: pointer; color: var(--accent); font-weight: 600; min-height: 40px; display: flex; align-items: center; }
+.pk-what ol { padding-left: 20px; margin: 6px 0; }

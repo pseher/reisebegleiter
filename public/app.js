@@ -300,9 +300,12 @@ function renderList(active) {
 function renderRoutines() {
   const SINGLE = ROUTINES.filter(r => !r.pkg);   // Fahrten aus Paketen stehen unten bei den Paketen
   $app.innerHTML = `${flashBox()}<h1>Regelmäßige Fahrten</h1>
-    <p class="muted small" style="margin-top:0">Z. B. Schulweg oder Arbeitsweg: An jedem Fahrtag lege ich die Fahrt ein paar Stunden vorher an und sag dir Bescheid, wenn etwas nicht klappt.</p>
+    <p class="muted small" style="margin-top:0">An jedem Fahrtag lege ich die Fahrt vorher an und sag dir Bescheid, wenn etwas nicht klappt. Zwei Möglichkeiten:</p>
+    <div class="choose2">
+      <button class="choose" data-regstart><b>↻ Einzelne Fahrt</b><span>Immer dieselbe Zeit, z. B. Schulweg Mo–Fr um 7:30.</span><em>＋ Anlegen</em></button>
+      <button class="choose" data-pkstart><b>▦ Pakete</b><span>Wechselnde Zeiten, z. B. Früh- und Spätdienst oder morgens Schule, nachmittags Training.</span><em>＋ Paket anlegen</em></button>
+    </div>
     ${retCard(RET?.routine)}
-    <button class="btn ${ROUTINES.length || RET?.routine ? "sec" : "big-btn"}" data-regstart>＋ Einzelne regelmäßige Fahrt</button>
     ${SINGLE.length ? `<div class="sec-row"><span>${SINGLE.some(r => r.paused) ? `Deine regelmäßigen Fahrten · ${SINGLE.length}${SINGLE.filter(r => r.paused).length ? ` (${SINGLE.filter(r => r.paused).length} pausiert)` : ""}` : `Werden überwacht · ${SINGLE.length}`}</span></div><div class="card flat rlist">${SINGLE.map(routineRow).join("")}</div>`
       : ""}
     ${pkSection()}`;
@@ -570,6 +573,10 @@ const dateWord = date => { const d = new Date(`${date}T12:00:00Z`), t = new Date
 const dayChips = (sel, attr) => `<div class="chips days">${DOW.map((n, i) => `<button class="chip" ${attr}="${i + 1}" aria-pressed="${sel.includes(i + 1)}">${n}</button>`).join("")}</div>`;
 // ---------- Pakete: „Früh“, „Spät“, „Schule“, „Training“ … mit Hin- und Rückweg; einem Tag können mehrere zugeordnet sein ----------
 const PK_NAMES = ["Früh", "Spät", "Nacht", "Schule", "Training", "Arbeit"];
+const PK_WHAT = `<p class="small">Ein Paket fasst zusammen, was an einem Tag dazugehört – z. B. <b>„Früh“</b>: hin 6:35–6:55, zurück 16:20–16:50, und <b>„Spät“</b>: hin 15:10–15:30, zurück 22:00–22:20.</p>
+  <ol class="small"><li>Paket einmal anlegen: Name, von wo nach wo, Zeit hin, Zeit zurück.</li><li>In „Deine Woche“ jedem Tag die passenden Pakete zuordnen – ein Tipp auf den Tag. Auch mehrere an einem Tag, z. B. morgens „Schule“, nachmittags „Training“.</li>
+  <li>Ändert sich dein Dienstplan, hakst du in „Deine Woche“ einfach um. Die Zeiten musst du nicht neu eingeben.</li></ol>
+  <p class="small muted">Tipp: Leg vorher deine Orte an (🏠 Zuhause, 💼 Arbeit, 🎓 Schule …) – dann geht jedes Paket mit ein paar Tipps.</p>`;
 let PK_DAY = null, PK_SAVE = "";   // geöffneter Tag in der Wochenübersicht; Speicherstand („saving“ / „ok“)
 // Pakete aus den regelmäßigen Fahrten zusammensetzen (gleiche pkg-Kennung)
 function packages() {
@@ -592,8 +599,7 @@ function pkClash(list) {
 }
 function pkSection() {
   const P = packages();
-  const intro = `<p class="small muted" style="margin:0 0 8px">Ein Paket ist z. B. „Früh“: Hinweg 6:35–6:55 und Rückweg 16:20–16:50. Leg es einmal an und ordne es dann den Tagen zu – auch mehrere an einem Tag (morgens Schule, nachmittags Training).</p>`;
-  if (!P.length) return `<div class="sec-row"><span>Pakete</span></div>${intro}<button class="btn sec" data-pkstart>＋ Paket anlegen</button>`;
+  if (!P.length) return `<details class="pk-what"><summary>Was ist ein Paket?</summary>${PK_WHAT}</details>`;
   const rows = DOW.map((nm, i) => { const d = i + 1, on = P.filter(k => k.days.includes(d)), clash = pkClash(on), open = PK_DAY === d;
     return `<li class="pk-day${open ? " open" : ""}"><button class="pk-dbtn" data-pkday="${d}" aria-expanded="${open}"><b>${nm}</b>
       <span class="pk-chips">${on.length ? on.map(k => `<span class="pk-chip">${esc(k.name)} <span class="muted">${esc(pkStart(k))}</span></span>`).join("") : `<span class="muted">frei</span>`}</span>
@@ -608,7 +614,7 @@ function pkSection() {
   return `<div class="sec-row"><span>Deine Woche</span></div>
     <ul class="card flat pk-week">${rows}</ul>
     <div class="sec-row"><span>Pakete · ${P.length}</span></div><ul class="card flat pk-list">${cards}</ul>
-    <button class="btn sec" data-pkstart>＋ Weiteres Paket</button>`;
+    <details class="pk-what"><summary>Was ist ein Paket?</summary>${PK_WHAT}</details>`;
 }
 function bindPk() {
   $app.querySelectorAll("[data-pkstart]").forEach(b => b.onclick = () => pkWizard());
