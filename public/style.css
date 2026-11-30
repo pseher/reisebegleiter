@@ -666,3 +666,10 @@ span.blk-a { border: 0; background: none; cursor: default; }
 .pk-what ol { padding-left: 20px; margin: 6px 0; }
 .pk-chip.off { opacity: .55; text-decoration: line-through; }
 .pk-card.pk-hi { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 12px; }
+/* Einstellungen: eingeklappte Bereiche */
+.card.fold { padding-top: 4px; padding-bottom: 4px; }
+.card.fold.open { padding-bottom: 14px; }
+.card.fold:not(.open) > :not(.fold-head) { display: none !important; }
+.fold-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fold-head .k { margin: 0; flex: 1; }
+.fold-sum { font-size: 14px; color: var(--muted); }

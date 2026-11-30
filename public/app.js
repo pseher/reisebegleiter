@@ -1388,6 +1388,21 @@ function appCard() {
       : ps === "blocked" ? `<p class="small"><b>So erlaubst du Mitteilungen:</b> ${unblockHow()}</p><button class="btn sec" data-reload>Erledigt – neu prüfen</button>` : ""}
     ${!pushHere() || ps === "on" ? "" : `<p class="small muted" style="margin-top:8px">Kommt nach dem Einschalten keine Test-Mitteilung? Dann sind Mitteilungen für ${standalone ? "die App" : `${esc(BROWSER)}`} evtl. in den Android-/Handy-Einstellungen aus.</p>`}</section>`;
 }
+// Einstellungen: jeder Bereich eingeklappt, Überschrift antippen zum Ausklappen (mit kurzer Zusammenfassung rechts).
+// Offen bleiben: was man aufgeklappt hat, Bereiche mit Warnung und „Gerät hinzufügen“ beim Verbinden.
+const SET_OPEN = new Set();
+function foldSettings(sum = {}) {
+  $app.querySelectorAll(":scope > section.card").forEach(sec => {
+    const k = sec.querySelector(":scope > .k"); if (!k) return;
+    const title = k.textContent.trim(), key = sec.id || title;
+    const open = SET_OPEN.has(key) || !!sec.querySelector(".warn-t") || (key === "devices" && DEV.join);
+    sec.classList.add("fold"); sec.classList.toggle("open", open);
+    const b = document.createElement("button"); b.className = "fold-head"; b.setAttribute("aria-expanded", String(open));
+    b.innerHTML = `<span class="k">${k.innerHTML}</span><span class="fold-sum">${esc(open ? "" : sum[key] ?? sum[title] ?? "")}</span><span class="chev">${open ? "▴" : "▾"}</span>`;
+    b.onclick = () => { if (open) SET_OPEN.delete(key); else SET_OPEN.add(key); render(); };
+    k.replaceWith(b);
+  });
+}
 function renderSettings() {
   const perm = "Notification" in window ? Notification.permission : "nicht unterstützt";
   const on = perm === "granted" && localStorage.getItem("rb_push") === "1";
@@ -1404,7 +1419,10 @@ function renderSettings() {
     ${recoveryCard()}
     ${devicesCard()}
     ${appCard()}
-    <p class="foot">Echtzeitdaten: DB InfraGO (OpenBoards), VBB · Verbindungen: <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous/MOTIS und seine Quellen</a> · Karten- und Ortsdaten © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> · Angaben ohne Gewähr</p>`;
+`;
+  foldSettings({ "Darstellung": { auto: "Automatisch", light: "Hell", dark: "Dunkel" }[THEME] || "", "Meine übliche Umstiegszeit": MINT ? `${MINT} Min.` : "wie geplant",
+    places: PLACES.length ? `${PLACES.length} ${PLACES.length === 1 ? "Ort" : "Orte"}` : "noch keine",
+    recovery: REC.has === true && !REC.lost ? "gesichert" : REC.has === false || REC.lost ? "noch nicht gesichert" : "", appcard: on ? "Mitteilungen an" : "Mitteilungen aus" });
   $app.querySelectorAll("[data-theme-set]").forEach(b => b.onclick = () => { THEME = b.dataset.themeSet; try { localStorage.setItem("rb_theme", THEME); } catch {} applyTheme(); render(); });
   $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
   document.getElementById("pushTest")?.addEventListener("click", () => api("/api/push/test", { method: "POST" }).then(r => alert(r.ok ? "Gesendet – kommt gleich an." : "Konnte nicht gesendet werden.")).catch(e => alert(e.message)));
