@@ -42,4 +42,4 @@ den Workers-Paid-Tarif (5 $/Monat) nehmen.
 ## Diagnose
 `/api/health` und `/api/debug/board` geben ihre Details nur noch mit Schlüssel aus:
 in Cloudflare unter Settings → Variables and Secrets ein Secret `DIAG_KEY` anlegen (beliebiger langer Text)
-und dann `/api/health?probe=1&key=<DIAG_KEY>` aufrufen. Ohne Schlüssel antwortet `/api/health` nur `{"ok":true}`.
+und dann `/api/health?probe=1` mit dem Header `X-Diag-Key: <DIAG_KEY>` aufrufen (z. B. `curl -H "X-Diag-Key: …" https://umstiegsheld.de/api/health?probe=1`), mindestens 16 Zeichen. Ohne Schlüssel antwortet `/api/health` nur `{"ok":true}`.

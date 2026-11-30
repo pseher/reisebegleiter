@@ -202,7 +202,7 @@ async function api(req, env, url) {
 
   // Diagnose (ohne Gerät): Version und eine Testabfrage an OpenBoards – zeigt keine Schlüssel
   if (p === "/api/health") {
-    const diag = env.MOCK === "1" || (env.DIAG_KEY && url.searchParams.get("key") === env.DIAG_KEY);
+    const diag = env.MOCK === "1" || keyOk(req.headers.get("X-Diag-Key"), env.DIAG_KEY);
     if (!diag) return json({ ok: true });
     const out = { version: "stationsliste", dbKeys: !!(env.DB_CLIENT_ID && env.DB_API_KEY), supabase: !!env.SUPABASE_SERVICE_KEY, vapid: !!env.VAPID_JWK };
     if (url.searchParams.get("probe") === "1" && out.dbKeys) {
@@ -1107,7 +1107,7 @@ async function api(req, env, url) {
   }
 
   // Fehlersuche: Rohantwort von OpenBoards ansehen
-  if (p === "/api/debug/board" && (env.MOCK === "1" || (env.DIAG_KEY && url.searchParams.get("key") === env.DIAG_KEY))) {
+  if (p === "/api/debug/board" && (env.MOCK === "1" || keyOk(req.headers.get("X-Diag-Key"), env.DIAG_KEY))) {
     const eva = url.searchParams.get("eva"), kind = url.searchParams.get("kind") === "arr" ? "arr" : "dep";
     if (!/^\d{6,9}$/.test(eva || "")) return fail(400, "eva fehlt");
     return json(await rawBoard(env, kind, eva, isoBerlin(Date.parse(url.searchParams.get("time") || "") || Date.now()), 10));
@@ -1125,16 +1125,20 @@ async function notifyOps(env, title, body) {
 // Der eigene Server meldet nach jedem Import (Fahrplan nachts, Karte monatlich), ob es geklappt hat
 async function opsImport(req, env) {
   const b = await req.json().catch(() => ({}));
-  if (!env.OPS_KEY || req.headers.get("X-Ops-Key") !== env.OPS_KEY) return new Response("nein", { status: 403 });
+  if (!keyOk(req.headers.get("X-Ops-Key"), env.OPS_KEY)) { await new Promise(r => setTimeout(r, 400)); return new Response("nein", { status: 403 }); }
   const imp = await importReport(env, b);
   if (!imp.ok) await notifyOps(env, "⚠️ Import auf dem eigenen Server fehlgeschlagen", `${imp.what}: ${imp.msg || "ohne Meldung"}. Der Server läuft mit dem bisherigen Stand weiter.`);
   return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
 }
 
+// Schlüssel prüfen: mindestens 16 Zeichen hinterlegt, Vergleich immer gleich lang (verrät nichts über Teiltreffer)
+function keyOk(got, want) {
+  const k = String(got || ""), w = String(want || ""); let diff = k.length ^ w.length;
+  for (let i = 0; i < w.length; i++) diff |= w.charCodeAt(i) ^ (k.charCodeAt(i) || 0);
+  return w.length >= 16 && !diff;
+}
 async function adminStats(req, env) {
-  const key = req.headers.get("X-Admin-Key") || "", want = String(env.ADMIN_KEY || "");
-  let diff = key.length ^ want.length; for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ (key.charCodeAt(i) || 0);
-  if (want.length < 16 || diff) { await new Promise(r => setTimeout(r, 400)); return fail(403, "Kein Zugriff"); }
+  if (!keyOk(req.headers.get("X-Admin-Key"), env.ADMIN_KEY)) { await new Promise(r => setTimeout(r, 400)); return fail(403, "Kein Zugriff"); }
   await flush(env).catch(() => {});
   const [rows, ov, help, motis] = await Promise.all([db.statsSince(env, new Date(Date.now() - 28 * 864e5).toISOString()), db.overview(env).catch(() => null), db.helpSent(env).catch(() => []), opsState(env)]);
   return new Response(JSON.stringify({ now: new Date().toISOString(), rows, ov, help, motis: { ...motis, configured: !!env.MOTIS_URL, mode: !env.MOTIS_URL ? "off" : env.MOTIS_MODE === "test" ? "test" : "on" } }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });

@@ -96,7 +96,8 @@ export async function cleanup(env) {
   await rest(env, `rb_trips?active=eq.false&ends_at=lt.${h3}`, { method: "DELETE" });
   await rest(env, `rb_devices?last_seen=lt.${old}`, { method: "DELETE" });
   await rest(env, `rb_guard?t=lt.${day}`, { method: "DELETE" }).catch(() => {});
-  await rest(env, `rb_shares?ends_at=lt.${day}`, { method: "DELETE" }).catch(() => {});   // geteilte Links nach der Fahrt weg   // Schutz-Zähler nach einem Tag weg
+  await rest(env, `rb_shares?ends_at=lt.${day}`, { method: "DELETE" }).catch(() => {});
+  await rest(env, `rb_help?created_at=lt.${new Date(Date.now() - 180 * 864e5).toISOString()}`, { method: "DELETE" }).catch(() => {});   // Hilfe-Fragen nach 180 Tagen weg   // geteilte Links nach der Fahrt weg   // Schutz-Zähler nach einem Tag weg
   // Konten ohne Geräte (alle entfernt oder lange unbenutzt) samt Reisen löschen
   // (zusätzlich hier prüfen, dass wirklich kein Gerät mehr dranhängt)
   const orphans = (await rest(env, "rb_accounts?select=id,recover_hash,orphan_at,rb_devices(id)&rb_devices=is.null&limit=200").catch(() => []) || [])

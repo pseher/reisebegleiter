@@ -42,7 +42,7 @@ Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub
 
 ## 5. Import-Kennwort festlegen
 
-Ein langes Zufallskennwort ausdenken oder erzeugen (z. B. 40 Zeichen aus einem Passwortmanager).
+Ein langes Zufallskennwort ausdenken oder erzeugen (z. B. 40 Zeichen aus einem Passwortmanager, mindestens 16 Zeichen – kürzere lehnt der Worker ab).
 Es kommt gleich auf den Server und in den Worker (als `OPS_KEY`).
 
 ## 6. Server einrichten (ein Befehl)
