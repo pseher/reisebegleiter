@@ -259,7 +259,7 @@ function renderList(active) {
   const grouped = list => list.map((x, i) => `${!i || dayHead(list[i - 1]) !== dayHead(x) ? `<li class="day-sub">${esc(dayHead(x))}</li>` : ""}${row(x)}`).join("");
   const row = x => x.pend
     ? `<li class="crow-li"><button data-ropenr="${x.r.id}" class="crow pend"><span class="sdot d-pend"></span>
-      <span class="tr-main"><b>${x.r.win ? `${esc(x.r.win[0])}–${esc(x.r.win[1])}` : x.r.next.arrBy ? `an ${esc(x.r.next.arrBy)}` : x.r.week ? `ab ${esc(x.r.next.time || hm(x.r.next.at))}` : hm(x.r.next.at)} ↻ ${esc(x.r.name)}</b>${x.r.win ? `<span class="muted small">eine Fahrt in diesem Zeitfenster</span>` : x.r.next.arrBy ? `<span class="muted small">Verbindung zur Ankunft suche ich kurz vorher</span>` : ""}</span>
+      <span class="tr-main"><b>${x.r.win ? `${esc(x.r.win[0])}–${esc(x.r.win[1])}` : x.r.next.arrBy ? `an ${esc(x.r.next.arrBy)}` : x.r.week ? `ab ${esc(x.r.next.time || hm(x.r.next.at))}` : hm(x.r.next.at)} ↻ ${esc(x.r.name)}${x.r.pkg ? ` → ${esc(cleanStop(x.r.to))}` : ""}</b>${x.r.win ? `<span class="muted small">eine Fahrt in diesem Zeitfenster</span>` : x.r.next.arrBy ? `<span class="muted small">Verbindung zur Ankunft suche ich kurz vorher</span>` : ""}</span>
       <span class="tr-state small">${pendText(x.r)}</span></button></li>`
     : `<li class="crow-li"><button data-open="${x.t.id}" class="crow"><span class="sdot d-${planOnly(x.t) ? "PLAN" : x.t.status}"></span>
       <span class="tr-main"><b>${hm(x.t.legs[0].dep.rt)} ${x.t.follow === true ? "👀 " : ""}${x.t.rname ? `↻ ${esc(x.t.rname)}` : `${esc(cleanStop(x.t.legs[0].dep.name))} → ${esc(cleanStop(x.t.legs[x.t.legs.length - 1].arr.name))}`}</b></span>
@@ -302,8 +302,8 @@ function renderRoutines() {
   $app.innerHTML = `${flashBox()}<h1>Regelmäßige Fahrten</h1>
     <p class="muted small" style="margin-top:0">An jedem Fahrtag lege ich die Fahrt vorher an und sag dir Bescheid, wenn etwas nicht klappt. Zwei Möglichkeiten:</p>
     <div class="choose2">
-      <button class="choose" data-regstart><b>↻ Einzelne Fahrt</b><span>Immer dieselbe Zeit, z. B. Schulweg Mo–Fr um 7:30.</span><em>＋ Anlegen</em></button>
-      <button class="choose" data-pkstart><b>▦ Pakete</b><span>Wechselnde Zeiten, z. B. Früh- und Spätdienst oder morgens Schule, nachmittags Training.</span><em>＋ Paket anlegen</em></button>
+      <button class="choose" data-regstart><b>↻ Einzelne Fahrt</b><span>Ein Weg, immer zur selben Zeit – z. B. Arbeitsweg Mo–Fr um 7:30.</span><em>＋ Anlegen</em></button>
+      <button class="choose" data-pkstart><b>▦ Pakete</b><span>Hin und zurück, Zeiten je nach Tag – z. B. Früh-/Spätdienst, Physio dienstags, Schule und an manchen Tagen Training.</span><em>＋ Paket anlegen</em></button>
     </div>
     ${retCard(RET?.routine)}
     ${SINGLE.length ? `<div class="sec-row"><span>${SINGLE.some(r => r.paused) ? `Deine regelmäßigen Fahrten · ${SINGLE.length}${SINGLE.filter(r => r.paused).length ? ` (${SINGLE.filter(r => r.paused).length} pausiert)` : ""}` : `Werden überwacht · ${SINGLE.length}`}</span></div><div class="card flat rlist">${SINGLE.map(routineRow).join("")}</div>`
@@ -572,16 +572,19 @@ const dateWord = date => { const d = new Date(`${date}T12:00:00Z`), t = new Date
   const tm = new Date(Date.now() + 864e5); return date === f(t) ? "heute" : date === f(tm) ? "morgen" : d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }); };
 const dayChips = (sel, attr) => `<div class="chips days">${DOW.map((n, i) => `<button class="chip" ${attr}="${i + 1}" aria-pressed="${sel.includes(i + 1)}">${n}</button>`).join("")}</div>`;
 // ---------- Pakete: „Früh“, „Spät“, „Schule“, „Training“ … mit Hin- und Rückweg; einem Tag können mehrere zugeordnet sein ----------
-const PK_NAMES = ["Früh", "Spät", "Nacht", "Schule", "Training", "Arbeit"];
-const PK_WHAT = `<p class="small">Ein Paket fasst zusammen, was an einem Tag dazugehört – z. B. <b>„Früh“</b>: hin 6:35–6:55, zurück 16:20–16:50, und <b>„Spät“</b>: hin 15:10–15:30, zurück 22:00–22:20.</p>
+const PK_NAMES = ["Früh", "Spät", "Nacht", "Schule", "Training", "Arbeit", "Arzt", "Verein"];
+const PK_WHAT = `<p class="small">Ein Paket fasst Hin- und Rückweg mit ihren Zeiten zusammen – z. B. <b>„Früh“</b>: hin 6:35–6:55, zurück 16:20–16:50, und <b>„Spät“</b>: hin 15:10–15:30, zurück 22:00–22:20. Oder <b>„Physio“</b>: hin – da sein um 10:00, zurück ab 11:15.</p>
   <ol class="small"><li>Paket einmal anlegen: Name, von wo nach wo, Zeit hin, Zeit zurück.</li><li>In „Deine Woche“ jedem Tag die passenden Pakete zuordnen – ein Tipp auf den Tag. Auch mehrere an einem Tag, z. B. morgens „Schule“, nachmittags „Training“.</li>
   <li>Ändert sich dein Dienstplan, hakst du in „Deine Woche“ einfach um. Die Zeiten musst du nicht neu eingeben.</li></ol>
+  <p class="small">An manchen Tagen geht es woanders hin, z. B. dienstags nach der Schule direkt zum Training? Dann leg dafür ein eigenes Paket an („Schule + Training“) und ordne es nur diesen Tagen zu.</p>
   <p class="small muted">Tipp: Leg vorher deine Orte an (🏠 Zuhause, 💼 Arbeit, 🎓 Schule …) – dann geht jedes Paket mit ein paar Tipps.</p>`;
 let PK_DAY = null, PK_SAVE = "";   // geöffneter Tag in der Wochenübersicht; Speicherstand („saving“ / „ok“)
 // Pakete aus den regelmäßigen Fahrten zusammensetzen (gleiche pkg-Kennung)
 function packages() {
   const m = new Map();
-  for (const r of ROUTINES) if (r.pkg) { if (!m.has(r.pkg)) m.set(r.pkg, { id: r.pkg, name: r.pkgName || r.name, days: r.days, holidays: r.holidays, ways: [] }); m.get(r.pkg).ways.push(r); }
+  for (const r of ROUTINES) if (r.pkg) { if (!m.has(r.pkg)) m.set(r.pkg, { id: r.pkg, name: r.pkgName || r.name, days: null, holidays: r.holidays, ways: [] }); const k = m.get(r.pkg); k.ways.push(r);
+    if (!r.pkgShift) k.days = r.days; if (r.paused) k.paused = true; }
+  for (const k of m.values()) if (!k.days) k.days = (k.ways[0].days || []).map(d => ((d + 5) % 7) + 1).sort();   // nur Folgetag-Weg: Tage zurückrechnen
   for (const k of m.values()) k.ways.sort((a, b) => (/\(zurück\)$/.test(a.name) ? 1 : 0) - (/\(zurück\)$/.test(b.name) ? 1 : 0));
   return [...m.values()].sort((a, b) => pkStart(a).localeCompare(pkStart(b)));
 }
@@ -590,27 +593,30 @@ const wayKind = r => (r.win ? "win" : r.week?.mode === "arr" ? "arr" : "dep");
 const wayTime = r => (r.win ? `${r.win[0]}–${r.win[1]}` : r.week?.mode === "arr" ? `an ${r.week.base || r.dep}` : `ab ${r.week?.base || r.dep}`);
 const wayMin = r => { const t = r.win ? r.win : [r.week?.base || r.dep, r.week?.base || r.dep]; return t.map(x => +x.slice(0, 2) * 60 + +x.slice(3)); };
 const pkStart = k => (k.ways[0].win ? k.ways[0].win[0] : k.ways[0].week?.base || k.ways[0].dep);
-// Überschneidung an einem Tag: zwei Wege aus verschiedenen Paketen liegen weniger als 10 Min. auseinander
-function pkClash(list) {
-  const w = list.flatMap(k => k.ways.map(r => ({ k: k.id, n: k.name, m: wayMin(r) })));
+const pkLabel = k => { const r = k.ways[0]; return r.win ? `${r.win[0]}–${r.win[1]}` : r.week?.mode === "arr" ? `an ${r.week.base || r.dep}` : `ab ${r.week?.base || r.dep}`; };
+// Überschneidung an einem Tag: zwei Wege aus verschiedenen Paketen liegen weniger als 10 Min. auseinander.
+// Gezählt wird, wann ein Weg wirklich fährt – der Rückweg vom Nachtdienst also am Folgetag. only: nur Konflikte mit diesem Paket.
+function pkClash(P, d, only = null) {
+  const w = P.flatMap(k => k.ways.filter(r => (r.days || []).includes(d)).map(r => ({ k: k.id, n: k.name, m: wayMin(r) })));
   for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++)
-    if (w[i].k !== w[j].k && w[i].m[0] < w[j].m[1] + 10 && w[j].m[0] < w[i].m[1] + 10) return `${w[i].n} und ${w[j].n} liegen zeitlich sehr nah beieinander.`;
+    if (w[i].k !== w[j].k && (!only || w[i].k === only || w[j].k === only) && w[i].m[0] < w[j].m[1] + 10 && w[j].m[0] < w[i].m[1] + 10)
+      return `„${w[i].n}“ und „${w[j].n}“ liegen zeitlich sehr nah beieinander – wenn das nicht passt, wähle eins davon an diesem Tag ab.`;
   return "";
 }
 function pkSection() {
   const P = packages();
   if (!P.length) return `<details class="pk-what"><summary>Was ist ein Paket?</summary>${PK_WHAT}</details>`;
-  const rows = DOW.map((nm, i) => { const d = i + 1, on = P.filter(k => k.days.includes(d)), clash = pkClash(on), open = PK_DAY === d;
+  const rows = DOW.map((nm, i) => { const d = i + 1, on = P.filter(k => k.days.includes(d)), clash = pkClash(P, d), open = PK_DAY === d;
     return `<li class="pk-day${open ? " open" : ""}"><button class="pk-dbtn" data-pkday="${d}" aria-expanded="${open}"><b>${nm}</b>
-      <span class="pk-chips">${on.length ? on.map(k => `<span class="pk-chip">${esc(k.name)} <span class="muted">${esc(pkStart(k))}</span></span>`).join("") : `<span class="muted">frei</span>`}</span>
+      <span class="pk-chips">${on.length ? on.map(k => `<span class="pk-chip${k.paused ? " off" : ""}">${esc(k.name)} <span class="muted">${k.paused ? "pausiert" : esc(pkLabel(k))}</span></span>`).join("") : `<span class="muted">frei</span>`}</span>
       ${clash ? `<span class="warn-t" aria-label="Überschneidung">⚠</span>` : ""}<span class="chev">${open ? "▴" : "▾"}</span></button>
       ${open ? `<div class="pk-pick">${clash ? `<p class="small warn-t" style="margin:0 0 6px">⚠ ${esc(clash)}</p>` : ""}<p class="small muted" style="margin:0 0 6px">Was gilt am ${["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][i]}?</p>
         <div class="chips">${P.map(k => `<button class="chip" data-pkon="${k.id}|${d}" aria-pressed="${k.days.includes(d)}">${k.days.includes(d) ? "✓ " : ""}${esc(k.name)}</button>`).join("")}</div>
         <div class="row" style="align-items:center;margin-top:10px;gap:10px"><button class="btn mini" data-pkdone style="flex:0 0 auto">Fertig</button>
-          <span class="small ${PK_SAVE === "ok" ? "ok-t" : "muted"}" aria-live="polite">${PK_SAVE === "saving" ? "Wird gespeichert …" : PK_SAVE === "ok" ? "✓ Gespeichert" : "Antippen zum An- und Abwählen"}</span></div></div>` : ""}</li>`; }).join("");
-  const cards = P.map(k => `<li class="pk-card"><div><b>${esc(k.name)}</b> <span class="small muted">· ${k.days.length ? daysText(k.days) : "keinem Tag zugeordnet"}</span></div>
-    ${k.ways.map(r => `<div class="small">${/\(zurück\)$/.test(r.name) ? "zurück" : "hin"}: ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))} · <b>${esc(wayTime(r))}</b></div>`).join("")}
-    <div class="row" style="margin-top:6px;gap:6px"><button class="btn sec mini" data-pkedit="${k.id}">Ändern</button><button class="btn quiet mini" data-pkdel="${k.id}">Löschen</button></div></li>`).join("");
+          <span class="small ${PK_SAVE === "ok" ? "ok-t" : "muted"}" aria-live="polite">${PK_SAVE === "saving" ? "Wird gespeichert …" : PK_SAVE === "ok" ? "✓ Gespeichert" : "Antippen zum An- und Abwählen · gilt ab sofort für jede Woche"}</span></div></div>` : ""}</li>`; }).join("");
+  const cards = P.map(k => `<li class="pk-card" id="pk-${k.id}"><div><b>${esc(k.name)}</b> <span class="small muted">· ${k.days.length ? daysText(k.days) : "keinem Tag zugeordnet"}${k.paused ? " · <b>pausiert</b>" : ""}</span></div>
+    ${k.ways.map(r => `<div class="small">${k.ways.length < 2 ? "Weg" : /\(zurück\)$/.test(r.name) ? "zurück" : "hin"}: ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))} · <b>${esc(wayTime(r))}</b>${r.pkgShift ? " (am nächsten Tag)" : ""}</div>`).join("")}
+    <div class="row" style="margin-top:6px;gap:6px"><button class="btn sec mini" data-pkedit="${k.id}">Ändern</button><button class="btn quiet mini" data-pkpause="${k.id}">${k.paused ? "Fortsetzen" : "Pausieren"}</button><button class="btn quiet mini" data-pkdel="${k.id}">Löschen</button></div></li>`).join("");
   return `<div class="sec-row"><span>Deine Woche</span></div>
     <ul class="card flat pk-week">${rows}</ul>
     <div class="sec-row"><span>Pakete · ${P.length}</span></div><ul class="card flat pk-list">${cards}</ul>
@@ -620,24 +626,37 @@ function bindPk() {
   $app.querySelectorAll("[data-pkstart]").forEach(b => b.onclick = () => pkWizard());
   $app.querySelectorAll("[data-pkday]").forEach(b => b.onclick = () => { PK_DAY = PK_DAY === +b.dataset.pkday ? null : +b.dataset.pkday; PK_SAVE = ""; render(); });
   $app.querySelector("[data-pkdone]")?.addEventListener("click", () => { PK_DAY = null; PK_SAVE = ""; render(); });
-  $app.querySelectorAll("[data-pkon]").forEach(b => b.onclick = async () => { const [id, d0] = b.dataset.pkon.split("|"), d = +d0, k = packages().find(x => x.id === id); if (!k) return;
+  $app.querySelectorAll("[data-pkon]").forEach(b => b.onclick = () => { const [id, d0] = b.dataset.pkon.split("|"), d = +d0, k = packages().find(x => x.id === id); if (!k) return;
     const days = k.days.includes(d) ? k.days.filter(x => x !== d) : [...k.days, d].sort();
-    for (const r of ROUTINES) if (r.pkg === id) r.days = days;   // sofort zeigen
-    PK_SAVE = "saving"; render(); const ok = await rCall(`/api/packages/${id}`, { method: "PATCH", body: { days } }); PK_SAVE = ok ? "ok" : ""; reloadRoutines(); });
+    for (const r of ROUTINES) if (r.pkg === id) r.days = r.pkgShift ? days.map(x => (x % 7) + 1).sort() : days;   // sofort zeigen
+    PK_WANT[id] = days; PK_SAVE = "saving"; render(); pkFlush(); });
+  $app.querySelectorAll("[data-pkpause]").forEach(b => b.onclick = async () => { const k = packages().find(x => x.id === b.dataset.pkpause); if (!k) return;
+    await rCall(`/api/packages/${k.id}`, { method: "PATCH", body: { paused: !k.paused } }); reloadRoutines(); });
   $app.querySelectorAll("[data-pkedit]").forEach(b => b.onclick = () => pkWizard(packages().find(k => k.id === b.dataset.pkedit)));
   $app.querySelectorAll("[data-pkdel]").forEach(b => b.onclick = async () => { const k = packages().find(x => x.id === b.dataset.pkdel);
     if (!k || !(await ask(`Paket „${k.name}“ löschen? Seine Fahrten werden nicht mehr überwacht.`, { ok: "Löschen", danger: true }))) return;
     await rCall(`/api/packages/${k.id}`, { method: "DELETE" }); flash = `„${k.name}“ gelöscht.`; reloadRoutines(); });
 }
+// Umhaken nacheinander speichern: immer nur den neuesten Stand je Paket, erst am Ende neu laden (sonst überholen sich die Anfragen)
+const PK_WANT = {}; let PK_BUSY = false;
+async function pkFlush() {
+  if (PK_BUSY) return; PK_BUSY = true; let ok = true;
+  try { for (let id = Object.keys(PK_WANT)[0]; id; id = Object.keys(PK_WANT)[0]) { const days = PK_WANT[id]; delete PK_WANT[id];
+      if (!(await rCall(`/api/packages/${id}`, { method: "PATCH", body: { days } }))) ok = false; } }
+  finally { PK_BUSY = false; }
+  PK_SAVE = ok ? "ok" : ""; ROUTINES = await api("/api/routines").catch(() => ROUTINES); if (!Object.keys(PK_WANT).length) render(); else pkFlush();
+}
 // Assistent: Name → Hinweg (Von/Nach) → Wann hin? → Rückweg? → Tage
 function pkWizard(k = null) {
+  if (!k && ROUTINES.length >= 24) return alert("Du hast schon 24 regelmäßige Fahrten – das ist die Höchstzahl. Lösch erst eine Fahrt oder ein Paket.");
+  const last = packages()[0]?.ways[0];   // Orte des ersten Pakets vorschlagen – meist dieselben (Zuhause → Arbeit)
   startWizard(); W.regIntent = true; W.pkMode = true; W.step = "pkname";
-  const way = r => r && { from: r.fromPl, to: r.toPl, kind: wayKind(r), a: r.win ? r.win[0] : r.week?.base || r.dep, b: r.win ? r.win[1] : "" };
+  const way = r => r && { from: r.fromPl, to: r.toPl, kind: wayKind(r), a: r.win ? r.win[0] : r.week?.base || r.dep, b: r.win ? r.win[1] : "", next: !!r.pkgShift };
   W.pk = k ? { id: k.id, name: k.name, days: [...k.days], hol: k.holidays, w1: way(k.ways[0]), ret: k.ways.length > 1, w2: way(k.ways[1]) || null }
-    : { name: "", days: [], hol: true, w1: { from: null, to: null, kind: "win", a: "", b: "" }, ret: true, w2: null };
+    : { name: "", days: [], hol: true, w1: { from: last?.fromPl || null, to: last?.toPl || null, kind: "win", a: "", b: "" }, ret: true, w2: null };
   go("add");
 }
-const pkPlaceKey = x => (x ? `${x.lat ?? ""},${x.lon ?? ""},${x.eva || ""}` : "");
+const pkPlaceKey = x => (x ? `${cleanStop(x.name || "")}|${x.lat ?? ""},${x.lon ?? ""},${x.eva || ""}` : "");
 function pkPlaces(sel, attr, otherKey) {
   return `<div class="rchips">${PLACES.map((pl, i) => { const o = placeObj(pl), on = sel && (pkPlaceKey(o) === pkPlaceKey(sel) || o.name === sel.name);
     return `<button class="rchip" data-${attr}="${i}" aria-pressed="${!!on}" ${pkPlaceKey(o) === otherKey ? "disabled" : ""}>${esc(pl.icon)} ${esc(pl.name)}</button>`; }).join("")}
@@ -656,7 +675,7 @@ function pkCheckTime(w) {
   return "";
 }
 async function pkSave() {
-  const K = W.pk, way = w => ({ from: w.from, to: w.to, kind: w.kind, a: w.a, b: w.kind === "win" ? w.b : undefined });
+  const K = W.pk, way = w => ({ from: w.from, to: w.to, kind: w.kind, a: w.a, b: w.kind === "win" ? w.b : undefined, next: !!w.next });
   W.busy = "Wird gespeichert …"; render();
   try {
     await api("/api/packages", { method: "POST", body: { name: K.name.trim(), days: K.days, holidays: K.hol, minT: MINT, replace: K.id || undefined, ways: [way(K.w1), ...(K.ret ? [way(K.w2)] : [])] } });
@@ -753,7 +772,8 @@ async function reloadRoutines() { ROUTINES = await api("/api/routines").catch(()
 function bindRoutines() {
   const R = id => ROUTINES.find(r => r.id === id);
   $app.querySelectorAll("[data-ropen]").forEach(b => b.onclick = () => { R_OPEN = R_OPEN === b.dataset.ropen ? null : b.dataset.ropen; render(); });
-  if (R_SCROLL) { document.getElementById(`r-${R_SCROLL}`)?.scrollIntoView({ block: "start" }); R_SCROLL = null; }
+  if (R_SCROLL) { const pk = ROUTINES.find(r => r.id === R_SCROLL)?.pkg, el = document.getElementById(`r-${R_SCROLL}`) || (pk && document.getElementById(`pk-${pk}`));
+    el?.scrollIntoView({ block: "start" }); if (pk) el?.classList.add("pk-hi"); R_SCROLL = null; }
   $app.querySelectorAll("[data-rday]").forEach(b => b.onclick = async () => { const r = R(b.dataset.rday), d = +b.dataset.d;
     const days = r.days.includes(d) ? r.days.filter(x => x !== d) : [...r.days, d]; if (!days.length) return alert("Mindestens ein Tag.");
     await rCall(`/api/routines/${r.id}`, { method: "PATCH", body: { days } }); reloadRoutines(); });
@@ -799,8 +819,9 @@ function routineForm(t) {
     return `<div class="rform"><p class="k" style="margin:14px 0 4px">Regelmäßig: ${esc(r.name)}</p>
       <p class="small muted" style="margin:0 0 6px">${r.week ? `${weekWord(r.week)} ${esc(weekText(r.week))}` : `${daysText(r.days)} · ${r.win ? `${esc(r.win[0])}–${esc(r.win[1])}` : esc(r.dep)}`} · ${r.paused ? "pausiert" : "wird überwacht"}</p>
       ${t.phase === "before" ? `<button class="btn sec small-btn" data-rskip="${r.id}|${date}">${dw === "heute" || dw === "morgen" ? `${dw[0].toUpperCase()}${dw.slice(1)}` : `Am ${dw}`} nicht fahren</button>` : ""}
-      <div class="mini-row"><button class="btn sec mini" data-rpause="${r.id}">${r.paused ? "Wieder überwachen" : "Pausieren (z. B. Urlaub)"}</button>
-      <button class="btn danger mini" data-rstop="${r.id}">Regelmäßig beenden</button></div></div>`;
+      ${r.pkg ? `<div class="mini-row"><button class="btn sec mini" data-ropenr="${r.id}">Paket „${esc(r.pkgName || r.name)}“ ansehen</button></div></div>`
+      : `<div class="mini-row"><button class="btn sec mini" data-rpause="${r.id}">${r.paused ? "Wieder überwachen" : "Pausieren (z. B. Urlaub)"}</button>
+      <button class="btn danger mini" data-rstop="${r.id}">Regelmäßig beenden</button></div>`}</div>`;
   }
   if (t.routine) return "";
   if (t.phase === "done" || t.follow) return "";
@@ -817,6 +838,7 @@ function routineForm(t) {
 function bindRoutineForm(t) {
   const $ = id => document.getElementById(id);
   bindRoutines();
+  $app.querySelectorAll(".rform [data-ropenr]").forEach(b => b.onclick = () => { R_OPEN = R_SCROLL = b.dataset.ropenr; go("routines"); });
   $app.querySelectorAll("[data-rstop]").forEach(b => b.onclick = async () => { const r = ROUTINES.find(x => x.id === b.dataset.rstop);
     if (!(await ask(`Regelmäßige Überwachung „${r.name}“ beenden?\n\nEs werden keine neuen Fahrten mehr angelegt. Diese Fahrt bleibt, bis sie vorbei ist – du kannst sie unten auch löschen.`, { ok: "Beenden", danger: true }))) return;
     await rCall(`/api/routines/${r.id}`, { method: "DELETE" }); flash = `„${r.name}“ wird nicht mehr regelmäßig überwacht.`;
@@ -1935,7 +1957,7 @@ const placeObj = pl => ({ ...pl.place, name: `${pl.icon} ${pl.name}`, area: pl.p
 const placeChips = attr => PLACES.map((pl, i) => `<button class="rchip pl" ${attr}="${i}">${esc(pl.icon)} ${esc(pl.name)}</button>`).join("");
 function startPlace(i = null) {
   const pl = i != null ? PLACES[i] : null;
-  W.plBack = W.step; W.pl = pl ? { ...pl, place: { ...pl.place } } : { id: `p${Date.now().toString(36)}`, icon: "🏠", name: PLACES.some(x => x.name === "Zuhause") ? "" : "Zuhause", place: null };
+  W.plIconSet = false; W.plBack = W.step; W.pl = pl ? { ...pl, place: { ...pl.place } } : { id: `p${Date.now().toString(36)}`, icon: PLACES.some(x => x.name === "Zuhause") ? "📍" : "🏠", name: PLACES.some(x => x.name === "Zuhause") ? "" : "Zuhause", place: null };
   W.plIdx = i; W.step = "place"; render(); scrollTo(0, 0);
 }
 // ---------- Favoriten: häufige Verbindungen (auf diesem Gerät gespeichert, ohne Anmeldung) ----------
@@ -2122,29 +2144,37 @@ function renderWizard() {
       bindT(K.w1, "pk1");
       document.getElementById("pkNext").onclick = () => { keepT(K.w1, "pk1");
         if (!K.w2) K.w2 = { from: K.w1.to, to: K.w1.from, kind: K.w1.kind === "arr" ? "dep" : K.w1.kind, a: "", b: "" };   // Rückweg: Strecke umgedreht vorschlagen
+        K.w2.from = K.w1.to;   // Rückweg startet immer am Ziel des Hinwegs (auch wenn das Ziel nachträglich geändert wurde)
         next("pkret", () => pkCheckTime(K.w1))(); };
     } else if (W.step === "pkret") {
       const w = K.w2;
       $app.innerHTML = `${hd(4)}<h1>Rückweg auch überwachen?</h1>
         <div class="seg seg2"><button data-pkr="1" aria-pressed="${K.ret}"><b>Ja</b><span>mit Rückweg</span></button><button data-pkr="0" aria-pressed="${!K.ret}"><b>Nein</b><span>nur Hinweg</span></button></div>
         ${K.ret ? `<p class="k" style="margin:14px 0 4px">Zurück nach</p>${pkPlaces(w.to, "pkt2", pkPlaceKey(w.from))}
-          <p class="small muted" style="margin:4px 0 0">Ab ${esc(cleanStop(w.from.name))}. Z. B. direkt zum Training statt nach Hause? Dann hier den anderen Ort wählen.</p>
+          <p class="small muted" style="margin:4px 0 0">Ab ${esc(cleanStop(w.from.name))}. Geht es nur an manchen Tagen woanders hin (z. B. dienstags zum Training)? Dann leg dafür ein zweites Paket an.</p>
           <p class="k" style="margin:14px 0 4px">Wann zurück?</p>${pkTimeEd(w, "pk2")}` : ""}
         ${err}<button class="btn big-btn" id="pkNext">Weiter</button>${back}`;
       $app.querySelectorAll("[data-pkr]").forEach(b => b.onclick = () => { if (K.ret) keepT(w, "pk2"); K.ret = b.dataset.pkr === "1"; W.error = ""; render(); });
       bindPl("pkt2", o => { keepT(w, "pk2"); w.to = o; }); newPl(); if (K.ret) bindT(w, "pk2");
       document.getElementById("pkNext").onclick = () => { if (K.ret) keepT(w, "pk2");
-        next("pkdays", () => (!K.ret ? "" : !w.to ? "Bitte wählen, wohin es zurückgeht." : pkPlaceKey(w.to) === pkPlaceKey(w.from) ? "Zurück nach: bitte einen anderen Ort als den Start wählen." : pkCheckTime(w)))(); };
+        // Rückweg früher als der Hinweg (z. B. Nachtdienst 21:45 → 06:20): fährt am nächsten Tag
+        if (K.ret) w.next = (w.a || "") < (K.w1.a || "");
+        const free = 24 - ROUTINES.filter(r => r.pkg !== K.id).length;
+        next("pkdays", () => (!K.ret ? (free < 1 ? "Keine regelmäßige Fahrt mehr frei (höchstens 24). Lösch erst eine." : "")
+          : free < 2 ? `Nur noch ${free} Fahrt frei (höchstens 24) – wähle „Nein, nur Hinweg“ oder lösch erst eine Fahrt.`
+          : !w.to ? "Bitte wählen, wohin es zurückgeht." : pkPlaceKey(w.to) === pkPlaceKey(w.from) ? "Zurück nach: bitte einen anderen Ort als den Start wählen." : pkCheckTime(w)))(); };
     } else if (W.step === "pkdays") {
-      const P = packages().filter(k => k.id !== K.id), clash = DOW.map((nm, i) => [nm, pkClash([...P.filter(k => k.days.includes(i + 1)),
-        { id: "neu", name: K.name, ways: [K.w1, ...(K.ret ? [K.w2] : [])].map(w => ({ win: w.kind === "win" ? [w.a, w.b] : null, dep: w.a, week: w.kind === "win" ? null : { mode: w.kind, base: w.a } })) }].filter(k => k.id === "neu" ? K.days.includes(i + 1) : true))]).filter(x => x[1]);
+      const sh = (ds, n) => (n ? ds.map(d => (d % 7) + 1) : ds);
+      const me = { id: "neu", name: K.name, ways: [K.w1, ...(K.ret ? [K.w2] : [])].map(w => ({ days: sh(K.days, w.next), win: w.kind === "win" ? [w.a, w.b] : null, dep: w.a, week: w.kind === "win" ? null : { mode: w.kind, base: w.a } })) };
+      const P = [...packages().filter(k => k.id !== K.id), me], clash = DOW.map((nm, i) => [nm, pkClash(P, i + 1, "neu")]).filter(x => x[1]);
       $app.innerHTML = `${hd(5)}<h1>An welchen Tagen gilt „${esc(K.name)}“?</h1>
         ${dayChips(K.days, "data-pkd")}
         <label class="small chk"><input type="checkbox" id="pkHol" ${K.hol ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
         <p class="small muted" style="margin:6px 0 0">${K.days.length ? "" : "Du kannst die Tage auch später in der Wochenübersicht zuordnen."}</p>
         ${clash.length ? `<p class="small warn-t">⚠ ${clash.map(([nm, c]) => `${nm}: ${esc(c)}`).join(" ")}</p>` : ""}
-        <div class="reg-sum" style="margin-top:12px"><span><b>${esc(K.name)}</b><br>hin: ${esc(cleanStop(K.w1.from.name))} → ${esc(cleanStop(K.w1.to.name))} · ${esc(K.w1.kind === "win" ? `${K.w1.a}–${K.w1.b}` : `${K.w1.kind === "arr" ? "an" : "ab"} ${K.w1.a}`)}
-          ${K.ret ? `<br>zurück: ${esc(cleanStop(K.w2.from.name))} → ${esc(cleanStop(K.w2.to.name))} · ${esc(K.w2.kind === "win" ? `${K.w2.a}–${K.w2.b}` : `${K.w2.kind === "arr" ? "an" : "ab"} ${K.w2.a}`)}` : ""}</span></div>
+        <div class="reg-sum" style="margin-top:12px"><span><b>${esc(K.name)}</b><br>${K.ret ? "hin" : "Weg"}: ${esc(cleanStop(K.w1.from.name))} → ${esc(cleanStop(K.w1.to.name))} · ${esc(K.w1.kind === "win" ? `${K.w1.a}–${K.w1.b}` : `${K.w1.kind === "arr" ? "an" : "ab"} ${K.w1.a}`)}
+          ${K.ret ? `<br>zurück: ${esc(cleanStop(K.w2.from.name))} → ${esc(cleanStop(K.w2.to.name))} · ${esc(K.w2.kind === "win" ? `${K.w2.a}–${K.w2.b}` : `${K.w2.kind === "arr" ? "an" : "ab"} ${K.w2.a}`)}${K.w2.next ? " · <b>am nächsten Tag</b>" : ""}` : ""}</span></div>
+        ${K.ret && K.w2.next ? `<p class="small muted" style="margin:0 0 6px">Der Rückweg ist früher als der Hinweg – ich überwache ihn deshalb jeweils am nächsten Morgen (z. B. Nachtdienst Mo → Rückweg Di).</p>` : ""}
         ${err}<button class="btn big-btn" id="pkSave">Paket speichern</button>${back}`;
       $app.querySelectorAll("[data-pkd]").forEach(b => b.onclick = () => { K.hol = document.getElementById("pkHol").checked; const d = +b.dataset.pkd; K.days = K.days.includes(d) ? K.days.filter(x => x !== d) : [...K.days, d].sort(); render(); });
       document.getElementById("pkSave").onclick = () => { K.hol = document.getElementById("pkHol").checked; pkSave(); };
@@ -2229,7 +2259,10 @@ function renderWizard() {
       <p class="small muted" style="margin:14px 0 0">Deine Orte werden wie die Favoriten mit deinem Konto gespeichert, damit sie auf all deinen verbundenen Geräten da sind. Löschen kannst du sie jederzeit.</p>
       ${err}<button class="btn big-btn" id="plSave">${edit ? "Speichern" : "Ort speichern"}</button>
       ${edit ? `<button class="btn danger" id="plDel">Ort löschen</button>` : ""}${back}`;
-    const keep = () => { P.icon = document.getElementById("plIcon").value.trim() || "📍"; P.name = document.getElementById("plName").value.trim(); };
+    const keep = () => { P.icon = document.getElementById("plIcon").value.trim() || "📍"; P.name = document.getElementById("plName").value.trim();
+      // eigener Name, Symbol nie angefasst: nicht das 🏠 von „Zuhause“ behalten
+      if (!W.plIconSet && P.name && !PL_PRESETS.some(([ic, nm]) => nm === P.name) && PL_PRESETS.some(([ic]) => ic === P.icon)) P.icon = "📍"; };
+    document.getElementById("plIcon").oninput = () => { W.plIconSet = true; };
     $app.querySelectorAll("[data-plp]").forEach(b => b.onclick = () => { keep(); [P.icon, P.name] = b.dataset.plp.split("|"); render(); });
     $app.querySelector("[data-plclear]")?.addEventListener("click", () => { keep(); P.place = null; render(); });
     const q = document.getElementById("plq");
@@ -2587,7 +2620,11 @@ function renderWizard() {
   if (bk) bk.onclick = () => {
     W.error = "";
     if (W.step === "regsetup" || W.step === "pkname") { W = null; return go("routines"); }
-    { const pk = ["pkname", "pkway", "pkwhen", "pkret", "pkdays"], i = pk.indexOf(W.step); if (i > 0) { W.error = ""; W.step = pk[i - 1]; return render(); } }
+    { const pk = ["pkname", "pkway", "pkwhen", "pkret", "pkdays"], i = pk.indexOf(W.step);
+      if (i > 0) { const v = id => document.getElementById(id)?.value;   // eingetippte Zeiten mitnehmen
+        if (W.step === "pkwhen") { if (v("pk1A") != null) W.pk.w1.a = v("pk1A"); if (v("pk1B") != null) W.pk.w1.b = v("pk1B"); }
+        if (W.step === "pkret" && W.pk.w2) { if (v("pk2A") != null) W.pk.w2.a = v("pk2A"); if (v("pk2B") != null) W.pk.w2.b = v("pk2B"); }
+        W.error = ""; W.step = pk[i - 1]; return render(); } }
     if (W.step === "regtime") { W.step = "regsetup"; return render(); }
     if (W.step === "regdiff") { W.step = "regtime"; return render(); }
     if (W.step === "place") { W.step = W.plBack || "route"; W.pl = null; return render(); }

@@ -54,3 +54,27 @@ test("Orte: ohne Kennung bekommt der Ort eine und wird gespeichert", async () =>
   const r = await call("/api/places", { auth: A, method: "PUT", body: [{ icon: "🏠", name: "Zuhause", place: { name: "Musterweg 1", lat: 52.5, lon: 13.4 } }] });
   assert.equal(r.status, 200); assert.equal(r.data.length, 1); assert.equal(r.data[0].name, "Zuhause"); assert.ok(r.data[0].id);
 });
+
+test("Paket: Rückweg am nächsten Tag (Nachtdienst), doppelte Namen, unbekanntes replace", async () => {
+  const A = (await call("/api/register", { method: "POST", body: {} })).data;
+  const n = await call("/api/packages", { auth: A, method: "POST", body: { name: "Nacht", days: [1, 7],
+    ways: [{ from: home, to: work, kind: "arr", a: "21:45" }, { from: work, to: home, kind: "dep", a: "06:20", next: true }] } });
+  assert.equal(n.status, 201, JSON.stringify(n.data));
+  assert.deepEqual(n.data[0].days, [1, 7]); assert.deepEqual(n.data[1].days, [1, 2]); assert.equal(n.data[1].pkgShift, 1);
+  const p = await call(`/api/packages/${n.data[0].pkg}`, { auth: A, method: "PATCH", body: { days: [3] } });
+  const ps = [...p.data].sort((a, b) => a.pkgShift - b.pkgShift);
+  assert.deepEqual(ps.map(r => r.days), [[3], [4]]); assert.deepEqual(ps[1].week.t, { 4: "06:20" });
+  assert.equal((await call("/api/packages", { auth: A, method: "POST", body: { name: "nacht", ways: [{ from: home, to: work, kind: "dep", a: "06:30" }] } })).status, 409);
+  assert.equal((await call("/api/packages", { auth: A, method: "POST", body: { name: "X", replace: "00000000-0000-0000-0000-000000000000", ways: [{ from: home, to: work, kind: "dep", a: "06:30" }] } })).status, 404);
+});
+
+test("Paket: einzelne Fahrt nicht getrennt ändern, Pausieren fürs ganze Paket, Tage nur als Liste", async () => {
+  const A = (await call("/api/register", { method: "POST", body: {} })).data;
+  const f = await call("/api/packages", { auth: A, method: "POST", body: { name: "Früh (zurück)", days: [1], ways: [{ from: home, to: work, kind: "dep", a: "06:30" }, { from: work, to: home, kind: "dep", a: "15:00" }] } });
+  assert.equal(f.data[0].pkgName, "Früh");
+  assert.equal((await call(`/api/routines/${f.data[0].id}`, { auth: A, method: "PATCH", body: { days: [2] } })).status, 400);
+  assert.equal((await call(`/api/packages/${f.data[0].pkg}`, { auth: A, method: "PATCH", body: { days: "Mo" } })).status, 400);
+  const p = await call(`/api/packages/${f.data[0].pkg}`, { auth: A, method: "PATCH", body: { paused: true } });
+  assert.deepEqual(p.data.map(r => r.paused), [true, true]);
+  assert.equal((await call("/api/packages", { auth: A, method: "POST", body: { name: "Y", ways: [{ from: home, to: home, kind: "dep", a: "06:30" }] } })).status, 400);
+});

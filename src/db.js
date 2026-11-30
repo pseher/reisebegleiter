@@ -47,7 +47,7 @@ export async function tripsAnyOf(env, accountId) {
 // Regelmäßige Fahrten
 export async function routinesOf(env, accountId) {
   if (mem(env)) return [...MEM.rb_routines.values()].filter(r => r.account_id === accountId).sort((a, b) => a.dep < b.dep ? -1 : 1);
-  return rest(env, `rb_routines?account_id=eq.${accountId}&order=dep.asc&limit=20`);
+  return rest(env, `rb_routines?account_id=eq.${accountId}&order=dep.asc&limit=60`);
 }
 export async function activeRoutines(env) {
   if (mem(env)) return [...MEM.rb_routines.values()].filter(r => !r.paused);

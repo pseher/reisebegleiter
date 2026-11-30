@@ -33,6 +33,8 @@ async function device(env, req) {
 const ownTrip = async (env, dev, id) => { const t = await db.get(env, "rb_trips", id); return t && (t.account_id || t.device_id) === dev.account_id ? t : null; };
 const LABEL = s => String(s || "").replace(/[^\p{L}\p{N} .\-]/gu, "").slice(0, 30) || null;
 const CODE_MIN = 10;
+// Tage um n verschieben (Rückweg am nächsten Tag: Mo → Di, So → Mo)
+const shiftDays = (days, n) => (n ? [...new Set(days.map(d => ((d - 1 + n) % 7) + 1))].sort() : days);
 const cleanDays = d => [...new Set((Array.isArray(d) ? d : []).map(Number).filter(x => Number.isInteger(x) && x >= 1 && x <= 7))].sort();
 const cleanName = s => String(s || "").replace(/[<>]/g, "").trim().slice(0, 40);   // Verbindungscode gilt 10 Minuten
 
@@ -741,31 +743,40 @@ async function api(req, env, url) {
   if (p === "/api/packages" && method === "POST") {
     const b = await req.json().catch(() => ({}));
     const hhmm = s => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(s)) ? String(s) : null);
-    const name = cleanName(b.name); if (!name) return fail(400, "Bitte einen Namen für das Paket wählen.");
-    const days = cleanDays(b.days), ways = (Array.isArray(b.ways) ? b.ways : []).slice(0, 2);
-    if (!ways.length) return fail(400, "Bitte mindestens einen Weg angeben.");
+    const name = cleanName(b.name).replace(/\s*\((hin|zurück)\)$/i, ""); if (!name) return fail(400, "Bitte einen Namen für das Paket wählen.");
+    const days = cleanDays(b.days), ways = Array.isArray(b.ways) ? b.ways : [];
+    if (!ways.length || ways.length > 2) return fail(400, "Ein Paket hat einen oder zwei Wege (hin und zurück).");
     const pl = s => ({ name: String(s?.name || "").slice(0, 80), eva: /^\d{6,9}$/.test(String(s?.eva || "")) ? String(s.eva) : "", ...coord(s || {}), ...sid(s || {}) });
     const rows = [];
     for (const [i, w] of ways.entries()) {
       const from = pl(w.from), to = pl(w.to), kind = ["win", "dep", "arr"].includes(w.kind) ? w.kind : "win", a = hhmm(w.a), z = hhmm(w.b);
       const wn = ways.length > 1 ? (i ? "zurück" : "hin") : "";
       if (!from.name || !to.name || (!from.eva && from.lat == null) || (!to.eva && to.lat == null)) return fail(400, `${wn ? `Weg ${wn}: ` : ""}Start oder Ziel unbekannt.`);
+      if (from.name === to.name && from.lat === to.lat && from.lon === to.lon && from.eva === to.eva) return fail(400, `${wn ? `Weg ${wn}: ` : ""}Start und Ziel sind gleich.`);
       if (kind === "win" && (!a || !z || z <= a)) return fail(400, `${wn ? `Weg ${wn}: ` : ""}Bitte ein Zeitfenster wählen (bis muss nach von liegen).`);
       if (kind !== "win" && !a) return fail(400, `${wn ? `Weg ${wn}: ` : ""}Bitte eine Uhrzeit wählen.`);
-      rows.push({ from, to, kind, a, z, nm: wn ? `${name} (${wn})` : name });
+      rows.push({ from, to, kind, a, z, nm: wn ? `${name} (${wn})` : name, shift: i && w.next ? 1 : 0 });   // Rückweg am nächsten Tag (z. B. Nachtdienst)
     }
     const allR = await db.routinesOf(env, dev.account_id), old = b.replace && /^[0-9a-f-]{36}$/.test(String(b.replace)) ? allR.filter(r => r.pkg === String(b.replace)) : [];
+    if (b.replace && !old.length) return fail(404, "Paket nicht gefunden");
+    if (allR.some(r => r.pkg && r.pkg !== String(b.replace || "") && String(r.pkg_name || "").toLowerCase() === name.toLowerCase())) return fail(409, `Ein Paket „${name}“ gibt es schon. Bitte einen anderen Namen wählen.`);
     if (allR.length - old.length + rows.length > 24) return fail(400, "Höchstens 24 regelmäßige Fahrten.");
     const pkg = crypto.randomUUID(), out = [];
     for (const w of rows) {
-      const base = { account_id: dev.account_id, name: w.nm, pkg, pkg_name: name, days, tpl: [{ jid: "", label: "", from: w.from, to: w.to }], ticket: ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex",
+      const wd = shiftDays(days, w.shift);
+      const base = { account_id: dev.account_id, name: w.nm, pkg, pkg_name: name, pkg_shift: w.shift, days: wd, tpl: [{ jid: "", label: "", from: w.from, to: w.to }], ticket: ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex",
         min_t: Math.min(30, Math.max(0, +b.minT || 0)), holidays: b.holidays !== false, paused: false, skip: [], made: [] };
       out.push(await db.insert(env, "rb_routines", w.kind === "win" ? { ...base, dep: w.a, win_from: w.a, win_to: w.z }
-        : { ...base, dep: w.a, week: { mode: w.kind, base: w.a, t: Object.fromEntries(days.map(d => [String(d), w.a])) } }));
+        : { ...base, dep: w.a, week: { mode: w.kind, base: w.a, t: Object.fromEntries(wd.map(d => [String(d), w.a])) } }));
     }
     // geändertes Paket: alte Fahrten und ihre noch nicht begonnenen Reisen weg
+    // schon begonnene Reisen gehören ab jetzt zum neuen Weg (gleiche Richtung) – sonst entstünde am selben Tag eine zweite
     if (old.length) { for (const r of old) await db.remove(env, "rb_routines", r.id);
-      for (const t of await db.tripsOf(env, dev.account_id)) if (old.some(r => r.id === t.state?.routine) && Date.parse(t.legs[0].from.plan) > Date.now()) await db.remove(env, "rb_trips", t.id); }
+      for (const t of await db.tripsOf(env, dev.account_id)) { const o = old.find(r => r.id === t.state?.routine); if (!o) continue;
+        if (Date.parse(t.legs[0].from.plan) > Date.now()) { await db.remove(env, "rb_trips", t.id); continue; }
+        const nr = out.find(r => /\(zurück\)$/.test(r.name) === /\(zurück\)$/.test(o.name)) || out[0], d = berlinDate(Date.parse(t.legs[0].from.plan));
+        await db.update(env, "rb_trips", t.id, { state: { ...(t.state || {}), routine: nr.id, rname: nr.name } });
+        nr.made = [...new Set([...(nr.made || []), d])]; await db.update(env, "rb_routines", nr.id, { made: nr.made }); } }
     count("t_pkg");
     const { makeDue } = await import("./routines.js"); await makeDue(env, Date.now()).catch(() => {});
     return json(out.map(r => routineView(r)), 201);
@@ -782,18 +793,28 @@ async function api(req, env, url) {
     if (method === "PATCH") {
       // Tage zuordnen (auch keine: Paket ruht), Feiertage, Name
       const b = await req.json().catch(() => ({})), out = [];
-      const days = b.days != null ? cleanDays(b.days) : null, name = b.name != null ? cleanName(b.name) : null;
+      if (b.days != null && !Array.isArray(b.days)) return fail(400, "Tage ungültig");
+      const days = b.days != null ? cleanDays(b.days) : null, name = b.name != null ? cleanName(b.name).replace(/\s*\((hin|zurück)\)$/i, "") : null;
+      if (name && (await db.routinesOf(env, dev.account_id)).some(r => r.pkg && r.pkg !== mpk[1] && String(r.pkg_name || "").toLowerCase() === name.toLowerCase())) return fail(409, `Ein Paket „${name}“ gibt es schon.`);
+      const trips0 = days ? await db.tripsOf(env, dev.account_id) : [];
+      const { isoDow } = await import("./routines.js");
       for (const r of list) {
         const patch = {};
-        if (days) { patch.days = days; if (r.week) { const t0 = r.week.base || r.dep; patch.week = { ...r.week, t: Object.fromEntries(days.map(d => [String(d), r.week.t?.[String(d)] || t0])) }; } }
+        if (days) { const wd = shiftDays(days, r.pkg_shift || 0); patch.days = wd;
+          if (r.week) { const t0 = r.week.base || r.dep; patch.week = { ...r.week, t: Object.fromEntries(wd.map(d => [String(d), r.week.t?.[String(d)] || t0])) }; }
+          // wieder angehakte Tage: „schon angelegt/gemeldet“ vergessen, wenn es die Reise dazu nicht mehr gibt – sonst käme sie nicht wieder
+          const added = wd.filter(d => !(r.days || []).includes(d));
+          if (added.length) patch.made = (r.made || []).filter(m => { const d = m.replace("!", ""); return !added.includes(isoDow(d))
+            || trips0.some(t => t.state?.routine === r.id && berlinDate(Date.parse(t.legs[0].from.plan)) === d); }); }
         if (b.holidays != null) patch.holidays = b.holidays !== false;
+        if (b.paused != null) patch.paused = !!b.paused;
         if (name) { patch.pkg_name = name; patch.name = r.name.replace(/^.*?( \((hin|zurück)\))?$/, `${name}$1`); }
         await db.update(env, "rb_routines", r.id, patch); out.push({ ...r, ...patch });
       }
       // abgewählte Tage: schon angelegte, noch nicht begonnene Reisen dieser Tage weg
-      const { makeDue, isoDow } = await import("./routines.js");
-      if (days) for (const t of await db.tripsOf(env, dev.account_id)) { const r = list.find(x => x.id === t.state?.routine), d0 = Date.parse(t.legs[0].from.plan);
-        if (r && d0 > Date.now() && !days.includes(isoDow(berlinDate(d0)))) await db.remove(env, "rb_trips", t.id); } await makeDue(env, Date.now()).catch(() => {});
+      const { makeDue } = await import("./routines.js");
+      if (days) for (const t of trips0) { const r = list.find(x => x.id === t.state?.routine), d0 = Date.parse(t.legs[0].from.plan);
+        if (r && d0 > Date.now() && !shiftDays(days, r.pkg_shift || 0).includes(isoDow(berlinDate(d0)))) await db.remove(env, "rb_trips", t.id); } await makeDue(env, Date.now()).catch(() => {});
       return json(out.map(r => routineView(r)));
     }
   }
@@ -911,6 +932,8 @@ async function api(req, env, url) {
     }
     if (method === "PATCH") {
       const b = await req.json().catch(() => ({})), patch = {};
+      // Fahrt aus einem Paket: Name, Tage und Zeiten nur über das Paket ändern (sonst passen Hin- und Rückweg nicht mehr zusammen)
+      if (r.pkg && (b.name != null || b.days != null || b.winFrom || b.winTo)) return fail(400, `Diese Fahrt gehört zum Paket „${r.pkg_name || r.name}“. Ändere sie unter „Regelmäßige Fahrten“ → Pakete.`);
       if (b.name != null) patch.name = cleanName(b.name) || r.name;
       if (b.days != null) { const d = cleanDays(b.days); if (!d.length) return fail(400, "Bitte mindestens einen Tag wählen."); patch.days = d;
         // Wochenplan: Tage ohne Uhrzeit gehen nur über „Wochenplan ändern“; abgewählte Tage fallen aus dem Plan
