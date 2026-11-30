@@ -78,3 +78,18 @@ test("Paket: einzelne Fahrt nicht getrennt ändern, Pausieren fürs ganze Paket,
   assert.deepEqual(p.data.map(r => r.paused), [true, true]);
   assert.equal((await call("/api/packages", { auth: A, method: "POST", body: { name: "Y", ways: [{ from: home, to: home, kind: "dep", a: "06:30" }] } })).status, 400);
 });
+
+test("Paket teilen und beim Empfänger übernehmen (inkl. Nachtdienst-Rückweg)", async () => {
+  const A = (await call("/api/register", { method: "POST", body: {} })).data, B = (await call("/api/register", { method: "POST", body: {} })).data;
+  const n = await call("/api/packages", { auth: A, method: "POST", body: { name: "Nacht", days: [1, 3],
+    ways: [{ from: home, to: work, kind: "arr", a: "21:45" }, { from: work, to: home, kind: "dep", a: "06:20", next: true }] } });
+  const sh = await call(`/api/packages/${n.data[0].pkg}/share`, { auth: A, method: "POST" });
+  assert.equal(sh.status, 200); const code = sh.data.id;
+  const g = await call(`/api/shared/${code}`);
+  assert.equal(g.data.kind, "package"); assert.equal(g.data.pkg.name, "Nacht"); assert.deepEqual(g.data.pkg.days, [1, 3]); assert.equal(g.data.pkg.ways.length, 2);
+  const t = await call("/api/packages", { auth: B, method: "POST", body: { share: code } });
+  assert.equal(t.status, 201, JSON.stringify(t.data));
+  const ts = [...t.data].sort((a, b) => a.pkgShift - b.pkgShift);
+  assert.deepEqual(ts.map(r => r.days), [[1, 3], [2, 4]]); assert.equal(ts[1].pkgShift, 1);
+  assert.equal((await call(`/api/packages/${n.data[0].pkg}/share`, { auth: B, method: "POST" })).status, 404);   // fremdes Paket
+});

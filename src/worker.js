@@ -289,7 +289,7 @@ async function api(req, env, url) {
     if (!sh || sh.trip_id) return fail(404, "Diesen Link gibt es nicht (mehr).");
     if (Date.parse(sh.ends_at) < Date.now() - 30 * MIN) return fail(410, "Diese Verbindung ist schon vorbei.");
     count("sh_open");
-    return json(sh.routine ? { kind: "routine", legs: sh.legs, routine: sh.routine } : { kind: "trip", legs: sh.legs, ends_at: sh.ends_at });
+    return json(sh.routine?.pkg ? { kind: "package", pkg: sh.routine.pkg } : sh.routine ? { kind: "routine", legs: sh.legs, routine: sh.routine } : { kind: "trip", legs: sh.legs, ends_at: sh.ends_at });
   }
 
   const dev = await device(env, req);
@@ -742,6 +742,10 @@ async function api(req, env, url) {
   // Ein Paket sind 1–2 regelmäßige Fahrten mit derselben pkg-Kennung und denselben Tagen. Tage ändern = Tage aller Fahrten des Pakets ändern.
   if (p === "/api/packages" && method === "POST") {
     const b = await req.json().catch(() => ({}));
+    // aus einem geteilten Link übernehmen: Wege und Zeiten aus dem Link, Name und Tage dürfen angepasst sein
+    if (b.share) { const sh = await db.get(env, "rb_shares", String(b.share)).catch(() => null);
+      if (!sh?.routine?.pkg) return fail(404, "Diesen Link gibt es nicht (mehr).");
+      Object.assign(b, { ways: sh.routine.pkg.ways, name: b.name || sh.routine.pkg.name, days: b.days ?? sh.routine.pkg.days, holidays: sh.routine.pkg.holidays, replace: undefined }); count("sh_take_p"); }
     const hhmm = s => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(s)) ? String(s) : null);
     const name = cleanName(b.name).replace(/\s*\((hin|zurück)\)$/i, ""); if (!name) return fail(400, "Bitte einen Namen für das Paket wählen.");
     const days = cleanDays(b.days), ways = Array.isArray(b.ways) ? b.ways : [];
@@ -780,6 +784,21 @@ async function api(req, env, url) {
     count("t_pkg");
     const { makeDue } = await import("./routines.js"); await makeDue(env, Date.now()).catch(() => {});
     return json(out.map(r => routineView(r)), 201);
+  }
+  // Paket teilen: Name, Tage und Wege (mit Zeiten) als Link; der Empfänger legt daraus ein eigenes Paket an
+  const mps = /^\/api\/packages\/([0-9a-f-]{36})\/share$/.exec(p);
+  if (mps && method === "POST") {
+    const list = (await db.routinesOf(env, dev.account_id)).filter(r => r.pkg === mps[1]).sort((a, b) => (/\(zurück\)$/.test(a.name) ? 1 : 0) - (/\(zurück\)$/.test(b.name) ? 1 : 0));
+    if (!list.length) return fail(404, "Paket nicht gefunden");
+    const pt = s => { const { name, eva, lat, lon, area } = s || {}; return { name, eva, lat, lon, area }; };
+    const ways = list.map(r => ({ from: pt(r.tpl[0].from), to: pt(r.tpl[r.tpl.length - 1].to), kind: r.win_to ? "win" : r.week?.mode === "arr" ? "arr" : "dep",
+      a: r.win_from || r.week?.base || r.dep, b: r.win_to || undefined, next: !!r.pkg_shift }));
+    const r0 = list.find(r => !r.pkg_shift) || list[0], days = r0.pkg_shift ? shiftDays(r0.days, 6) : r0.days;
+    const id = b64u(crypto.getRandomValues(new Uint8Array(8)));
+    await db.insert(env, "rb_shares", { id, legs: r0.tpl.map(({ jid, tid, ...l }) => ({ ...l, jid: "" })), ends_at: new Date(Date.now() + 60 * 864e5).toISOString(),
+      routine: { pkg: { name: r0.pkg_name || r0.name, days, holidays: r0.holidays !== false, ways } } });
+    count("sh_new_p");
+    return json({ id, url: `${url.origin}/?v=${id}` });
   }
   const mpk = /^\/api\/packages\/([0-9a-f-]{36})$/.exec(p);
   if (mpk) {

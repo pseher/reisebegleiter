@@ -616,7 +616,7 @@ function pkSection() {
           <span class="small ${PK_SAVE === "ok" ? "ok-t" : "muted"}" aria-live="polite">${PK_SAVE === "saving" ? "Wird gespeichert …" : PK_SAVE === "ok" ? "✓ Gespeichert" : "Antippen zum An- und Abwählen · gilt ab sofort für jede Woche"}</span></div></div>` : ""}</li>`; }).join("");
   const cards = P.map(k => `<li class="pk-card" id="pk-${k.id}"><div><b>${esc(k.name)}</b> <span class="small muted">· ${k.days.length ? daysText(k.days) : "keinem Tag zugeordnet"}${k.paused ? " · <b>pausiert</b>" : ""}</span></div>
     ${k.ways.map(r => `<div class="small">${k.ways.length < 2 ? "Weg" : /\(zurück\)$/.test(r.name) ? "zurück" : "hin"}: ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))} · <b>${esc(wayTime(r))}</b>${r.pkgShift ? " (am nächsten Tag)" : ""}</div>`).join("")}
-    <div class="row" style="margin-top:6px;gap:6px"><button class="btn sec mini" data-pkedit="${k.id}">Ändern</button><button class="btn quiet mini" data-pkpause="${k.id}">${k.paused ? "Fortsetzen" : "Pausieren"}</button><button class="btn quiet mini" data-pkdel="${k.id}">Löschen</button></div></li>`).join("");
+    <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap"><button class="btn sec mini" data-pkedit="${k.id}">Ändern</button><button class="btn quiet mini" data-pkshare="${k.id}">↗ Teilen</button><button class="btn quiet mini" data-pkpause="${k.id}">${k.paused ? "Fortsetzen" : "Pausieren"}</button><button class="btn quiet mini" data-pkdel="${k.id}">Löschen</button></div></li>`).join("");
   return `<div class="sec-row"><span>Deine Woche</span></div>
     <ul class="card flat pk-week">${rows}</ul>
     <div class="sec-row"><span>Pakete · ${P.length}</span></div><ul class="card flat pk-list">${cards}</ul>
@@ -630,6 +630,7 @@ function bindPk() {
     const days = k.days.includes(d) ? k.days.filter(x => x !== d) : [...k.days, d].sort();
     for (const r of ROUTINES) if (r.pkg === id) r.days = r.pkgShift ? days.map(x => (x % 7) + 1).sort() : days;   // sofort zeigen
     PK_WANT[id] = days; PK_SAVE = "saving"; render(); pkFlush(); });
+  $app.querySelectorAll("[data-pkshare]").forEach(b => b.onclick = () => sharePackage(packages().find(x => x.id === b.dataset.pkshare), b));
   $app.querySelectorAll("[data-pkpause]").forEach(b => b.onclick = async () => { const k = packages().find(x => x.id === b.dataset.pkpause); if (!k) return;
     await rCall(`/api/packages/${k.id}`, { method: "PATCH", body: { paused: !k.paused } }); reloadRoutines(); });
   $app.querySelectorAll("[data-pkedit]").forEach(b => b.onclick = () => pkWizard(packages().find(k => k.id === b.dataset.pkedit)));
@@ -3020,6 +3021,30 @@ async function shareRoutine(r, btn) {
   } catch (e) { alert(`Teilen ging nicht\n\n${e.message}`); }
   finally { if (btn) btn.disabled = false; }
 }
+// Paket teilen / übernehmen
+const pkWayTxt = (w, one, ret) => `${one ? "Weg" : ret ? "zurück" : "hin"}: ${cleanStop(w.from.name)} → ${cleanStop(w.to.name)} · ${w.kind === "win" ? `${w.a}–${w.b}` : `${w.kind === "arr" ? "Ankunft bis" : "Abfahrt ab"} ${w.a}`}${w.next ? " (am nächsten Tag)" : ""}`;
+async function sharePackage(k, btn) {
+  if (!k) return; if (btn) btn.disabled = true;
+  try {
+    const { url } = await api(`/api/packages/${k.id}/share`, { method: "POST" });
+    const ways = k.ways.map(r => ({ from: { name: r.from }, to: { name: r.to }, kind: wayKind(r), a: r.win ? r.win[0] : r.week?.base || r.dep, b: r.win?.[1], next: !!r.pkgShift }));
+    const text = `Paket „${k.name}“${k.days.length ? ` · ${daysText(k.days)}` : ""}\n${ways.map((w, i) => pkWayTxt(w, ways.length < 2, i > 0)).join("\n")}\n\nIn Umstiegsheld übernehmen – dann werden die Fahrten an diesen Tagen überwacht und du bekommst Bescheid, wenn etwas nicht klappt:`;
+    if (navigator.share) { try { await navigator.share({ title: `Paket „${k.name}“`, text, url }); } catch (e) { if (e?.name !== "AbortError") throw e; } }
+    else { await navigator.clipboard.writeText(`${text}\n${url}`); flash = "Link kopiert – du kannst ihn jetzt z. B. in WhatsApp einfügen."; render(); }
+  } catch (e) { alert(`Teilen ging nicht\n\n${e.message}`); }
+  finally { if (btn) btn.disabled = false; }
+}
+async function takeSharedPackage(code, sh) {
+  const P = sh.pkg, own = packages().find(k => k.name.toLowerCase() === P.name.toLowerCase());
+  const yes = await ask(`Paket „${P.name}“ übernehmen?\n\n${P.ways.map((w, i) => pkWayTxt(w, P.ways.length < 2, i > 0)).join("\n")}\n${P.days.length ? daysText(P.days) : "noch keinem Tag zugeordnet"}\n\nJemand hat dir dieses Paket geschickt. An den Fahrtagen lege ich die Fahrten vorher an und melde mich, wenn etwas nicht klappt. Tage und Zeiten kannst du danach ändern.${own ? `\n\nDu hast schon ein Paket „${own.name}“ – das neue heißt dann „${P.name} 2“.` : ""}`, { ok: "Übernehmen" });
+  if (!yes) return;
+  try {
+    await api("/api/packages", { method: "POST", body: { share: code, name: own ? `${P.name} 2` : undefined, minT: MINT } });
+    ROUTINES = await api("/api/routines").catch(() => ROUTINES);
+    flash = `Paket „${own ? `${P.name} 2` : P.name}“ übernommen${P.days.length ? ` für ${daysText(P.days)}` : " – ordne es unter „Deine Woche“ den Tagen zu"}.`;
+    await loadTrips().catch(() => {}); go("routines"); askPushSoon();
+  } catch (e) { alert(`Übernehmen ging nicht\n\n${e.message}`); }
+}
 async function takeSharedRoutine(code, sh) {
   const R = sh.routine, legs = sh.legs, head = `${cleanStop(legs[0].from.name)} → ${cleanStop(legs[legs.length - 1].to.name)}`;
   const via = R.win_to || R.week ? "" : `\n\n${legs.map(l => `${l.label} ${cleanStop(l.from.name)} → ${cleanStop(l.to.name)}`).join("\n")}`;
@@ -3046,6 +3071,7 @@ async function takeSharedTrip(code) {
   try { const r = await fetch(`/api/shared/${encodeURIComponent(code)}`); sh = await r.json().catch(() => ({})); if (!r.ok) throw new Error(sh.error || "Link nicht gefunden"); }
   catch (e) { return alert(`Geteilte Verbindung\n\n${e.message}`); }
   if (sh.kind === "routine") return takeSharedRoutine(code, sh);
+  if (sh.kind === "package") return takeSharedPackage(code, sh);
   // schon in deinen Fahrten (z. B. eigener Link oder zweimal geöffnet)? Dann gleich öffnen statt nochmal fragen
   const sig = L0 => L0.map(l => `${String(l.label).replace(/\s/g, "")}@${Date.parse((l.from || l.dep).plan)}`).join("|");
   const have = trips.find(t => sig(t.legs) === sig(sh.legs));
