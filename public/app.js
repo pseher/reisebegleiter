@@ -163,6 +163,67 @@ function render() { render0(); syncHistory(); saveW(); headerBack(); markScreen(
 let SCREEN_AT = 0, SCREEN_SIG = "";
 function markScreen() { const sig = `${view}|${W?.step || ""}|${W?.preDone ? 2 : 1}|${openId || ""}|${sheetId || ""}`; if (sig !== SCREEN_SIG) { SCREEN_SIG = sig; SCREEN_AT = Date.now(); } }
 document.addEventListener("click", e => { if (Date.now() - SCREEN_AT < 350 && e.isTrusted && e.target.closest?.("#app button, #app a, #app input, #app label, .top button")) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+
+// ---------- Hilfe oben rechts: Frage zur gerade offenen Seite, Fenster über der App – Schließen führt genau dorthin zurück ----------
+function helpCtx() {
+  const st = W?.step || "";
+  if (view === "add") {
+    if (st.startsWith("pk")) return ["Paket anlegen", ["Was ist ein Paket?", "Wie mache ich einen Nachtdienst?", "Was bedeutet Zeitfenster?"]];
+    if (st.startsWith("reg")) return ["Regelmäßige Fahrt anlegen", ["Was ist der Unterschied zu einem Paket?", "Was heißt Ankunft bis?"]];
+    if (st === "place") return ["Ort anlegen", ["Wofür sind Orte?", "Wie lösche ich einen Ort?"]];
+    if (st === "conns") return ["Verbindung wählen", ["Was bedeutet die Umstiegszeit?", "Warum werden keine Verbindungen gefunden?"]];
+    if (/imp|ticket|shot/.test(st) || W?.impOpen) return ["Gebuchte Fahrt überwachen", ["Wie lese ich ein Ticket ein?", "Was passiert mit meinem Screenshot?"]];
+    return ["Neue Fahrt anlegen", ["Wie wähle ich Start und Ziel?", "Kann ich eine Fahrt als Favorit speichern?"]];
+  }
+  if (view === "routines") return ["Regelmäßige Fahrten", ["Was ist ein Paket?", "Wie ordne ich Pakete den Tagen zu?", "Wie pausiere ich im Urlaub?"]];
+  if (view === "settings") return ["Einstellungen", ["Wie sichere ich mein Konto?", "Wie verbinde ich ein zweites Gerät?", "Warum kommen keine Mitteilungen?"]];
+  if (openId) return ["Ansicht einer Fahrt", ["Was ist Plan B?", "Was bedeutet „Knapp“?", "Wie teile ich meine Ankunft?"]];
+  return ["Startseite", ["Wie lege ich eine Fahrt an?", "Was bedeutet die grüne Kachel?", "Wie bekomme ich Mitteilungen?"]];
+}
+let HELP = null;   // { ctx, q, busy, ans, err, rated, sent }
+function openHelp() { const [ctx, ex] = helpCtx(); HELP = { ctx, ex, q: "" }; drawHelp(); setTimeout(() => document.getElementById("hQ")?.focus(), 50); }
+function closeHelp() { HELP = null; document.getElementById("helpSheet")?.remove(); document.body.classList.remove("no-scroll"); }
+function drawHelp() {
+  if (!HELP) return closeHelp();
+  let el = document.getElementById("helpSheet");
+  if (!el) { el = document.createElement("div"); el.id = "helpSheet"; el.className = "help-wrap"; document.body.appendChild(el); document.body.classList.add("no-scroll");
+    el.addEventListener("click", e => { if (e.target === el) closeHelp(); }); }
+  const H = HELP, a = H.ans;
+  el.innerHTML = `<div class="help-sheet" role="dialog" aria-modal="true" aria-label="Hilfe">
+    <div class="help-top"><b>Hilfe</b><button class="help-x" data-hclose aria-label="Hilfe schließen">✕</button></div>
+    <p class="small muted" style="margin:0 0 8px">Du bist gerade bei: <b>${esc(H.ctx)}</b>. Frag einfach in deinen Worten.</p>
+    <textarea id="hQ" maxlength="500" rows="3" placeholder="z. B. ${esc(H.ex[0])}">${esc(H.q)}</textarea>
+    ${a || H.busy ? "" : `<div class="rchips" style="margin-top:6px">${H.ex.map(x => `<button class="rchip" data-hex>${esc(x)}</button>`).join("")}</div>`}
+    <button class="btn big-btn" data-hgo ${H.busy ? "disabled" : ""} style="margin-top:8px">${H.busy ? "Einen Moment …" : "Frage stellen"}</button>
+    ${H.err ? `<div class="help-ans err">${esc(H.err)}</div>` : ""}
+    ${a ? `<div class="help-ans">${esc(a.a)}</div>
+      ${a.id && !H.rated ? `<div class="help-rate"><span>Hat das geholfen?</span><button class="btn sec mini" data-hr="1">👍 Ja</button><button class="btn sec mini" data-hr="0">Nein</button></div>` : ""}
+      ${H.rated === "yes" ? `<p class="small muted">Danke! 🙂</p>` : ""}
+      ${H.rated === "no" && !H.sent ? `<p class="small" style="margin:8px 0 6px">Dann schick die Frage an Umstiegsheld – sie wird für die nächsten Updates berücksichtigt.</p>
+        <textarea id="hNote" maxlength="1000" rows="2" placeholder="Was fehlt dir noch? (freiwillig)"></textarea>
+        <button class="btn sec" data-hsend style="margin-top:6px">An Umstiegsheld senden</button>` : ""}
+      ${H.sent ? `<p class="small ok-t">Danke, ist angekommen!</p>` : ""}` : ""}
+    <p class="small" style="margin:12px 0 0"><a href="/hilfe.html" target="_blank" rel="noopener">Alle Hilfe-Themen ansehen</a></p>
+    <button class="btn sec" data-hclose style="margin-top:12px">Hilfe schließen</button></div>`;
+  el.querySelectorAll("[data-hclose]").forEach(b => b.onclick = closeHelp);
+  const q = el.querySelector("#hQ"); q.oninput = () => { H.q = q.value; };
+  q.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask0(); } };
+  el.querySelectorAll("[data-hex]").forEach(b => b.onclick = () => { H.q = b.textContent; ask0(); });
+  el.querySelector("[data-hgo]").onclick = ask0;
+  el.querySelectorAll("[data-hr]").forEach(b => b.onclick = () => { const yes = b.dataset.hr === "1"; H.rated = yes ? "yes" : "no";
+    api(`/api/help/${a.id}/rate`, { method: "POST", body: { helpful: yes } }).catch(() => {}); drawHelp(); });
+  el.querySelector("[data-hsend]")?.addEventListener("click", async e => { e.target.disabled = true;
+    try { await api(`/api/help/${a.id}/send`, { method: "POST", body: { note: el.querySelector("#hNote")?.value || "" } }); H.sent = true; drawHelp(); }
+    catch (x) { e.target.disabled = false; alert(x.message); } });
+  async function ask0() {
+    const v = (H.q || "").trim(); if (v.length < 3) return q.focus();
+    H.busy = true; H.err = ""; H.ans = null; H.rated = null; H.sent = false; drawHelp();
+    try { H.ans = await api("/api/help/ask", { method: "POST", body: { q: v, ctx: H.ctx, ver: "app" } }); } catch (e) { H.err = e.message; }
+    if (HELP !== H) return; H.busy = false; drawHelp();
+  }
+}
+document.getElementById("hdrHelp")?.addEventListener("click", openHelp);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && HELP) closeHelp(); });
 // Zurück immer oben links in der Kopfleiste (außer auf der Startseite)
 function headerBack() {
   const b = document.getElementById("hdrBack"), brand = document.querySelector(".brand"); if (!b) return;

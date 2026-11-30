@@ -27,14 +27,14 @@ Fragen, die nichts mit Umstiegsheld oder Bahnfahren zu tun haben, beantwortest d
 HILFETEXT:
 `;
 
-export async function answer(env, origin, q) {
+export async function answer(env, origin, q, where = "") {
   if (!env.ANTHROPIC_KEY) return { a: "Die Hilfe-Antworten sind gerade nicht verfügbar. Schau unten in die Themen oder schick deine Frage an Umstiegsheld.", unsure: true };
   const ctx = await helpText(env, origin);
   count("ai"); count("help_ask");
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", signal: AbortSignal.timeout(25000),
     headers: { "x-api-key": env.ANTHROPIC_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL(env), max_tokens: 600, system: SYSTEM + ctx, messages: [{ role: "user", content: q }] }),
+    body: JSON.stringify({ model: MODEL(env), max_tokens: 600, system: SYSTEM + ctx, messages: [{ role: "user", content: where ? `(Ich bin in der App gerade hier: ${where})\n\n${q}` : q }] }),
   });
   if (!r.ok) throw Object.assign(new Error("Die Hilfe antwortet gerade nicht. Bitte gleich noch einmal versuchen."), { user: true });
   const j = await r.json();
