@@ -21,6 +21,11 @@ run_worker_first = ["/api/*"]
 SUPABASE_URL = "https://vhwajjbrpibdurlovrrz.supabase.co"   # PlanFlink-Projekt, Tabellen mit Präfix rb_
 VAPID_SUBJECT = "mailto:kontakt@umstiegsheld.de"
 
+# Hilfe: Anfragen per Mail an den Betreiber (Cloudflare Email Routing). Empfänger = Variable FEEDBACK_TO im Dashboard,
+# muss dort unter Email Routing → Zieladressen bestätigt sein. Absender hilfe@umstiegsheld.de.
+[[send_email]]
+name = "MAIL"
+
 [triggers]
 crons = ["* * * * *"]                  # jede Minute: laufende Reisen prüfen
 
