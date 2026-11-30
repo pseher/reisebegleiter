@@ -463,7 +463,7 @@ function tiles(cur, shown = []) {
   return `<div class="tiles4">
     ${tile('data-go="add"', "＋", "Neue Fahrt", "Von – nach", empty ? "wide" : "")}
     ${(() => { const np = new Set(ROUTINES.filter(r => r.pkg).map(r => r.pkg)).size, ns = ROUTINES.filter(r => !r.pkg).length, n = np + ns;   // Paket zählt einmal
-      return tile('data-go="routines"', `↻${n ? `<em class="cnt">${n}</em>` : ""}`, "Regelmäßige Fahrten", n ? [ns ? `${ns} ${ns === 1 ? "Fahrt" : "Fahrten"}` : "", np ? `${np} ${np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ") + " überwacht" : "Schulweg, Arbeitsweg, Dienste …"); })()}}
+      return tile('data-go="routines"', `↻${n ? `<em class="cnt">${n}</em>` : ""}`, "Regelmäßige Fahrten", n ? [ns ? `${ns} ${ns === 1 ? "Fahrt" : "Fahrten"}` : "", np ? `${np} ${np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ") + " überwacht" : "Schulweg, Arbeitsweg, Dienste …"); })()}
     ${tile("data-tticket", "🎫", "Gebuchte Fahrt überwachen", "Ticket, Screenshot oder DB-Link")}
     ${sosTrip && (sosTrip.status === "RISK" || sosTrip.status === "LOST") ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "!", "SOS: Anschluss in Gefahr", "Dein Plan klappt wohl nicht – ich suche sofort eine andere Verbindung", redTop ? "quick" : "sos")
       : sosTrip && sosTrip.status === "WATCH" ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "⇄", "Anschluss wird knapp", "Möglichkeiten ab deinem Zug ansehen", "quick")
