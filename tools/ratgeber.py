@@ -1,0 +1,241 @@
+# Erzeugt die Ratgeber-Seiten in public/ratgeber/ (Texte hier pflegen, dann: python3 tools/ratgeber.py; danach in index.html Kopf/Typ anpassen)
+import re, html
+R="/home/claude/reisebegleiter/public/"
+tpl=open(R+"ueber.html").read()
+style=re.search(r'  <style>main\.legal.*?</style>\n', tpl, re.S).group(0)
+O="https://umstiegsheld.de"
+def page(path, title, desc, body, date="2026-11-30"):
+    ld = '{"@context":"https://schema.org","@type":"Article","headline":%s,"inLanguage":"de","datePublished":"%s","dateModified":"%s","author":{"@type":"Person","name":"Peter Seher"},"publisher":{"@type":"Organization","name":"Umstiegsheld","url":"https://umstiegsheld.de/"},"image":"https://umstiegsheld.de/og.png","mainEntityOfPage":"%s%s"}' % ('"'+title.replace('"','\\"')+'"', date, date, O, path)
+    out=f'''<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{html.escape(title)}</title>
+  <meta name="description" content="{html.escape(desc)}">
+  <link rel="canonical" href="{O}{path}">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Umstiegsheld">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:url" content="{O}{path}">
+  <meta property="og:title" content="{html.escape(title)}">
+  <meta property="og:description" content="{html.escape(desc)}">
+  <meta property="og:image" content="{O}/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0f2a3d">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+{style}  <style>main.legal .cta {{ background: var(--card); border: 1.5px solid var(--accent); border-radius: 14px; padding: 14px 16px; margin: 20px 0; }} main.legal .cta a.btn {{ display: inline-block; margin-top: 8px; text-decoration: none; color: var(--on-accent); }} main.legal .stand {{ color: var(--muted); font-size: 14px; }} main.legal ol {{ padding-left: 22px; }} main.legal .more {{ list-style: none; padding: 0; }} main.legal .more li {{ margin: 6px 0; }}</style>
+  <script type="application/ld+json">{ld}</script>
+  <script>try {{ const t = localStorage.getItem("rb_theme"); if (t && t !== "auto") document.documentElement.dataset.theme = t; }} catch {{}}</script>
+</head>
+<body>
+  <header class="top"><a class="hdr-back" href="/ratgeber/" style="text-decoration:none">‹ Ratgeber</a><a class="brand" href="/" style="text-decoration:none"><img src="/icon.svg" alt="" width="28" height="28"><span>Umstiegsheld</span></a></header>
+  <main class="legal">
+{body}
+    <h2>Mehr im Ratgeber</h2>
+    <ul class="more">
+{"".join(f'      <li><a href="{u}">{t} →</a></li>\n' for u,t in MORE if u!=path)}    </ul>
+  </main>
+</body>
+</html>
+'''
+    open(R+path.lstrip("/")+("index.html" if path.endswith("/") else ""),"w").write(out)
+
+MORE=[("/ratgeber/anschluss-verpasst.html","Anschlusszug verpasst – was tun?"),("/ratgeber/zugbindung-aufgehoben.html","Zugbindung aufgehoben – was du dann darfst"),
+      ("/ratgeber/anschlusszug-erreichen.html","Anschlusszug bei Verspätung doch noch erreichen"),("/ratgeber/alternative-verbindung-verspaetung.html","Alternative Zugverbindung bei Verspätung finden"),
+      ("/ratgeber/bahnverbindung-ueberwachen.html","Bahnverbindung automatisch überwachen"),("/ratgeber/stressfrei-pendeln.html","Stressfrei Bahn fahren: Tipps für Pendler"),("/ratgeber/schichtdienst-pendeln.html","Pendeln im Schichtdienst – ohne Stress zur Früh-, Spät- und Nachtschicht"),
+      ("/ratgeber/schulweg-bus-bahn.html","Schulweg mit Bus und Bahn – entspannt für Kind und Eltern"),("/ratgeber/ankunft-teilen-abholen.html","Abholen am Bahnhof – Ankunft live teilen statt warten")]
+def cta(t, txt="Umstiegsheld öffnen – kostenlos, ohne Anmeldung"):
+    return f'''    <div class="cta"><b>{t}</b><br><a class="btn" href="/">{txt}</a></div>'''
+
+page("/ratgeber/anschluss-verpasst.html", "Anschlusszug verpasst – was tun? Möglichkeiten und Fahrgastrechte",
+ "Anschlusszug verpasst: So kommst du am schnellsten weiter, wann die Zugbindung entfällt und welche Entschädigung dir zusteht – auch mit Deutschlandticket.", f'''    <h1>Anschlusszug verpasst – was tun?</h1>
+    <p class="lead">Der erste Zug ist zu spät, der Anschluss ist weg. Das passiert – und meistens gibt es einen guten Weg weiter. So gehst du vor.</p>
+    <h2>1. Erst schauen, dann rennen</h2>
+    <p>Bevor du zum nächsten Gleis hetzt: Prüf kurz, welche Verbindung dich jetzt wirklich am schnellsten ans Ziel bringt. Oft ist nicht der nächste Zug der beste, sondern einer mit weniger Umstiegen oder eine andere Linie.</p>
+    <h2>2. Sparpreis? Die Zugbindung kann entfallen</h2>
+    <p>Bei Tickets mit Zugbindung ist diese aufgehoben, wenn am Ziel eine Verspätung von <b>mindestens 20 Minuten</b> zu erwarten ist (bei Reisen innerhalb Deutschlands), wenn der Zug ausfällt oder du deshalb deinen Anschluss verpasst. Dann darfst du einen anderen Zug nehmen – eine Bestätigung vom Zugpersonal brauchst du dafür nicht. <a href="/ratgeber/zugbindung-aufgehoben.html">Was du dann genau darfst →</a></p>
+    <h2>3. Nahverkehrs-Ticket und Deutschlandticket</h2>
+    <p>Mit einer normalen Nahverkehrsfahrkarte darfst du bei absehbar mindestens 20 Minuten Verspätung am Ziel auch einen anderen Zug nehmen, unter Umständen sogar einen Fernverkehrszug, der nicht reservierungspflichtig ist. <b>Mit dem Deutschlandticket gilt das nicht:</b> Du bleibst im Nahverkehr und kannst dir einen ICE- oder IC-Fahrschein nicht erstatten lassen.</p>
+    <p>Wichtig: Die Fahrgastrechte gelten für Bahn und Bus jeweils getrennt. Verpasst du wegen eines verspäteten Busses deinen Zug, ergibt das keinen Anspruch gegenüber der Bahn.</p>
+    <h2>4. Geld zurück bei großer Verspätung</h2>
+    <ul>
+      <li><b>Einzelfahrkarte:</b> ab 60 Minuten Verspätung am Ziel 25 % des Fahrpreises, ab 120 Minuten 50 %.</li>
+      <li><b>Zeitkarten im Nahverkehr und Deutschlandticket:</b> pro Fall ab 60 Minuten eine Pauschale von 1,50 € (2. Klasse). Fälle kannst du sammeln – ausgezahlt wird erst ab 4 €, insgesamt höchstens 25 % des Ticketwerts.</li>
+      <li>Liegt die Ursache außerhalb der Verantwortung des Bahnunternehmens, etwa bei extremem Wetter, gibt es seit Juni 2023 keine Entschädigung mehr.</li>
+    </ul>
+    <p>Entschädigung beantragst du beim Servicecenter Fahrgastrechte bzw. beim Verkehrsunternehmen, mit dem du gefahren bist – online oder per Formular.</p>
+    <p class="stand">Stand: November 2026. Alle Angaben ohne Gewähr – die genauen Regeln findest du bei <a href="https://www.bahn.de/service/zug/was-tun-wenn-es-mal-schief-laeuft" rel="noopener">bahn.de</a>, der <a href="https://www.verbraucherzentrale.de/wissen/reise-mobilitaet/unterwegs-sein/erstattung-bei-zugverspaetung-so-gibts-geld-zurueck-12080" rel="noopener">Verbraucherzentrale</a> und beim <a href="https://www.bmv.de/SharedDocs/DE/Artikel/E/schiene-schienenpersonenverkehr/fahrgastrechte-zug.html" rel="noopener">Bundesverkehrsministerium</a>.</p>
+    <h2>Besser: es vorher wissen</h2>
+    <p>Am entspanntesten ist es, wenn du schon im ersten Zug erfährst, dass es knapp wird. Umstiegsheld überwacht deine Fahrt: Wird der Umstieg eng oder fällt ein Zug aus, bekommst du Bescheid – und siehst gleich, wie du am besten weiterkommst (Plan B). Mit Deutschlandticket zeigt dir die App auf Wunsch nur Nahverkehrs-Verbindungen.</p>
+{cta("Fahrt anlegen und entspannt umsteigen")}''')
+
+page("/ratgeber/schichtdienst-pendeln.html", "Pendeln im Schichtdienst: Früh-, Spät- und Nachtschicht mit Bus und Bahn",
+ "Wechselschicht und öffentliche Verkehrsmittel: So planst du Früh-, Spät- und Nachtdienst, vermeidest Stress bei Verspätungen und behältst den Überblick, wenn sich der Dienstplan ändert.", f'''    <h1>Pendeln im Schichtdienst</h1>
+    <p class="lead">Frühdienst um sechs, nächste Woche Spätschicht, dazwischen ein Nachtdienst: Wer im Schichtdienst mit Bus und Bahn pendelt, hat jeden Tag andere Zeiten – und um 5 Uhr morgens oder nach 22 Uhr fahren oft weniger Züge.</p>
+    <h2>Was im Schichtdienst schwierig ist</h2>
+    <ul>
+      <li><b>Wechselnde Zeiten:</b> Ein fester Zug passt nicht für jeden Tag.</li>
+      <li><b>Randzeiten:</b> Früh morgens und spät abends fahren Züge seltener. Fällt einer aus, kann die nächste Verbindung eine halbe Stunde später kommen.</li>
+      <li><b>Nachtdienst:</b> Hin- und Rückweg liegen an verschiedenen Tagen.</li>
+      <li><b>Pünktlich zur Übergabe:</b> Gerade in Pflege, Logistik oder Produktion kommt es auf die Minute an.</li>
+    </ul>
+    <h2>Tipps, die den Alltag leichter machen</h2>
+    <ol>
+      <li><b>Mit Zeitfenstern statt festem Zug planen:</b> „Ich fahre zwischen 5:00 und 5:20“ ist robuster als ein einzelner Zug.</li>
+      <li><b>Puffer einplanen</b> – besonders bei der letzten Verbindung des Tages.</li>
+      <li><b>Plan B vorher kennen:</b> Welche zweite Linie, welcher Bus bringt dich notfalls hin?</li>
+      <li><b>Feiertage beachten:</b> Im Schichtdienst wird auch an Feiertagen gearbeitet – dann gilt oft ein anderer Fahrplan.</li>
+    </ol>
+    <h2>So geht es mit Umstiegsheld: Pakete für jede Schicht</h2>
+    <p>In Umstiegsheld legst du für jede Schicht einmal ein <b>Paket</b> an, z. B. „Früh“: hin 5:00–5:20, zurück 14:10–14:30, oder „Spät“: hin 13:10–13:30, zurück 22:05–22:25. Danach ordnest du in „Deine Woche“ jedem Tag die passende Schicht zu – ein Tipp pro Tag. Ändert sich der Dienstplan, hakst du einfach um.</p>
+    <p>Beim <b>Nachtdienst</b> erkennt die App, dass der Rückweg früher liegt als der Hinweg, und überwacht ihn am nächsten Morgen. Vor jeder Fahrt prüft Umstiegsheld die Verbindungen und meldet sich, wenn ein Zug ausfällt oder der Umstieg knapp wird.</p>
+{cta("Schicht-Pakete anlegen")}''')
+
+page("/ratgeber/schulweg-bus-bahn.html", "Schulweg mit Bus und Bahn: entspannt für Kind und Eltern",
+ "Wenn das Kind allein mit Bus und Bahn zur Schule fährt: Tipps für einen sicheren Schulweg, ein gemeinsamer Plan B – und wie Eltern erfahren, wenn die Verbindung ausfällt.", f'''    <h1>Schulweg mit Bus und Bahn</h1>
+    <p class="lead">Irgendwann fährt das Kind allein zur Schule. Für viele Eltern ist das ein großer Schritt – vor allem, wenn unterwegs umgestiegen wird. Mit ein wenig Vorbereitung wird es für alle entspannter.</p>
+    <h2>Den Weg gemeinsam üben</h2>
+    <ul>
+      <li>Fahrt die Strecke ein paar Mal zusammen – auch einmal zur Hauptverkehrszeit.</li>
+      <li>Zeig, wo der Bus oder Zug abfährt, wo die Anzeigen hängen und wie man das richtige Gleis findet.</li>
+      <li>Besprecht, woran man erkennt, dass etwas nicht stimmt: Anzeige „fällt aus“, Ersatzverkehr, Durchsagen.</li>
+    </ul>
+    <h2>Einen Plan B verabreden</h2>
+    <ul>
+      <li>Welche andere Linie oder welcher Bus geht notfalls?</li>
+      <li>Wo wartet das Kind, wenn gar nichts fährt – und wen ruft es an?</li>
+      <li>Was gilt, wenn es zu spät zur Schule kommt? Ein kurzer Satz für die Lehrkraft hilft.</li>
+    </ul>
+    <h2>Wenn an manchen Tagen etwas anderes ansteht</h2>
+    <p>Dienstags nach der Schule direkt zum Training, donnerstags früher Schluss: Schreibt die Wege der Woche einmal auf. So weiß das Kind, wann es welchen Weg nimmt.</p>
+    <h2>So hilft Umstiegsheld</h2>
+    <p>Lege in Umstiegsheld ein <b>Paket „Schule“</b> an – z. B. hin mit „Ankunft bis 7:50“ und zurück ab 13:15 – und ordne es den Schultagen zu. Für Tage mit Training legst du ein zweites Paket „Schule + Training“ an. Die App prüft vor jeder Fahrt die Verbindungen und sagt dir Bescheid, wenn ein Bus oder Zug ausfällt oder der Umstieg knapp wird – mit der nächsten guten Verbindung.</p>
+    <p>Das Paket kannst du per Link teilen, z. B. aufs Handy deines Kindes. <b>Gut zu wissen:</b> Umstiegsheld überwacht die Verbindungen, nicht den Standort deines Kindes – es werden keine Bewegungsdaten erfasst.</p>
+{cta("Schulweg-Paket anlegen")}''')
+
+page("/ratgeber/ankunft-teilen-abholen.html", "Abholen am Bahnhof: Ankunft live teilen statt warten",
+ "Wann kommst du an? Mit einem Live-Link sieht, wer dich abholt, jederzeit die aktuelle Ankunftszeit – mit Verspätung und Gleis. Ohne Anmeldung, ohne Standort.", f'''    <h1>Abholen am Bahnhof – Ankunft live teilen</h1>
+    <p class="lead">„Bin gleich da“ – und dann hat der Zug doch 25 Minuten Verspätung. Wer abholt, wartet am Bahnhof oder fährt zu früh los. Einfacher geht es mit einem Live-Link.</p>
+    <h2>Was ein Live-Link ist</h2>
+    <p>Ein Live-Link zeigt, wer ihn bekommt, den aktuellen Stand deiner Fahrt: wann du voraussichtlich ankommst, auf welchem Gleis, ob ein Zug Verspätung hat oder ein Umstieg knapp wird. Die Seite aktualisiert sich von selbst – ohne App und ohne Anmeldung.</p>
+    <h2>So geht es mit Umstiegsheld</h2>
+    <ol>
+      <li>Fahrt in Umstiegsheld anlegen (Von – Nach, Verbindung wählen).</li>
+      <li>In der Fahrt auf <b>„Ankunft &amp; Live-Link“</b> tippen.</li>
+      <li>Link per WhatsApp, SMS oder Mail an die Person schicken, die dich abholt.</li>
+    </ol>
+    <p>Ändert sich etwas, sieht sie es sofort – und du musst unterwegs nicht ständig Nachrichten schreiben.</p>
+    <h2>Was der Link nicht zeigt</h2>
+    <p>Der Live-Link zeigt nur diese eine Fahrt: Züge oder Busse, Halte, Zeiten und Gleise. <b>Nicht</b> deinen Namen, dein Gerät, deinen Standort oder andere Fahrten. Ein paar Stunden nach der Ankunft zeigt er nichts mehr an.</p>
+{cta("Fahrt anlegen und Ankunft teilen")}''')
+
+page("/ratgeber/zugbindung-aufgehoben.html", "Zugbindung aufgehoben: wann sie entfällt und was du dann darfst",
+ "Sparpreis mit Zugbindung und der Zug ist zu spät? Wann die Zugbindung aufgehoben ist (ab 20 Minuten erwarteter Verspätung, bei Ausfall, verpasstem Anschluss) und welche Züge du dann nehmen darfst.", f"""    <h1>Zugbindung aufgehoben – was heißt das?</h1>
+    <p class="lead">Mit einem Sparpreis darfst du normalerweise nur den gebuchten Zug nehmen. Läuft etwas schief, fällt diese Bindung weg – automatisch, ohne dass du jemanden fragen musst.</p>
+    <h2>Wann die Zugbindung aufgehoben ist</h2>
+    <ul>
+      <li>wenn am Zielort eine Verspätung von <b>mindestens 20 Minuten</b> zu erwarten ist (bei Reisen innerhalb Deutschlands; international ab 60 Minuten),</li>
+      <li>wenn dein Zug <b>ausfällt</b> oder an deinem Bahnhof <b>nicht hält</b>,</li>
+      <li>wenn du deinen <b>Anschlusszug verpasst</b>,</li>
+      <li>wenn der Zug wegen einer Fahrplanänderung <b>früher abfährt</b>.</li>
+    </ul>
+    <p>Entscheidend ist die <b>erwartbare</b> Verspätung: Du musst nicht abwarten, bis sie tatsächlich eintritt.</p>
+    <h2>Was du dann darfst</h2>
+    <ul>
+      <li>Einen <b>anderen Zug</b> nehmen – mit einem Fernverkehrsticket alle Fernzüge der DB (ICE, IC/EC) und Nahverkehrszüge.</li>
+      <li>Auch eine <b>frühere</b> Verbindung am selben Reisetag oder eine <b>spätere</b> Verbindung.</li>
+      <li>Eine <b>andere Strecke</b> zum Ziel auf deiner Fahrkarte wählen.</li>
+    </ul>
+    <p>Eine Bescheinigung brauchst du innerhalb Deutschlands nicht; du kannst dir aber eine im Zug, im Reisezentrum oder an der DB Information geben lassen. Eine Sitzplatzreservierung gilt nur für den ursprünglichen Zug. Eine neue Reservierung kannst du kaufen und dir die Kosten der ungenutzten über das Servicecenter Fahrgastrechte erstatten lassen.</p>
+    <h2>Und mit Nahverkehrsticket oder Deutschlandticket?</h2>
+    <p>Dort gibt es keine Zugbindung im engeren Sinn. Mit einer normalen Nahverkehrsfahrkarte darfst du bei absehbar mindestens 20 Minuten Verspätung auch einen anderen Zug nehmen; für einen höherwertigen Zug brauchst du aber zunächst eine eigene Fahrkarte, die du dir später erstatten lassen kannst. <b>Beim Deutschlandticket und bei Länder-Tickets gilt das nicht.</b></p>
+    <p class="stand">Stand: November 2026. Alle Angaben ohne Gewähr – maßgeblich sind die Regeln auf <a href="https://www.bahn.de/bahnbusiness/faq/pk/service/buchung/fahrgastrechte/regelungen" rel="noopener">bahn.de</a> und die <a href="https://www.verbraucherzentrale.de/wissen/reise-mobilitaet/unterwegs-sein/erstattung-bei-zugverspaetung-so-gibts-geld-zurueck-12080" rel="noopener">Verbraucherzentrale</a>.</p>
+    <h2>Wissen, wann es so weit ist</h2>
+    <p>Hast du einen Sparpreis, sagt dir Umstiegsheld unterwegs, wann die Zugbindung voraussichtlich aufgehoben ist – und zeigt dir gleich, welcher andere Zug dich jetzt am besten ans Ziel bringt.</p>
+{cta("Gebuchte Fahrt überwachen")}""")
+
+page("/ratgeber/anschlusszug-erreichen.html", "Anschlusszug bei Verspätung erreichen: 7 Tipps für knappe Umstiege",
+ "Der erste Zug ist zu spät, der Umstieg wird knapp: So erreichst du deinen Anschlusszug trotzdem – mit realistischer Umstiegszeit, dem richtigen Gleis und rechtzeitiger Warnung.", f"""    <h1>Anschlusszug bei Verspätung erreichen</h1>
+    <p class="lead">Fünf Minuten Verspätung und vier Minuten Umstiegszeit – jetzt zählt jede Sekunde. Mit ein paar Handgriffen klappt der knappe Umstieg öfter, als man denkt.</p>
+    <h2>Vor der Fahrt</h2>
+    <ol>
+      <li><b>Realistische Umstiegszeit wählen.</b> Die Fahrplan-Auskunft rechnet mit der Mindestzeit. Mit Gepäck, Kinderwagen oder an großen Bahnhöfen sind 8–10 Minuten oft realistischer.</li>
+      <li><b>Gleise vorher kennen.</b> Ankunfts- und Abfahrtsgleis vorab nachschauen: Gegenüber am selben Bahnsteig ist etwas ganz anderes als quer durch den Bahnhof.</li>
+      <li><b>Richtig sitzen.</b> Steig so ein, dass du beim Umstieg nahe am Ausgang zur Treppe bist – der Wagenstandsanzeiger am Bahnsteig hilft.</li>
+    </ol>
+    <h2>Unterwegs</h2>
+    <ol start="4">
+      <li><b>Früh wissen, dass es knapp wird.</b> Je eher du es weißt, desto mehr Möglichkeiten hast du – vielleicht ist ein früherer Umstieg an einem anderen Bahnhof besser.</li>
+      <li><b>Anschluss auch prüfen.</b> Ist der Anschlusszug selbst verspätet, kann es trotzdem passen.</li>
+      <li><b>Gleiswechsel beachten.</b> Kurzfristige Änderungen stehen auf den Anzeigen und in der Durchsage.</li>
+      <li><b>Plan B im Kopf haben.</b> Welche Verbindung nimmst du, wenn es nicht klappt? Mit einem Sparpreis kann die <a href="/ratgeber/zugbindung-aufgehoben.html">Zugbindung aufgehoben</a> sein.</li>
+    </ol>
+    <h2>So hilft Umstiegsheld</h2>
+    <p>Du stellst deine übliche Umstiegszeit ein (z. B. 8 Minuten). Umstiegsheld überwacht dann deine Fahrt, zeigt die Gleise an und meldet sich, sobald ein Umstieg knapp wird – mit der Information, ob es noch reicht, und mit der nächsten guten Verbindung als Plan B.</p>
+{cta("Fahrt anlegen und Umstieg überwachen")}""")
+
+page("/ratgeber/alternative-verbindung-verspaetung.html", "Alternative Zugverbindung bei Verspätung oder Ausfall schnell finden",
+ "Zug fällt aus oder ist stark verspätet: So findest du schnell eine gute alternative Verbindung – andere Züge, andere Strecke, S-Bahn oder Bus – und was dein Ticket dabei erlaubt.", f"""    <h1>Alternative Verbindung bei Verspätung finden</h1>
+    <p class="lead">Der Zug fällt aus oder kommt viel zu spät. Jetzt brauchst du schnell eine Alternative – aber eine, die dich wirklich früher ans Ziel bringt.</p>
+    <h2>So gehst du vor</h2>
+    <ol>
+      <li><b>Vom Ziel her denken:</b> Entscheidend ist, wann du ankommst – nicht, wann du losfährst. Ein späterer Zug ohne Umstieg kann schneller sein als der nächste mit zwei Umstiegen.</li>
+      <li><b>Andere Zugarten prüfen:</b> Regionalzug statt ICE, S-Bahn statt Regionalzug – je nach Ticket ist das erlaubt (siehe unten).</li>
+      <li><b>Andere Strecke prüfen:</b> Über einen anderen Knotenbahnhof oder mit Bus/Straßenbahn für das letzte Stück.</li>
+      <li><b>Umstiege realistisch einschätzen:</b> Eine Alternative mit sehr knappem Umstieg ist nur eine halbe Alternative.</li>
+    </ol>
+    <h2>Was dein Ticket erlaubt</h2>
+    <ul>
+      <li><b>Sparpreis mit Zugbindung:</b> ab absehbar 20 Minuten Verspätung am Ziel, bei Ausfall oder verpasstem Anschluss aufgehoben – dann darfst du auch andere Züge und Strecken nehmen. <a href="/ratgeber/zugbindung-aufgehoben.html">Mehr dazu →</a></li>
+      <li><b>Flexpreis:</b> freie Zugwahl auf der Strecke.</li>
+      <li><b>Deutschlandticket:</b> nur Nahverkehr – auch bei Verspätung kein Umstieg in ICE oder IC.</li>
+    </ul>
+    <p class="stand">Stand: November 2026, Angaben ohne Gewähr.</p>
+    <h2>So hilft Umstiegsheld</h2>
+    <p>Wird es knapp oder fällt ein Zug aus, zeigt dir Umstiegsheld unter <b>Plan B</b> die besten Möglichkeiten – mit Ankunftszeit und kurzer Begründung, warum diese Verbindung besser ist. Mit dem Deutschlandticket wählst du „Nur Nahverkehr“, dann sind ICE und IC gar nicht erst dabei.</p>
+{cta("Plan B ausprobieren")}""")
+
+page("/ratgeber/bahnverbindung-ueberwachen.html", "Bahnverbindung automatisch überwachen – Verspätungen und Ausfälle sofort wissen",
+ "Statt ständig in die Auskunft zu schauen: So überwachst du deine Zug- und Busverbindung automatisch und bekommst Bescheid bei Verspätung, Ausfall oder knappem Umstieg – auch für tägliche Wege.", f"""    <h1>Bahnverbindung automatisch überwachen</h1>
+    <p class="lead">Wer pendelt oder eine wichtige Reise hat, schaut immer wieder in die Auskunft: Fährt mein Zug? Reicht der Umstieg? Das lässt sich automatisieren.</p>
+    <h2>Was eine Überwachung leisten sollte</h2>
+    <ul>
+      <li><b>Echtzeitdaten</b> zu Verspätungen, Ausfällen und Gleiswechseln – für Züge und, wo verfügbar, für Bus und Bahn in der Stadt.</li>
+      <li><b>Umstiege im Blick:</b> Nicht nur „Zug 5 Minuten zu spät“, sondern „dein Umstieg in Erfurt wird knapp“.</li>
+      <li><b>Bescheid nur, wenn es wichtig ist</b> – keine Mitteilung bei jeder Minute.</li>
+      <li><b>Eine Lösung dazu:</b> Was ist jetzt die beste Alternative?</li>
+      <li><b>Wiederkehrende Wege</b> wie Arbeits- oder Schulweg, ohne sie jeden Tag neu einzutragen.</li>
+    </ul>
+    <h2>So funktioniert es mit Umstiegsheld</h2>
+    <ol>
+      <li><b>Einzelne Fahrt:</b> Von – Nach eingeben und Verbindung wählen – oder eine gebuchte Fahrt per Ticket, Screenshot oder Link übernehmen.</li>
+      <li><b>Regelmäßige Fahrten:</b> einen festen Weg (z. B. Mo–Fr 7:30) oder Pakete für wechselnde Zeiten (Früh-/Spätdienst, Schule und Training). Die App legt die Fahrt an jedem Fahrtag rechtzeitig selbst an.</li>
+      <li><b>Mitteilungen einschalten:</b> Dann meldet sich Umstiegsheld aufs Handy, wenn etwas nicht klappt – mit Plan B.</li>
+    </ol>
+    <p>Umstiegsheld ist kostenlos, braucht keine Anmeldung und zeigt keine Werbung. Alle Angaben ohne Gewähr – die Daten kommen aus den öffentlichen Fahrplan- und Echtzeitquellen (<a href="/daten.html">Daten &amp; Quellen</a>).</p>
+{cta("Erste Fahrt überwachen")}""")
+
+page("/ratgeber/stressfrei-pendeln.html", "Stressfrei Bahn fahren: Tipps und App für Bahnpendler",
+ "Jeden Tag mit Bus und Bahn zur Arbeit? Mit diesen Tipps pendelst du entspannter – realistische Umstiegszeiten, ein Plan B und eine App, die für dich auf Verspätungen achtet.", f"""    <h1>Stressfrei Bahn fahren – Tipps für Pendler</h1>
+    <p class="lead">Pendeln mit Bus und Bahn kann entspannt sein: lesen, Musik hören, ankommen. Stressig wird es meist erst, wenn etwas schiefgeht – und man es zu spät merkt.</p>
+    <h2>Sieben Tipps für entspannteres Pendeln</h2>
+    <ol>
+      <li><b>Puffer statt Punktlandung:</b> Lieber eine Verbindung früher, wenn ein wichtiger Termin ansteht.</li>
+      <li><b>Realistische Umstiegszeit:</b> Die Mindestzeit der Auskunft ist sportlich – plane deine eigene ein.</li>
+      <li><b>Zwei Wege kennen:</b> Für deinen Arbeitsweg gibt es fast immer eine zweite Möglichkeit. Kenn sie, bevor du sie brauchst.</li>
+      <li><b>Ticket passend wählen:</b> Mit dem Deutschlandticket bist du im Nahverkehr flexibel, aber nicht im ICE.</li>
+      <li><b>Nicht ständig selbst prüfen:</b> Dauerndes Nachschauen kostet Nerven. Lass das eine App erledigen, die sich nur meldet, wenn es nötig ist.</li>
+      <li><b>Abholen entspannt organisieren:</b> Eine <a href="/ratgeber/ankunft-teilen-abholen.html">geteilte Ankunft</a> erspart „Wo bist du?“-Nachrichten.</li>
+      <li><b>Rechte kennen:</b> Wann die <a href="/ratgeber/zugbindung-aufgehoben.html">Zugbindung entfällt</a> und was dir bei Verspätung zusteht.</li>
+    </ol>
+    <h2>Eine App für Bahnpendler</h2>
+    <p>Umstiegsheld ist für genau diesen Alltag gemacht: Du legst deinen Arbeitsweg einmal an – als festen Weg oder als <a href="/ratgeber/schichtdienst-pendeln.html">Paket für wechselnde Schichten</a> –, die App überwacht ihn an jedem Fahrtag und meldet sich nur, wenn ein Zug ausfällt oder ein Umstieg knapp wird. Mit Plan B, ohne Anmeldung, ohne Werbung.</p>
+{cta("Arbeitsweg einrichten")}""")
+
+page("/ratgeber/", "Ratgeber: entspannt pendeln mit Bus und Bahn",
+ "Tipps rund ums Pendeln mit Bus und Bahn: Anschluss verpasst, Schichtdienst, Schulweg und Abholen am Bahnhof – mit deinen Rechten und praktischen Lösungen.", '''    <h1>Ratgeber</h1>
+    <p class="lead">Praktische Tipps rund ums Pendeln mit Bus und Bahn – von Umstiegsheld, einem unabhängigen Projekt aus Berlin.</p>''')
