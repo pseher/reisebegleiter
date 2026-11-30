@@ -570,7 +570,7 @@ const dateWord = date => { const d = new Date(`${date}T12:00:00Z`), t = new Date
 const dayChips = (sel, attr) => `<div class="chips days">${DOW.map((n, i) => `<button class="chip" ${attr}="${i + 1}" aria-pressed="${sel.includes(i + 1)}">${n}</button>`).join("")}</div>`;
 // ---------- Pakete: „Früh“, „Spät“, „Schule“, „Training“ … mit Hin- und Rückweg; einem Tag können mehrere zugeordnet sein ----------
 const PK_NAMES = ["Früh", "Spät", "Nacht", "Schule", "Training", "Arbeit"];
-let PK_DAY = null;   // geöffneter Tag in der Wochenübersicht
+let PK_DAY = null, PK_SAVE = "";   // geöffneter Tag in der Wochenübersicht; Speicherstand („saving“ / „ok“)
 // Pakete aus den regelmäßigen Fahrten zusammensetzen (gleiche pkg-Kennung)
 function packages() {
   const m = new Map();
@@ -599,7 +599,9 @@ function pkSection() {
       <span class="pk-chips">${on.length ? on.map(k => `<span class="pk-chip">${esc(k.name)} <span class="muted">${esc(pkStart(k))}</span></span>`).join("") : `<span class="muted">frei</span>`}</span>
       ${clash ? `<span class="warn-t" aria-label="Überschneidung">⚠</span>` : ""}<span class="chev">${open ? "▴" : "▾"}</span></button>
       ${open ? `<div class="pk-pick">${clash ? `<p class="small warn-t" style="margin:0 0 6px">⚠ ${esc(clash)}</p>` : ""}<p class="small muted" style="margin:0 0 6px">Was gilt am ${["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][i]}?</p>
-        <div class="chips">${P.map(k => `<button class="chip" data-pkon="${k.id}|${d}" aria-pressed="${k.days.includes(d)}">${k.days.includes(d) ? "✓ " : ""}${esc(k.name)}</button>`).join("")}</div></div>` : ""}</li>`; }).join("");
+        <div class="chips">${P.map(k => `<button class="chip" data-pkon="${k.id}|${d}" aria-pressed="${k.days.includes(d)}">${k.days.includes(d) ? "✓ " : ""}${esc(k.name)}</button>`).join("")}</div>
+        <div class="row" style="align-items:center;margin-top:10px;gap:10px"><button class="btn mini" data-pkdone style="flex:0 0 auto">Fertig</button>
+          <span class="small ${PK_SAVE === "ok" ? "ok-t" : "muted"}" aria-live="polite">${PK_SAVE === "saving" ? "Wird gespeichert …" : PK_SAVE === "ok" ? "✓ Gespeichert" : "Antippen zum An- und Abwählen"}</span></div></div>` : ""}</li>`; }).join("");
   const cards = P.map(k => `<li class="pk-card"><div><b>${esc(k.name)}</b> <span class="small muted">· ${k.days.length ? daysText(k.days) : "keinem Tag zugeordnet"}</span></div>
     ${k.ways.map(r => `<div class="small">${/\(zurück\)$/.test(r.name) ? "zurück" : "hin"}: ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))} · <b>${esc(wayTime(r))}</b></div>`).join("")}
     <div class="row" style="margin-top:6px;gap:6px"><button class="btn sec mini" data-pkedit="${k.id}">Ändern</button><button class="btn quiet mini" data-pkdel="${k.id}">Löschen</button></div></li>`).join("");
@@ -610,11 +612,12 @@ function pkSection() {
 }
 function bindPk() {
   $app.querySelectorAll("[data-pkstart]").forEach(b => b.onclick = () => pkWizard());
-  $app.querySelectorAll("[data-pkday]").forEach(b => b.onclick = () => { PK_DAY = PK_DAY === +b.dataset.pkday ? null : +b.dataset.pkday; render(); });
+  $app.querySelectorAll("[data-pkday]").forEach(b => b.onclick = () => { PK_DAY = PK_DAY === +b.dataset.pkday ? null : +b.dataset.pkday; PK_SAVE = ""; render(); });
+  $app.querySelector("[data-pkdone]")?.addEventListener("click", () => { PK_DAY = null; PK_SAVE = ""; render(); });
   $app.querySelectorAll("[data-pkon]").forEach(b => b.onclick = async () => { const [id, d0] = b.dataset.pkon.split("|"), d = +d0, k = packages().find(x => x.id === id); if (!k) return;
     const days = k.days.includes(d) ? k.days.filter(x => x !== d) : [...k.days, d].sort();
     for (const r of ROUTINES) if (r.pkg === id) r.days = days;   // sofort zeigen
-    render(); await rCall(`/api/packages/${id}`, { method: "PATCH", body: { days } }); reloadRoutines(); });
+    PK_SAVE = "saving"; render(); const ok = await rCall(`/api/packages/${id}`, { method: "PATCH", body: { days } }); PK_SAVE = ok ? "ok" : ""; reloadRoutines(); });
   $app.querySelectorAll("[data-pkedit]").forEach(b => b.onclick = () => pkWizard(packages().find(k => k.id === b.dataset.pkedit)));
   $app.querySelectorAll("[data-pkdel]").forEach(b => b.onclick = async () => { const k = packages().find(x => x.id === b.dataset.pkdel);
     if (!k || !(await ask(`Paket „${k.name}“ löschen? Seine Fahrten werden nicht mehr überwacht.`, { ok: "Löschen", danger: true }))) return;
