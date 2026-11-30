@@ -1397,6 +1397,10 @@ function renderSettings() {
       <p class="small muted">Automatisch folgt der Einstellung deines Geräts.</p></section>
     <section class="card"><div class="k">Meine übliche Umstiegszeit</div>${minTChips()}
       <p class="small muted">Gilt für neue Reisen. Bei einer Reise änderst du sie unter „Einstellungen dieser Fahrt“.</p></section>
+    <section class="card" id="places"><div class="k">Meine Orte</div>
+      ${PLACES.length ? `<ul class="list">${PLACES.map((pl, i) => `<li><button data-setpl="${i}"><b>${esc(pl.icon)} ${esc(pl.name)}</b><br><span class="small muted">${esc(pl.place?.name || "")}${pl.place?.area ? ` · ${esc(pl.place.area)}` : ""} · ändern oder löschen ›</span></button></li>`).join("")}</ul>`
+        : `<p class="small muted">Noch keine. Mit Orten wie 🏠 Zuhause oder 💼 Arbeit geht das Anlegen von Fahrten und Paketen mit ein paar Tipps.</p>`}
+      <button class="btn sec mini" data-setpladd style="margin-top:6px">＋ Ort anlegen</button></section>
     ${recoveryCard()}
     ${devicesCard()}
     ${appCard()}
@@ -1404,6 +1408,10 @@ function renderSettings() {
   $app.querySelectorAll("[data-theme-set]").forEach(b => b.onclick = () => { THEME = b.dataset.themeSet; try { localStorage.setItem("rb_theme", THEME); } catch {} applyTheme(); render(); });
   $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
   document.getElementById("pushTest")?.addEventListener("click", () => api("/api/push/test", { method: "POST" }).then(r => alert(r.ok ? "Gesendet – kommt gleich an." : "Konnte nicht gesendet werden.")).catch(e => alert(e.message)));
+  // Meine Orte: Bearbeiten/Löschen im Ort-Schritt, danach zurück in die Einstellungen
+  const plEdit = i => { startWizard(); W.step = "@settings"; view = "add"; startPlace(i); };
+  $app.querySelectorAll("[data-setpl]").forEach(b => b.onclick = () => plEdit(+b.dataset.setpl));
+  $app.querySelector("[data-setpladd]")?.addEventListener("click", () => plEdit(null));
   bindDevices(); bindRecovery();
   bindHints();
   bindCommon();
@@ -2133,10 +2141,14 @@ function renderWizard() {
       const w = K.w1;
       $app.innerHTML = `${hd(2)}<h1>Hinweg: von wo nach wo?</h1>
         ${PLACES.length ? "" : `<div class="hint-box small">Tipp: Leg deine Orte einmal an – z. B. 🏠 Zuhause, 🎓 Schule, 💼 Arbeit, 🏃 Sport. Dann geht jedes Paket mit ein paar Tipps.</div>`}
-        <p class="k" style="margin:12px 0 4px">Von</p>${pkPlaces(w.from, "pkf", pkPlaceKey(w.to))}
+        <div class="pl-head" style="margin-top:12px"><span class="k" style="margin:0">Von</span>${PLACES.length ? `<button class="link small" data-pkpledit>${W.pkPlEdit ? "Fertig" : "Orte bearbeiten"}</button>` : ""}</div>
+        ${W.pkPlEdit ? `<div class="rchips">${PLACES.map((pl, i) => `<button class="rchip pl" data-pkplmod="${i}">${esc(pl.icon)} ${esc(pl.name)} ✎</button>`).join("")}</div>
+          <p class="small muted" style="margin:4px 0 0">Ort antippen zum Ändern oder Löschen.</p>` : pkPlaces(w.from, "pkf", pkPlaceKey(w.to))}
         <p class="k" style="margin:14px 0 4px">Nach</p>${pkPlaces(w.to, "pkt", pkPlaceKey(w.from))}
         ${err}<button class="btn big-btn" id="pkNext">Weiter</button>${back}`;
       bindPl("pkf", o => { w.from = o; }); bindPl("pkt", o => { w.to = o; }); newPl();
+      $app.querySelector("[data-pkpledit]")?.addEventListener("click", () => { W.pkPlEdit = !W.pkPlEdit; render(); });
+      $app.querySelectorAll("[data-pkplmod]").forEach(b => b.onclick = () => { W.pkPlFor = null; startPlace(+b.dataset.pkplmod); });
       document.getElementById("pkNext").onclick = next("pkwhen", () => (!w.from || !w.to ? "Bitte Von und Nach wählen." : pkPlaceKey(w.from) === pkPlaceKey(w.to) ? "Von und Nach sind gleich." : ""));
     } else if (W.step === "pkwhen") {
       $app.innerHTML = `${hd(3)}<h1>Wann hin?</h1><p class="small muted" style="margin:0 0 8px">${esc(cleanStop(K.w1.from.name))} → ${esc(cleanStop(K.w1.to.name))}</p>
@@ -2281,10 +2293,13 @@ function renderWizard() {
       if (!P.place) { W.error = "Bitte eine Adresse, Haltestelle oder „Hier“ wählen."; return render(); }
       if (PLACES.some((x, i) => i !== W.plIdx && x.name.toLowerCase() === P.name.toLowerCase())) { W.error = `„${P.name}“ gibt es schon.`; return render(); }
       const list = edit ? PLACES.map((x, i) => (i === W.plIdx ? P : x)) : [...PLACES, P];
-      W.error = ""; await savePlaces(list); W.plSaved = P.id; W.step = W.plBack || "route"; W.pl = null; W.plEdit = false; render(); };
+      W.error = ""; await savePlaces(list); W.plSaved = P.id;
+      if (W.plBack === "@settings") { W = null; return go("settings"); }
+      W.step = W.plBack || "route"; W.pl = null; W.plEdit = false; render(); };
     document.getElementById("plDel")?.addEventListener("click", async () => {
       if (!(await ask(`„${P.name}“ löschen?`, { ok: "Löschen", danger: true }))) return;
-      await savePlaces(PLACES.filter((_, i) => i !== W.plIdx)); W.step = W.plBack || "route"; W.pl = null; render(); });
+      await savePlaces(PLACES.filter((_, i) => i !== W.plIdx)); if (W.plBack === "@settings") { W = null; return go("settings"); }
+      W.step = W.plBack || "route"; W.pl = null; render(); });
   }
 
   else if (W.step === "route") {
@@ -2627,7 +2642,7 @@ function renderWizard() {
         W.error = ""; W.step = pk[i - 1]; return render(); } }
     if (W.step === "regtime") { W.step = "regsetup"; return render(); }
     if (W.step === "regdiff") { W.step = "regtime"; return render(); }
-    if (W.step === "place") { W.step = W.plBack || "route"; W.pl = null; return render(); }
+    if (W.step === "place") { if (W.plBack === "@settings") { W = null; return go("settings"); } W.step = W.plBack || "route"; W.pl = null; return render(); }
     if (W.step === "route") { if (W.regIntent && W.reg) { W.step = W.reg.kind === "week" ? "regdiff" : "regtime"; return render(); } W = null; return go("home"); }
     if (W.step === "station") { if (W.mode === "train" && !W.legs.length) W.step = "route"; else { W = null; return go("home"); } }
     else if (W.step === "conns") W.step = "route";
