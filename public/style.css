@@ -687,3 +687,4 @@ span.blk-a { border: 0; background: none; cursor: default; }
 .help-rate { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: 14px; }
 body.no-scroll { overflow: hidden; }
 .help-sheet a { color: var(--accent); font-weight: 600; }
+.pk-chip.solo { background: none; border: 1px dashed var(--line); color: var(--muted); }

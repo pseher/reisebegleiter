@@ -47,11 +47,13 @@ export function holidayName(date) {
 }
 
 // Fährt die Strecke an diesem Tag? (null = ja, sonst der Grund)
+const prevDate = d => new Date(Date.parse(`${d}T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
 export function offReason(r, date) {
   if (r.paused) return "pausiert";
   if (!(r.days || []).includes(isoDow(date))) return "kein Fahrtag";
   if ((r.skip || []).includes(date)) return "ausgesetzt";
-  if (r.holidays !== false) { const h = holidayName(date); if (h) return h; }
+  // Rückweg am Folgetag (Nachtdienst): zählt der Feiertag des Diensttags (Nacht 24.12. → Rückweg 25.12. wird überwacht)
+  if (r.holidays !== false) { const h = holidayName(r.pkg_shift ? prevDate(date) : date); if (h) return h; }
   return null;
 }
 // Wochenplan („je Tag anders“): week = { mode: "dep" | "arr", t: { "1": "07:40", "3": "09:15", … } } (1 = Montag).

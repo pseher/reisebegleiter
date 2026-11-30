@@ -162,3 +162,9 @@ test("Wochenplan: Ankunft kurz nach Mitternacht – geschätzte Abfahrt am Vorta
   const n = nextRun(r, Date.parse("2026-11-29T19:00:00Z"));
   assert.equal(n.date, "2026-11-30"); assert.equal(n.at, "2026-11-29T22:00:00.000Z"); assert.equal(n.arrBy, "00:30");
 });
+
+test("Nachtdienst-Rückweg: Feiertag des Diensttags zählt", () => {
+  const back = { days: [5], holidays: true, skip: [], pkg_shift: 1 };   // Rückweg Fr 25.12. nach Nacht Do 24.12.
+  assert.equal(offReason(back, "2026-12-25"), null);
+  assert.ok(offReason({ ...back, days: [6] }, "2026-12-26"));   // Nacht am 25.12. (Feiertag) → Rückweg Sa 26.12. fällt aus
+});

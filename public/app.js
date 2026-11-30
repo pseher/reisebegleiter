@@ -57,7 +57,7 @@ function deviceLabel() {
   return "Gerät";
 }
 async function register() {
-  const r = await fetch("/api/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: deviceLabel() }) });
+  const r = await fetch("/api/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: `${deviceLabel()}${typeof BROWSER === "string" && BROWSER !== "Browser" ? ` · ${BROWSER}` : ""}` }) });
   if (!r.ok) throw new Error("Anmeldung des Geräts fehlgeschlagen");
   AUTH = await r.json();
   try { localStorage.setItem("rb_auth", JSON.stringify(AUTH)); } catch {}
@@ -68,9 +68,10 @@ async function api(path, opts = {}, retry = true) {
 }
 // Erst anmelden, wenn jemand die App wirklich nutzt (sucht, anlegt …) – bloßes Öffnen, Vorschau-Bots oder Testaufrufe zählen so nicht als Nutzer
 const EMPTY = { "/api/trips": [], "/api/routines": [], "/api/favs": [], "/api/prefs": {}, "/api/places": [], "/api/devices": [] };
+let REG = null;
 async function api0(path, { method = "GET", body } = {}, retry = true) {
   if (!AUTH && method === "GET" && path in EMPTY) return structuredClone(EMPTY[path]);
-  if (!AUTH) await register();
+  if (!AUTH) await (REG ||= register().finally(() => { REG = null; }));   // nur EINE Anmeldung, auch wenn mehrere Anfragen gleichzeitig starten
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), 45000);   // nie endlos warten (z. B. Netz weg, Server hängt)
   const r = await fetch(path, { signal: ac.signal, method, headers: { Authorization: `Bearer ${AUTH.id}.${AUTH.token}`, ...(standalone ? { "X-RB-App": "1" } : {}), "X-RB-Env": `${typeof BNAME === "function" ? BNAME() : ""}|${typeof pushHere === "function" && pushHere() ? 1 : 0}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401 && retry) { AUTH = null; try { localStorage.removeItem("rb_auth"); } catch {} return api0(path, { method, body }, false); }   // Gerät unbekannt (z. B. aufgeräumt): neu anfangen
@@ -144,6 +145,7 @@ function syncHistory() {
 }
 addEventListener("popstate", () => {
   if (skipPop) { skipPop = false; return; }
+  if (HELP) return closeHelp(true);
   if (document.querySelector(".dlg-wrap")) { history.pushState({ rb: 1 }, ""); guard = true; return; }   // offene Rückfrage: nur sie schließen
   if (view === "add" && W?.busy) { history.pushState({ rb: 1 }, ""); guard = true; return; }               // wird gerade gespeichert/gesucht: dableiben
   guard = false;
@@ -181,8 +183,13 @@ function helpCtx() {
   return ["Startseite", ["Wie lege ich eine Fahrt an?", "Was bedeutet die grüne Kachel?", "Wie bekomme ich Mitteilungen?"]];
 }
 let HELP = null;   // { ctx, q, busy, ans, err, rated, sent }
-function openHelp() { const [ctx, ex] = helpCtx(); HELP = { ctx, ex, q: "" }; drawHelp(); setTimeout(() => document.getElementById("hQ")?.focus(), 50); }
-function closeHelp() { HELP = null; document.getElementById("helpSheet")?.remove(); document.body.classList.remove("no-scroll"); }
+function openHelp() { const [ctx, ex] = helpCtx(); HELP = { ctx, ex, q: "" }; history.pushState({ rb: 1, help: 1 }, ""); drawHelp(); setTimeout(() => document.getElementById("hQ")?.focus(), 50); }
+// Zurück-Taste schließt nur die Hilfe (eigener Eintrag im Verlauf); Schließen per Knopf nimmt diesen Eintrag wieder heraus
+function closeHelp(fromPop = false) {
+  if (!HELP && !document.getElementById("helpSheet")) return;
+  HELP = null; document.getElementById("helpSheet")?.remove(); document.body.classList.remove("no-scroll");
+  if (!fromPop && history.state?.help) { skipPop = true; history.back(); }
+}
 function drawHelp() {
   if (!HELP) return closeHelp();
   let el = document.getElementById("helpSheet");
@@ -205,7 +212,7 @@ function drawHelp() {
       ${H.sent ? `<p class="small ok-t">Danke, ist angekommen!</p>` : ""}` : ""}
     <p class="small" style="margin:12px 0 0"><a href="/hilfe.html" target="_blank" rel="noopener">Alle Hilfe-Themen ansehen</a></p>
     <button class="btn sec" data-hclose style="margin-top:12px">Hilfe schließen</button></div>`;
-  el.querySelectorAll("[data-hclose]").forEach(b => b.onclick = closeHelp);
+  el.querySelectorAll("[data-hclose]").forEach(b => b.onclick = () => closeHelp());
   const q = el.querySelector("#hQ"); q.oninput = () => { H.q = q.value; };
   q.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask0(); } };
   el.querySelectorAll("[data-hex]").forEach(b => b.onclick = () => { H.q = b.textContent; ask0(); });
@@ -222,7 +229,7 @@ function drawHelp() {
     if (HELP !== H) return; H.busy = false; drawHelp();
   }
 }
-document.getElementById("hdrHelp")?.addEventListener("click", openHelp);
+document.getElementById("hdrHelp")?.addEventListener("click", () => openHelp());
 document.addEventListener("keydown", e => { if (e.key === "Escape" && HELP) closeHelp(); });
 // Zurück immer oben links in der Kopfleiste (außer auf der Startseite)
 function headerBack() {
@@ -363,7 +370,7 @@ function renderRoutines() {
   $app.innerHTML = `${flashBox()}<h1>Regelmäßige Fahrten</h1>
     <p class="muted small" style="margin-top:0">An jedem Fahrtag lege ich die Fahrt vorher an und sag dir Bescheid, wenn etwas nicht klappt. Zwei Möglichkeiten:</p>
     <div class="choose2">
-      <button class="choose" data-regstart><b>↻ Einzelne Fahrt</b><span>Ein Weg, immer zur selben Zeit – z. B. Arbeitsweg Mo–Fr um 7:30.</span><em>＋ Anlegen</em></button>
+      <button class="choose" data-regstart><b>↻ Fester Weg</b><span>Ein Weg, immer zur selben Zeit – z. B. Arbeitsweg Mo–Fr um 7:30.</span><em>＋ Anlegen</em></button>
       <button class="choose" data-pkstart><b>▦ Pakete</b><span>Hin und zurück, Zeiten je nach Tag – z. B. Früh-/Spätdienst, Physio dienstags, Schule und an manchen Tagen Training.</span><em>＋ Paket anlegen</em></button>
     </div>
     ${retCard(RET?.routine)}
@@ -455,7 +462,8 @@ function tiles(cur, shown = []) {
   const tile = (attr, icon, title, sub, cls = "") => `<button class="tile ${cls}" ${attr}><span class="ti-ic" aria-hidden="true">${icon}</span><b>${title}</b><span>${sub}</span></button>`;
   return `<div class="tiles4">
     ${tile('data-go="add"', "＋", "Neue Fahrt", "Von – nach", empty ? "wide" : "")}
-    ${tile('data-go="routines"', `↻${ROUTINES.length ? `<em class="cnt">${ROUTINES.length}</em>` : ""}`, "Regelmäßige Fahrten", ROUTINES.length ? `${ROUTINES.length} ${ROUTINES.length === 1 ? "wird" : "werden"} überwacht` : "Schulweg, Arbeitsweg …")}
+    ${(() => { const np = new Set(ROUTINES.filter(r => r.pkg).map(r => r.pkg)).size, ns = ROUTINES.filter(r => !r.pkg).length, n = np + ns;   // Paket zählt einmal
+      return tile('data-go="routines"', `↻${n ? `<em class="cnt">${n}</em>` : ""}`, "Regelmäßige Fahrten", n ? [ns ? `${ns} ${ns === 1 ? "Fahrt" : "Fahrten"}` : "", np ? `${np} ${np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ") + " überwacht" : "Schulweg, Arbeitsweg, Dienste …"); })()}}
     ${tile("data-tticket", "🎫", "Gebuchte Fahrt überwachen", "Ticket, Screenshot oder DB-Link")}
     ${sosTrip && (sosTrip.status === "RISK" || sosTrip.status === "LOST") ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "!", "SOS: Anschluss in Gefahr", "Dein Plan klappt wohl nicht – ich suche sofort eine andere Verbindung", redTop ? "quick" : "sos")
       : sosTrip && sosTrip.status === "WATCH" ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "⇄", "Anschluss wird knapp", "Möglichkeiten ab deinem Zug ansehen", "quick")
@@ -658,7 +666,8 @@ const pkLabel = k => { const r = k.ways[0]; return r.win ? `${r.win[0]}–${r.wi
 // Überschneidung an einem Tag: zwei Wege aus verschiedenen Paketen liegen weniger als 10 Min. auseinander.
 // Gezählt wird, wann ein Weg wirklich fährt – der Rückweg vom Nachtdienst also am Folgetag. only: nur Konflikte mit diesem Paket.
 function pkClash(P, d, only = null) {
-  const w = P.flatMap(k => k.ways.filter(r => (r.days || []).includes(d)).map(r => ({ k: k.id, n: k.name, m: wayMin(r) })));
+  // je Paket die Spanne des Tages: vom ersten Weg bis zum Ende des letzten (z. B. Früh 05:00–14:30)
+  const w = P.map(k => { const m = k.ways.filter(r => (r.days || []).includes(d)).map(wayMin); return m.length ? { k: k.id, n: k.name, m: [Math.min(...m.map(x => x[0])), Math.max(...m.map(x => x[1]))] } : null; }).filter(Boolean);
   for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++)
     if (w[i].k !== w[j].k && (!only || w[i].k === only || w[j].k === only) && w[i].m[0] < w[j].m[1] + 10 && w[j].m[0] < w[i].m[1] + 10)
       return `„${w[i].n}“ und „${w[j].n}“ liegen zeitlich sehr nah beieinander – wenn das nicht passt, wähle eins davon an diesem Tag ab.`;
@@ -669,7 +678,7 @@ function pkSection() {
   if (!P.length) return `<details class="pk-what"><summary>Was ist ein Paket?</summary>${PK_WHAT}</details>`;
   const rows = DOW.map((nm, i) => { const d = i + 1, on = P.filter(k => k.days.includes(d)), clash = pkClash(P, d), open = PK_DAY === d;
     return `<li class="pk-day${open ? " open" : ""}"><button class="pk-dbtn" data-pkday="${d}" aria-expanded="${open}"><b>${nm}</b>
-      <span class="pk-chips">${on.length ? on.map(k => `<span class="pk-chip${k.paused ? " off" : ""}">${esc(k.name)} <span class="muted">${k.paused ? "pausiert" : esc(pkLabel(k))}</span></span>`).join("") : `<span class="muted">frei</span>`}</span>
+      <span class="pk-chips">${ROUTINES.filter(r => !r.pkg && !r.paused && r.days.includes(d)).map(r => `<span class="pk-chip solo" title="Fester Weg">↻ ${esc(r.name)}</span>`).join("")}${on.length ? on.map(k => `<span class="pk-chip${k.paused ? " off" : ""}">${esc(k.name)} <span class="muted">${k.paused ? "pausiert" : esc(pkLabel(k))}</span></span>`).join("") : ROUTINES.some(r => !r.pkg && !r.paused && r.days.includes(d)) ? "" : `<span class="muted">frei</span>`}</span>
       ${clash ? `<span class="warn-t" aria-label="Überschneidung">⚠</span>` : ""}<span class="chev">${open ? "▴" : "▾"}</span></button>
       ${open ? `<div class="pk-pick">${clash ? `<p class="small warn-t" style="margin:0 0 6px">⚠ ${esc(clash)}</p>` : ""}<p class="small muted" style="margin:0 0 6px">Was gilt am ${["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][i]}?</p>
         <div class="chips">${P.map(k => `<button class="chip" data-pkon="${k.id}|${d}" aria-pressed="${k.days.includes(d)}">${k.days.includes(d) ? "✓ " : ""}${esc(k.name)}</button>`).join("")}</div>
@@ -712,10 +721,11 @@ async function pkFlush() {
 function pkWizard(k = null) {
   if (!k && ROUTINES.length >= 24) return alert("Du hast schon 24 regelmäßige Fahrten – das ist die Höchstzahl. Lösch erst eine Fahrt oder ein Paket.");
   const last = packages()[0]?.ways[0];   // Orte des ersten Pakets vorschlagen – meist dieselben (Zuhause → Arbeit)
+  const plN = n => { const pl = PLACES.find(x => x.name === n); return pl ? placeObj(pl) : null; };
   startWizard(); W.regIntent = true; W.pkMode = true; W.step = "pkname";
   const way = r => r && { from: r.fromPl, to: r.toPl, kind: wayKind(r), a: r.win ? r.win[0] : r.week?.base || r.dep, b: r.win ? r.win[1] : "", next: !!r.pkgShift };
   W.pk = k ? { id: k.id, name: k.name, days: [...k.days], hol: k.holidays, w1: way(k.ways[0]), ret: k.ways.length > 1, w2: way(k.ways[1]) || null }
-    : { name: "", days: [], hol: true, w1: { from: last?.fromPl || null, to: last?.toPl || null, kind: "win", a: "", b: "" }, ret: true, w2: null };
+    : { name: "", days: [], hol: true, w1: { from: last?.fromPl || plN("Zuhause"), to: last?.toPl || null, kind: "win", a: "", b: "" }, ret: true, w2: null };
   go("add");
 }
 const pkPlaceKey = x => (x ? `${cleanStop(x.name || "")}|${x.lat ?? ""},${x.lon ?? ""},${x.eva || ""}` : "");
@@ -862,7 +872,7 @@ function bindRoutines() {
   $app.querySelectorAll("[data-rshare]").forEach(b => b.onclick = () => shareRoutine(R(b.dataset.rshare), b));
   $app.querySelectorAll("[data-rdel]").forEach(b => b.onclick = async () => { const r = R(b.dataset.rdel);
     if (!(await ask(`„${r.name}“ löschen?\n\nEs werden keine neuen Fahrten mehr angelegt. Schon angelegte Fahrten bleiben, bis sie vorbei sind.`, { ok: "Löschen", danger: true }))) return;
-    await rCall(`/api/routines/${r.id}`, { method: "DELETE" }); R_OPEN = null; flash = `„${r.name}“ wird nicht mehr überwacht.`; await loadTrips().catch(() => {}); reloadRoutines(); });
+    await rCall(`/api/routines/${r.id}`, { method: "DELETE" }); R_OPEN = null; flash = `Fester Weg „${r.name}“ wird nicht mehr überwacht.${ROUTINES.some(x => x.pkg && x.pkgName === r.name) ? ` Dein Paket „${r.name}“ läuft weiter.` : ""}`; await loadTrips().catch(() => {}); reloadRoutines(); });
 }
 function changeRoutine(r) {
   if (!r) return;
@@ -1441,14 +1451,14 @@ function appCard() {
     ${row("Als App", standalone ? "installiert" : "nicht installiert – läuft im Browser", standalone ? "ok-t" : "")}
     ${row("Mitteilungen", pushTxt, ps === "on" ? "ok-t" : ps === "off" ? "" : "late")}
     ${standalone ? "" : weakBrowser() ? `<p class="small" style="margin:10px 0 6px">In ${esc(BNAME())} gehen keine Mitteilungen aufs Handy, und „Zum Startbildschirm“ legt nur eine Verknüpfung an. Die App selbst funktioniert – Warnungen siehst du beim Öffnen.
-        Mitteilungen gehen z. B. in <b>Firefox</b>, <b>Samsung Internet</b>, <b>Edge</b> oder <b>Chrome</b>. Deine Fahrten nimmst du mit: unten bei „Geräte“ einen Code anzeigen und im anderen Browser eingeben.</p>
+        Mitteilungen gehen z. B. in <b>Firefox</b>, <b>Samsung Internet</b>, <b>Edge</b> oder <b>Chrome</b>. Deine Fahrten nimmst du mit: bei „Deine Geräte“ einen Code anzeigen und im anderen Browser eingeben.</p>
         ${isAndroid ? `<div class="chips">${openerBtns("chip")}</div>` : ""}`
       : `<p class="small" style="margin:10px 0 6px"><b>Als App installieren:</b> ${INSTALL ? "Ein Tipp genügt." : installHow()}</p>${INSTALL ? `<button class="btn sec" id="installApp">Als App installieren</button>` : ""}
-        ${isIOS ? `<p class="small muted">Die App auf dem iPhone startet leer. Deine Fahrten nimmst du mit: unten bei „Geräte“ einen Code anzeigen und in der App eingeben.</p>` : ""}`}
+        ${isIOS ? `<p class="small muted">Die App auf dem iPhone startet leer. Deine Fahrten nimmst du mit: bei „Deine Geräte“ einen Code anzeigen und in der App eingeben.</p>` : ""}`}
     ${ps === "on" ? `<button class="btn sec" id="pushTest">Test-Mitteilung senden</button>`
       : ps === "off" ? `<button class="btn" id="pushOn">Mitteilungen einschalten</button>${standalone || isIOS ? "" : `<p class="small muted">Geht auch im Browser – als App ist es aber zuverlässiger.</p>`}`
       : ps === "blocked" ? `<p class="small"><b>So erlaubst du Mitteilungen:</b> ${unblockHow()}</p><button class="btn sec" data-reload>Erledigt – neu prüfen</button>` : ""}
-    ${!pushHere() || ps === "on" ? "" : `<p class="small muted" style="margin-top:8px">Kommt nach dem Einschalten keine Test-Mitteilung? Dann sind Mitteilungen für ${standalone ? "die App" : `${esc(BROWSER)}`} evtl. in den Android-/Handy-Einstellungen aus.</p>`}</section>`;
+    ${!pushHere() || ps === "on" || ps === "blocked" ? "" : `<p class="small muted" style="margin-top:8px">Kommt nach dem Einschalten keine Test-Mitteilung? Dann sind Mitteilungen für ${standalone ? "die App" : `${esc(BROWSER)}`} evtl. in den Android-/Handy-Einstellungen aus.</p>`}</section>`;
 }
 // Einstellungen: jeder Bereich eingeklappt, Überschrift antippen zum Ausklappen (mit kurzer Zusammenfassung rechts).
 // Offen bleiben: was man aufgeklappt hat, Bereiche mit Warnung und „Gerät hinzufügen“ beim Verbinden.
@@ -1484,7 +1494,7 @@ function renderSettings() {
 `;
   foldSettings({ "Darstellung": { auto: "Automatisch", light: "Hell", dark: "Dunkel" }[THEME] || "", "Meine übliche Umstiegszeit": MINT ? `${MINT} Min.` : "wie geplant",
     places: PLACES.length ? `${PLACES.length} ${PLACES.length === 1 ? "Ort" : "Orte"}` : "noch keine",
-    recovery: REC.has === true && !REC.lost ? "gesichert" : REC.has === false || REC.lost ? "noch nicht gesichert" : "", appcard: on ? "Mitteilungen an" : "Mitteilungen aus" });
+    recovery: REC.has === true && !REC.lost ? "gesichert" : REC.has === false || REC.lost ? "noch nicht gesichert" : "", appcard: on ? "Mitteilungen an" : !pushHere() ? "Mitteilungen hier nicht möglich" : "Mitteilungen aus" });
   $app.querySelectorAll("[data-theme-set]").forEach(b => b.onclick = () => { THEME = b.dataset.themeSet; try { localStorage.setItem("rb_theme", THEME); } catch {} applyTheme(); render(); });
   $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
   document.getElementById("pushTest")?.addEventListener("click", () => api("/api/push/test", { method: "POST" }).then(r => alert(r.ok ? "Gesendet – kommt gleich an." : "Konnte nicht gesendet werden.")).catch(e => alert(e.message)));
@@ -1541,7 +1551,7 @@ async function restoreAccount(raw) {
   try {
     await api("/api/recovery/restore", { method: "POST", body: { code: raw } });
     Object.assign(DEV, { join: false, input: "", busy: false, list: null }); REC.has = true; REC.asked = false;
-    await syncFavs(true); await loadTrips().catch(() => {}); ROUTINES = await api("/api/routines").catch(() => ROUTINES);
+    await syncFavs(true); await syncPrefs(); await loadTrips().catch(() => {}); ROUTINES = await api("/api/routines").catch(() => ROUTINES);
     flash = "Willkommen zurück – deine Fahrten, regelmäßigen Fahrten und Favoriten sind wieder da.";
     openId = null; go("home"); checkPush();
   } catch (e) { DEV.busy = false; DEV.err = e.message; render(); }
@@ -1605,12 +1615,12 @@ async function joinDevice(raw) {
   if (/[A-Z]/.test(rec) || rec.length > 6) return restoreAccount(rec);
   const code = String(raw || "").replace(/\D/g, "");
   if (code.length !== 6) { DEV.err = "Der Code vom anderen Gerät hat 6 Ziffern, der Wiederherstellungscode 16 Zeichen."; return render(); }
-  if (!(await ask(`Dieses Gerät verbinden?\n\n${trips.length ? "Deine Fahrten und Favoriten von hier kommen dazu – danach" : "Danach"} siehst du auf beiden Geräten dasselbe.\n\nWichtig: Ein vorhandener Wiederherstellungscode gilt danach nicht mehr. Erstelle anschließend unter „Konto sichern“ einen neuen.`, { ok: "Verbinden" }))) return;
+  if (!(await ask(`Dieses Gerät verbinden?\n\n${trips.length ? "Deine Fahrten und Favoriten von hier kommen dazu – danach" : "Danach"} siehst du auf beiden Geräten dasselbe.${REC.has === false ? "" : "\n\nWichtig: Hast du einen Wiederherstellungscode erstellt (Einstellungen → „Konto sichern“), gilt er danach nicht mehr – dann bitte einen neuen erstellen."}`, { ok: "Verbinden" }))) return;
   DEV.busy = true; DEV.err = ""; render();
   try {
     const jr = await api("/api/link/join", { method: "POST", body: { code } });
     Object.assign(DEV, { join: false, input: "", busy: false, list: null });
-    await syncFavs(true); await loadTrips().catch(() => {});
+    await syncFavs(true); await syncPrefs(); await loadTrips().catch(() => {}); ROUTINES = await api("/api/routines").catch(() => ROUTINES);   // Orte, Einstellungen, Pakete vom Konto
     REC.has = false; REC.lost = !!jr.recReset; REC.asked = true; try { localStorage.removeItem("rb_later_rec"); } catch {}
     flash = `Verbunden. Du siehst jetzt deine Fahrten und Favoriten von allen Geräten.${jr.recReset ? " Bisherige Wiederherstellungscodes gelten nicht mehr – bitte unter Einstellungen → „Konto sichern“ einen neuen erstellen." : ""}`;
     openId = null; go("home");
@@ -1654,15 +1664,17 @@ const weakBrowser = () => !isIOS && !standalone && (!pushPossible() || BROWSER =
 function installHow() {
   if (isIOS) return `${BROWSER === "Safari" ? "Unten" : "Im Browser"} auf „Teilen“ <span aria-hidden="true">⬆︎</span> tippen → „Zum Home-Bildschirm“ → „Hinzufügen“. Danach Umstiegsheld über das neue Symbol öffnen.`;
   if (BROWSER === "Samsung Internet") return "Unten auf das Menü ☰ tippen → „Seite hinzufügen zu“ → „Startbildschirm“ (oder das ⬇︎-Symbol in der Adresszeile). Danach über das neue Symbol öffnen.";
-  if (BROWSER === "Firefox") return "Oben rechts auf ⋮ tippen → „Installieren“ bzw. „Zum Startbildschirm hinzufügen“. Danach über das neue Symbol öffnen.";
+  if (BROWSER === "Firefox") return "Auf das Menü ⋮ tippen (je nach Einstellung oben oder unten rechts) → „Installieren“ bzw. „Zum Startbildschirm hinzufügen“. Danach über das neue Symbol öffnen.";
+  if (BROWSER === "Edge" && isAndroid) return "Unten auf das Menü ☰ bzw. „…“ tippen → „Zum Telefon hinzufügen“ bzw. „App installieren“. Danach über das neue Symbol öffnen.";
+  if (BROWSER === "Edge") return "Oben rechts auf „…“ klicken → „Apps“ → „Diese Website als App installieren“ – oder in der Adresszeile auf das Symbol „App verfügbar“.";
   if (isAndroid) return "Oben rechts auf ⋮ tippen → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“. Danach über das neue Symbol öffnen.";
   return "In der Adresszeile rechts auf das Symbol „App installieren“ (Monitor mit Pfeil) klicken – oder im Menü ⋮ → „Umstiegsheld installieren“.";
 }
 function unblockHow() {
   if (isIOS) return "iPhone-Einstellungen → „Mitteilungen“ → „Umstiegsheld“ → „Mitteilungen erlauben“ einschalten.";
+  if (BROWSER === "Samsung Internet") return "Samsung Internet öffnen → Menü ☰ → „Einstellungen“ → „Benachrichtigungen“ → bei umstiegsheld.de erlauben. Oder in der Adresszeile auf das Info-Symbol tippen → „Benachrichtigungen“.";
+  if (BROWSER === "Firefox") return "Firefox öffnen → Menü ⋮ → „Einstellungen“ → „Website-Berechtigungen“ → „Benachrichtigungen“ → umstiegsheld.de erlauben (oder in Firefox auf das Schloss links in der Adresszeile tippen).";
   if (standalone && isAndroid) return "Lange auf das Umstiegsheld-Symbol drücken → „App-Info“ (ⓘ) → „Benachrichtigungen“ → einschalten.";
-  if (BROWSER === "Samsung Internet") return "Menü ☰ → „Einstellungen“ → „Websites und Downloads“ bzw. „Berechtigungen“ → „Benachrichtigungen“ → umstiegsheld.de erlauben.";
-  if (BROWSER === "Firefox") return "Auf das Schloss links in der Adresszeile tippen → „Berechtigungen“ → „Benachrichtigungen“ → erlauben.";
   return "Auf das Schloss bzw. Regler-Symbol links in der Adresszeile tippen → „Berechtigungen“ bzw. „Website-Einstellungen“ → „Benachrichtigungen“ → „Zulassen“. Danach die Seite neu laden.";
 }
 // Hinweise zu Mitteilungen erst, wenn es etwas zu überwachen gibt (Fahrt, regelmäßige Fahrt, übernommener Link)
@@ -1681,9 +1693,12 @@ function hintCard() {
   // Browser ohne Mitteilungen (z. B. DuckDuckGo): klar sagen, was geht, und andere Browser anbieten
   if (weakBrowser()) return later("weak") ? recOr() : `<section class="card hint-card"><div class="k">Mitteilungen</div>
     <p><b>${esc(BNAME() === "diesem Browser" ? "Dieser Browser" : BNAME())} kann keine Mitteilungen anzeigen.</b> Warnungen siehst du hier, sobald du Umstiegsheld öffnest.</p>
-    <p class="small muted" style="margin:8px 0 6px">Für Mitteilungen aufs Handy Umstiegsheld in einem dieser Browser öffnen:</p>${browserGrid()}${foot("weak")}</section>`;
+    <p class="small muted" style="margin:8px 0 6px">Für Mitteilungen aufs Handy Umstiegsheld in einem dieser Browser öffnen:</p>${browserGrid()}
+    <p class="small muted" style="margin:10px 0 4px">Dort startet Umstiegsheld leer – deine Fahrten nimmst du mit einem Code mit:</p>
+    <button class="btn sec small-btn" data-showcode>Code zum Mitnehmen anzeigen</button>${foot("weak")}</section>`;
   // im Browser: zuerst als App installieren (danach dort die Mitteilungen)
-  if (!standalone && !later("install") && (INSTALL || isIOS || isAndroid)) return `<section class="card hint-card"><div class="k">Als App installieren</div>
+  const installed = (() => { try { return localStorage.getItem("rb_installed") === "1"; } catch { return false; } })();
+  if (!standalone && !installed && !later("install") && (INSTALL || isIOS || isAndroid)) return `<section class="card hint-card"><div class="k">Als App installieren</div>
     <p>Dann liegt Umstiegsheld auf dem Startbildschirm${isIOS ? " – und nur so bekommst du auf dem iPhone Mitteilungen" : ""}. Danach dort die Mitteilungen einschalten.</p>
     ${INSTALL ? `<button class="btn small-btn" id="installApp">Installieren</button>` : `<p class="small muted" style="margin:6px 0 0">${installHow()}</p>`}${foot("install")}</section>`;
   const push = pushCard();
@@ -1713,6 +1728,7 @@ function bindHints() {
   $app.querySelector("[data-ioscopy]")?.addEventListener("click", async e => { try { await navigator.clipboard.writeText("https://umstiegsheld.de/"); e.currentTarget.textContent = "Kopiert – in Safari einfügen"; } catch { prompt("Diesen Link in Safari öffnen:", "https://umstiegsheld.de/"); } });
   $app.querySelector("[data-later-ios]")?.addEventListener("click", () => { try { localStorage.setItem("rb_later_ios", String(Date.now() + 864e5)); } catch {} render(); });
   document.getElementById("recHint")?.addEventListener("click", makeRecovery);
+  $app.querySelector("[data-showcode]")?.addEventListener("click", () => { SET_OPEN.add("devices"); go("settings"); setTimeout(() => document.getElementById("devices")?.scrollIntoView({ block: "start" }), 50); });
   $app.querySelectorAll("[data-later-hint]").forEach(b => b.onclick = () => { try { localStorage.setItem(`rb_later_${b.dataset.laterHint}`, String(Date.now() + 3 * 864e5)); } catch {} render(); });
   document.getElementById("installApp")?.addEventListener("click", async () => { const e = INSTALL; if (!e) return; INSTALL = null;
     e.prompt(); const r = await e.userChoice.catch(() => null); if (r?.outcome !== "accepted") { try { localStorage.setItem("rb_later_install", String(Date.now() + 7 * 864e5)); } catch {} } render(); });
@@ -1925,7 +1941,7 @@ function renderBlocks(t) {
     : `<div class="blk-s"><b>Neu: ab ${hm(first.dep)} → an ${hm(last.arr)}</b><span>${da === 0 ? "Ankunft unverändert" : `Ankunft ${Math.abs(da)} Min. ${da < 0 ? "früher" : "später"}`}</span></div>`;
   $app.innerHTML = `${flashBox()}<section class="blk">
     <div class="blk-h"><div><div class="k">Fahrt ändern</div><h2>${esc(cleanStop(t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[n - 1].arr.name))}</h2></div><button class="card-x" data-blkx aria-label="Ändern schließen">✕</button></div>
-    <p class="small muted">Oder tippe ‹ oder ›, um ein Stück früher oder später zu nehmen – auch mit einer anderen Linie. Der Rest bleibt, wie er ist.</p>
+    <p class="small muted">Tippe bei einem Stück auf ‹ oder ›, um es früher oder später zu nehmen – auch mit einer anderen Linie. Der Rest bleibt, wie er ist.</p>
     <div class="blk-l">${rows}</div>
     ${sum}
     <button class="btn" data-bsave${changed.length && !miss ? "" : ` aria-disabled="true"`}>${!changed.length ? "Noch nichts geändert" : miss ? "Anschluss verpasst – so nicht möglich" : "So übernehmen"}</button>
@@ -2045,7 +2061,7 @@ const placeObj = pl => ({ ...pl.place, name: `${pl.icon} ${pl.name}`, area: pl.p
 const placeChips = attr => PLACES.map((pl, i) => `<button class="rchip pl" ${attr}="${i}">${esc(pl.icon)} ${esc(pl.name)}</button>`).join("");
 function startPlace(i = null) {
   const pl = i != null ? PLACES[i] : null;
-  W.plIconSet = false; W.plBack = W.step; W.pl = pl ? { ...pl, place: { ...pl.place } } : { id: `p${Date.now().toString(36)}`, icon: PLACES.some(x => x.name === "Zuhause") ? "📍" : "🏠", name: PLACES.some(x => x.name === "Zuhause") ? "" : "Zuhause", place: null };
+  W.plIconSet = false; W.error = ""; W.plBack = W.step; W.pl = pl ? { ...pl, place: { ...pl.place } } : { id: `p${Date.now().toString(36)}`, icon: PLACES.some(x => x.name === "Zuhause") ? "📍" : "🏠", name: PLACES.some(x => x.name === "Zuhause") ? "" : "Zuhause", place: null };
   W.plIdx = i; W.step = "place"; render(); scrollTo(0, 0);
 }
 // ---------- Favoriten: häufige Verbindungen (auf diesem Gerät gespeichert, ohne Anmeldung) ----------
@@ -2151,7 +2167,7 @@ function repeatBlock() {
 }
 // Mitteilungen gleich beim Anlegen mit erlauben (nur wo das ohne Umweg geht)
 function pushTick() {
-  if (W.editId || !("Notification" in window) || !("serviceWorker" in navigator) || (isIOS && !standalone)) return "";
+  if (W.editId || !pushHere() || !("Notification" in window)) return "";   // z. B. DuckDuckGo, iPhone im Browser: geht hier nicht
   if (Notification.permission !== "default") return "";
   return `<label class="small chk" style="margin:12px 2px 0"><input type="checkbox" id="pushTick" ${W.pushNo ? "" : "checked"}> <span>Mir aufs Handy Bescheid geben, wenn etwas nicht klappt</span></label>`;
 }
@@ -2215,7 +2231,7 @@ function renderWizard() {
         <div class="rchips">${PK_NAMES.map(n => `<button class="rchip" data-pkn="${n}" aria-pressed="${K.name === n}">${n}</button>`).join("")}</div>
         <input class="txt" id="pkName" maxlength="30" placeholder="oder eigener Name" value="${esc(K.name)}" style="margin-top:8px">
         ${err}<button class="btn big-btn" id="pkNext">Weiter</button>${back}`;
-      $app.querySelectorAll("[data-pkn]").forEach(b => b.onclick = () => { K.name = b.dataset.pkn; W.error = ""; W.step = "pkway"; render(); });   // Vorschlag: ein Tipp, weiter
+      $app.querySelectorAll("[data-pkn]").forEach(b => b.onclick = () => { K.name = b.dataset.pkn; if (!K.id && /^(Früh|Spät|Nacht)$/.test(K.name)) K.hol = false; /* Schichtdienst: auch an Feiertagen */ W.error = ""; W.step = "pkway"; render(); });   // Vorschlag: ein Tipp, weiter
       document.getElementById("pkNext").onclick = () => { K.name = document.getElementById("pkName").value.trim(); next("pkway", () => (K.name ? "" : "Bitte einen Namen wählen oder eintragen."))(); };
     } else if (W.step === "pkway") {
       const w = K.w1;
@@ -2269,7 +2285,9 @@ function renderWizard() {
         ${K.ret && K.w2.next ? `<p class="small muted" style="margin:0 0 6px">Der Rückweg ist früher als der Hinweg – ich überwache ihn deshalb jeweils am nächsten Morgen (z. B. Nachtdienst Mo → Rückweg Di).</p>` : ""}
         ${err}<button class="btn big-btn" id="pkSave">Paket speichern</button>${back}`;
       $app.querySelectorAll("[data-pkd]").forEach(b => b.onclick = () => { K.hol = document.getElementById("pkHol").checked; const d = +b.dataset.pkd; K.days = K.days.includes(d) ? K.days.filter(x => x !== d) : [...K.days, d].sort(); render(); });
-      document.getElementById("pkSave").onclick = () => { K.hol = document.getElementById("pkHol").checked; pkSave(); };
+      document.getElementById("pkSave").onclick = async () => { K.hol = document.getElementById("pkHol").checked;
+        if (!K.days.length && !(await ask(`„${K.name}“ ohne Tage speichern?\n\nDann wird es noch nicht überwacht. Die Tage kannst du später unter „Deine Woche“ zuordnen.`, { ok: "Ohne Tage speichern" }))) return;
+        pkSave(); };
     }
   }
 
@@ -2296,12 +2314,13 @@ function renderWizard() {
         <p class="k" style="margin:16px 0 4px">An welchen Tagen?</p>${dayChips(R.days, "data-rsd")}
         <label class="small chk"><input type="checkbox" id="rsHol" ${R.hol ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
         ${err}${R.mode === "win" ? `<button class="btn big-btn" data-rsame="1">Weiter: Haltestellen wählen</button>`
-          : `<p class="k" style="margin:16px 0 6px">Gilt diese Uhrzeit an all diesen Tagen?</p>
-        <button class="btn big-btn" data-rsame="1">Ja, immer gleich – weiter zu den Haltestellen</button>
-        <p class="small muted" style="margin:8px 2px 0">An manchen Tagen andere Zeiten, z. B. Früh- und Spätdienst? Dafür gibt es <b>Pakete</b> – unter „Regelmäßige Fahrten“.</p>`}${back}`;
+          : `<p class="k" style="margin:16px 0 6px">Dieselbe Uhrzeit an allen gewählten Tagen</p>
+        <button class="btn big-btn" data-rsame="1">Weiter zu den Haltestellen</button>
+        <p class="small muted" style="margin:8px 2px 0">An manchen Tagen andere Zeiten, z. B. Früh- und Spätdienst? <button class="link small" data-topk>Dafür ein Paket anlegen ›</button></p>`}${back}`;
       const keep = () => { const at = document.getElementById("rsAt"); if (at) R.at = at.value; R.from = document.getElementById("rsFrom")?.value || R.from;
         R.to = document.getElementById("rsTo")?.value || R.to; R.hol = document.getElementById("rsHol").checked; };
       $app.querySelectorAll("[data-rsd]").forEach(b => b.onclick = () => { keep(); const d = +b.dataset.rsd; R.days = R.days.includes(d) ? R.days.filter(x => x !== d) : [...R.days, d].sort(); render(); });
+      $app.querySelector("[data-topk]")?.addEventListener("click", () => { W = null; pkWizard(); });
       $app.querySelectorAll("[data-rsame]").forEach(b => b.onclick = () => { keep();
         if (!R.days.length) { W.error = "Bitte mindestens einen Tag wählen."; return render(); }
         if (R.mode === "win" && !(R.to > R.from)) { W.error = "Das Ende des Zeitfensters muss nach dem Beginn liegen."; return render(); }
@@ -2355,7 +2374,7 @@ function renderWizard() {
       // eigener Name, Symbol nie angefasst: nicht das 🏠 von „Zuhause“ behalten
       if (!W.plIconSet && P.name && !PL_PRESETS.some(([ic, nm]) => nm === P.name) && PL_PRESETS.some(([ic]) => ic === P.icon)) P.icon = "📍"; };
     document.getElementById("plIcon").oninput = () => { W.plIconSet = true; };
-    $app.querySelectorAll("[data-plp]").forEach(b => b.onclick = () => { keep(); [P.icon, P.name] = b.dataset.plp.split("|"); render(); });
+    $app.querySelectorAll("[data-plp]").forEach(b => b.onclick = () => { keep(); [P.icon, P.name] = b.dataset.plp.split("|"); W.plIconSet = true; render(); });   // Vorschlag gewählt: Symbol behalten, auch wenn der Name danach geändert wird
     $app.querySelector("[data-plclear]")?.addEventListener("click", () => { keep(); P.place = null; render(); });
     const q = document.getElementById("plq");
     if (q) { let tm; const find = async () => { const ul = document.getElementById("plRes"); if (!ul) return; if (q.value.trim().length < 3) { ul.innerHTML = ""; return; }
@@ -2880,9 +2899,10 @@ async function saveTrip(ticket) {
       W.pickedIdx = null; W.ticketGuess = ticket; W.busy = null; W.saving = false; W.step = "pickTrip";
       await loadTrips().catch(() => {}); return render();
     }
-    if (W.pushAsk) { const ask0 = W.pushAsk; ask0.then(r => (r === "granted" ? enablePush().then(() => render()) : null)).catch(() => {}); }
+    if (W.pushAsk) { const ask0 = W.pushAsk; ask0.then(r => (r === "granted" ? enablePush().then(() => render()) : null))
+      .catch(e => { flash = `Mitteilungen ließen sich nicht einschalten: ${e.message} – versuch es später unter Einstellungen → „App & Mitteilungen“.`; render(); }); }
     const n = (W.multi || [W.legs]).length;
-    const tell = pushState() === "on" ? "Ich melde mich, wenn du etwas tun solltest." : "Schalte Mitteilungen ein, damit ich dich unterwegs warnen kann.";
+    const tell = pushState() === "on" || W.pushAsk ? "Ich melde mich, wenn du etwas tun solltest." : !pushHere() ? "Öffne Umstiegsheld unterwegs ab und zu – hier siehst du jede Änderung." : "Hier in der App siehst du jede Änderung – mit Mitteilungen auch unterwegs.";
     flash = twin && n <= 1 ? "Diese Fahrt überwachst du schon – ich habe sie nicht doppelt angelegt." : n > 1 ? `${n} Fahrten angelegt. ${tell}` : `Fahrt angelegt. ${tell}`;
     const optOut = W.pushNo, lg = W.legs || [];
     if (n === 1 && lg.length && !W.retNo && !W.quick) offerReturn({ tripId: newId, from: W.rFrom || placeOfStop(lg[0].from), to: W.rTo || placeOfStop(lg[lg.length - 1].to), after: Date.parse(lg[lg.length - 1].to.plan) });
@@ -2915,7 +2935,8 @@ async function askPush() {
   }
   notNow();
   if (ps === "blocked") return alert(`Mitteilungen sind blockiert\n\nDamit ich dir Bescheid geben kann: ${unblockHow()}`);
-  if (isIOS) return alert(`Mitteilungen auf dem iPhone\n\nDie gibt es nur in der installierten App: ${installHow()}`);
+  if (isIOS) return infoDlg("Mitteilungen auf dem iPhone", `<p>Die gibt es nur, wenn Umstiegsheld als App auf dem Home-Bildschirm liegt:</p><p class="small">${installHow()}</p>
+    <p class="small muted">Die App startet leer. Deine Fahrten nimmst du mit: auf der Startseite „Code anzeigen“ und in der App eingeben.</p>`);
   return infoDlg("Mitteilungen in diesem Browser nicht möglich", `<p>${esc(BNAME() === "diesem Browser" ? "Dieser Browser" : BNAME())} kann keine Mitteilungen anzeigen. Warnungen siehst du, sobald du Umstiegsheld öffnest.</p>
     <p class="small muted" style="margin:8px 0 6px">Für Mitteilungen aufs Handy hier öffnen – deine Fahrten nimmst du über „Gerät hinzufügen“ mit:</p>${browserGrid()}`);
 }
@@ -3085,7 +3106,9 @@ async function shareRoutine(r, btn) {
 // Paket teilen / übernehmen
 const pkWayTxt = (w, one, ret) => `${one ? "Weg" : ret ? "zurück" : "hin"}: ${cleanStop(w.from.name)} → ${cleanStop(w.to.name)} · ${w.kind === "win" ? `${w.a}–${w.b}` : `${w.kind === "arr" ? "Ankunft bis" : "Abfahrt ab"} ${w.a}`}${w.next ? " (am nächsten Tag)" : ""}`;
 async function sharePackage(k, btn) {
-  if (!k) return; if (btn) btn.disabled = true;
+  if (!k) return;
+  if (!(await ask(`Paket „${k.name}“ teilen?\n\nDer Link enthält die Orte mit Adresse (z. B. „🏠 Zuhause“). Schick ihn nur an Leute, die das wissen dürfen – z. B. an die Familie.`, { ok: "Link teilen" }))) return;
+  if (btn) btn.disabled = true;
   try {
     const { url } = await api(`/api/packages/${k.id}/share`, { method: "POST" });
     const ways = k.ways.map(r => ({ from: { name: r.from }, to: { name: r.to }, kind: wayKind(r), a: r.win ? r.win[0] : r.week?.base || r.dep, b: r.win?.[1], next: !!r.pkgShift }));
