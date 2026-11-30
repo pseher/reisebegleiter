@@ -908,7 +908,9 @@ async function api(req, env, url) {
     const legs = (t.state?.undo?.legs && b.original ? t.state.undo.legs : t.legs), dep0 = Date.parse(legs[0].from.plan);
     { const d = dupOf(legs[0].from.name, legs[legs.length - 1].to.name, wallTime(dep0), null, days); if (d) return fail(409, dupMsg(d)); }
     const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${legs[legs.length - 1].to.name}`, days, dep: wallTime(dep0),
-      tpl: legs.map(({ jid, tid, ...l }) => ({ ...l, jid: "" })), ticket: t.ticket, min_t: +legs[0].minT || 0, holidays: b.holidays !== false, paused: false, skip: [], made: [berlinDate(dep0)] });
+      tpl: legs.map(({ jid, tid, ...l }) => ({ ...l, jid: "" })), ticket: t.ticket, min_t: +legs[0].minT || 0, holidays: b.holidays !== false, paused: false, skip: [], made: [berlinDate(dep0)],
+      // „Ankunft bis“: gewählte Ankunftszeit merken (Anzeige und Ändern), die Verbindung bleibt fest
+      arr_by: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.arrBy || "")) ? String(b.arrBy) : null });
     // gerade erst für diese regelmäßige Fahrt angelegt und noch weit weg: wieder weg – sie erscheint zur üblichen Zeit (1 bzw. 3 Std. vorher)
     if (b.fresh && dep0 - Date.now() > leadOf(r)) { await db.remove(env, "rb_trips", t.id); await db.update(env, "rb_routines", r.id, { made: [] }); r.made = []; }
     else await db.update(env, "rb_trips", t.id, { state: { ...(t.state || {}), routine: r.id, rname: r.name } });

@@ -93,3 +93,9 @@ test("Paket teilen und beim Empfänger übernehmen (inkl. Nachtdienst-Rückweg)"
   assert.deepEqual(ts.map(r => r.days), [[1, 3], [2, 4]]); assert.equal(ts[1].pkgShift, 1);
   assert.equal((await call(`/api/packages/${n.data[0].pkg}/share`, { auth: B, method: "POST" })).status, 404);   // fremdes Paket
 });
+
+test("Paket mit Deutschlandticket: Ticket wird gespeichert", async () => {
+  const A = (await call("/api/register", { method: "POST", body: {} })).data;
+  const f = await call("/api/packages", { auth: A, method: "POST", body: { name: "Schule", days: [1], ticket: "dticket", ways: [{ from: home, to: work, kind: "arr", a: "07:50" }] } });
+  assert.equal(f.data[0].ticket, "dticket");
+});

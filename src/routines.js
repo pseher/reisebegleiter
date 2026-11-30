@@ -48,6 +48,8 @@ export function holidayName(date) {
 
 // Fährt die Strecke an diesem Tag? (null = ja, sonst der Grund)
 const prevDate = d => new Date(Date.parse(`${d}T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
+// Deutschlandticket („Nur Nahverkehr“): bei der täglichen Suche keine ICE/IC
+const NV = r => ({ regional: r.ticket === "dticket" });
 export function offReason(r, date) {
   if (r.paused) return "pausiert";
   if (!(r.days || []).includes(isoDow(date))) return "kein Fahrtag";
@@ -86,7 +88,7 @@ const sig = legs => legs.map(lineKey).join("|");
 // Passende Verbindung für diesen Tag suchen: gleiche Linien zur gleichen Zeit, sonst die nächstgelegene
 export async function findForDay(env, r, date) {
   const at = wallToMs(date, r.dep), tpl = r.tpl, from = tpl[0].from, to = tpl[tpl.length - 1].to;
-  const list = await connections(env, from, to, at - 10 * MIN, r.min_t || 0);
+  const list = await connections(env, from, to, at - 10 * MIN, r.min_t || 0);   // feste Verbindung: so suchen, wie sie gewählt wurde
   const want = sig(tpl);
   const same = list.find(c => sig(c.legs) === want && Math.abs(Date.parse(c.legs[0].from.plan) - at) <= 3 * MIN);
   if (same) return { c: same, changed: false };
@@ -98,11 +100,11 @@ export async function findForDay(env, r, date) {
 export async function findForWeekDay(env, R, date) {
   const tpl = R.tpl, from = tpl[0].from, to = tpl[tpl.length - 1].to;
   if (R.arrBy) {
-    const by = wallToMs(date, R.arrBy), list = await connections(env, from, to, by, R.min_t || 0, true);
+    const by = wallToMs(date, R.arrBy), list = await connections(env, from, to, by, R.min_t || 0, true, NV(R));
     const ok = list.filter(c => Date.parse(c.legs[c.legs.length - 1].to.plan) <= by + 30e3).sort((a, b) => Date.parse(b.legs[0].from.plan) - Date.parse(a.legs[0].from.plan));
     return ok[0] || null;
   }
-  const at = wallToMs(date, R.depAt), list = await connections(env, from, to, at - 2 * MIN, R.min_t || 0);
+  const at = wallToMs(date, R.depAt), list = await connections(env, from, to, at - 2 * MIN, R.min_t || 0, false, NV(R));
   return list.filter(c => Date.parse(c.legs[0].from.plan) >= at - MIN).sort((a, b) => Date.parse(a.legs[0].from.plan) - Date.parse(b.legs[0].from.plan))[0] || null;
 }
 
@@ -116,7 +118,7 @@ export async function windowConns(env, r, date, fromMs) {
   const seen = new Set(), out = [];
   let err = null;
   for (let t = start - 2 * MIN, k = 0; t <= b && k < 3; k++) {   // Fenster ggf. in mehreren Suchen abdecken
-    const list = await connections(env, tpl[0].from, tpl[tpl.length - 1].to, t, r.min_t || 0).catch(e => { err = e; return []; });
+    const list = await connections(env, tpl[0].from, tpl[tpl.length - 1].to, t, r.min_t || 0, false, NV(r)).catch(e => { err = e; return []; });
     for (const c of list) { const d = Date.parse(c.legs[0].from.plan), key = c.legs.map(l => `${l.label}@${l.from.plan}`).join("|");
       if (d >= start - MIN && d <= b && !seen.has(key)) { seen.add(key); out.push(c); } }
     const last = list.length ? Date.parse(list[list.length - 1].legs[0].from.plan) : b;
@@ -227,7 +229,7 @@ const countR = () => count("t_routine");
 export function routineView(r, now = Date.now()) {
   const n = nextRun(r, now), today = berlinDate(now);
   return { id: r.id, name: r.name, days: r.days, dep: r.dep, win: r.win_to ? [r.win_from, r.win_to] : null, holidays: r.holidays !== false, paused: !!r.paused, ticket: r.ticket,
-    week: r.week || null, pkg: r.pkg || null, pkgName: r.pkg_name || null, pkgShift: r.pkg_shift || 0,
+    week: r.week || null, arrBy: r.arr_by || null, pkg: r.pkg || null, pkgName: r.pkg_name || null, pkgShift: r.pkg_shift || 0,
     from: r.tpl[0].from.name, to: r.tpl[r.tpl.length - 1].to.name, label: r.week ? (r.week.mode === "arr" ? "je Tag: Ankunft bis …" : "je Tag: Abfahrt ab …") : r.win_to ? `alle Fahrten zwischen ${r.win_from} und ${r.win_to}` : r.tpl.map(l => l.label).join(" → "),
     next: n, lead: leadOf(r) / 60e3, today, todayOff: offReason({ ...r, paused: false }, today), skip: (r.skip || []).filter(d => d >= today),
     // für „Alle Fahrten ändern“ (Start/Ziel vorbelegen) und die Umstiege in der Übersicht
