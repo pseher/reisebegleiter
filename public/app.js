@@ -21,7 +21,7 @@ const ICONS = {
   walk: '<circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 2 2v4M8 12l2-4 3 1 2 3h3M10 8l-2 4"/>', car: '<path d="M5 16v-5l2-5h10l2 5v5M3 16h18M7 16v2M17 16v2M5 11h14"/>',
   thumb: '<path d="M7 11v9H4v-9z"/><path d="M7 11l4-8a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 16.8 20H7"/>',
   out: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
-  back: '<path d="M19 12H5M11 6l-6 6 6 6"/>', check: '<path d="M5 12l4 4 10-10"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  back: '<path d="M19 12H5M11 6l-6 6 6 6"/>', sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>', board: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h6M7 13h10M7 17h4"/>', chevr: '<path d="M9 6l6 6-6 6"/>', check: '<path d="M5 12l4 4 10-10"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
 };
 const ic = (n, cls = "") => `<svg class="ic${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
 // Verspätung ruhig zeigen: bis +3 grau, ab +4 orange; Rot bleibt für Ausfall und gefährdete Anschlüsse
@@ -792,15 +792,14 @@ function pkWizard(k = null) {
 }
 const pkPlaceKey = x => (x ? `${cleanStop(x.name || "")}|${x.lat ?? ""},${x.lon ?? ""},${x.eva || ""}` : "");
 function pkPlaces(sel, attr, otherKey, label = "") {
-  // gleiche Auswahl wie bei „Neue Fahrt“: Feld + Schnellreihe; Pakete verbinden nur eigene Orte
+  // gleiche Auswahl wie bei „Neue Fahrt“: Feld, darunter in der Karte die Schnellreihe; Pakete verbinden nur eigene Orte
   const chips = a => quickPlaces(a, 3, otherKey, `data-${a}`).replace(new RegExp(`data-${a}\\|`, "g"), `data-${a}="`);
-  return `<div class="route-card">${pickField(`pk:${attr}`, label, sel, "Ort wählen", otherKey)}</div>${!sel ? `<div class="qrow">${chips(attr)}</div>` : ""}`;
+  return `<div class="route-card">${pickField(`pk:${attr}`, label, sel, "Ort wählen", otherKey, "", !sel ? chips(attr) : "")}</div>`;
 }
 // Von + Nach in einer Karte (wie bei „Neue Fahrt“)
 function pkPair(w, fa, ta) {
   const chips = (a, skip) => quickPlaces(a, 3, skip, `data-${a}`).replace(new RegExp(`data-${a}\\|`, "g"), `data-${a}="`);
-  return `<div class="route-card">${pickField(`pk:${fa}`, "Von", w.from, "Ort wählen", pkPlaceKey(w.to))}${pickField(`pk:${ta}`, "Nach", w.to, "Ort wählen", pkPlaceKey(w.from))}</div>
-    ${!w.from ? `<div class="qrow"><span class="qlab">Von</span>${chips(fa, pkPlaceKey(w.to))}</div>` : !w.to ? `<div class="qrow"><span class="qlab">Nach</span>${chips(ta, pkPlaceKey(w.from))}</div>` : ""}`;
+  return `<div class="route-card">${pickField(`pk:${fa}`, "Von", w.from, "Ort wählen", pkPlaceKey(w.to), "", !w.from ? chips(fa, pkPlaceKey(w.to)) : "")}${pickField(`pk:${ta}`, "Nach", w.to, "Ort wählen", pkPlaceKey(w.from), "", w.from && !w.to ? chips(ta, pkPlaceKey(w.from)) : "")}</div>`;
 }
 function pkTimeEd(w, pre) {
   const seg = [["win", "Zeitfenster", "alle von–bis"], ["dep", "Abfahrt ab", "losfahren um"], ["arr", "Ankunft bis", "da sein um"]];
@@ -2159,9 +2158,9 @@ function countPlace(pl) { const u = plUse(); u[pl.id] = (u[pl.id] || 0) + 1; try
 const topPlaces = (n, skipKey = "") => { const u = plUse(); return PLACES.map((pl, i) => ({ pl, i })).filter(x => x.pl.place && pkPlaceKey(placeObj(x.pl)) !== skipKey).sort((a, b) => (u[b.pl.id] || 0) - (u[a.pl.id] || 0) || a.i - b.i).slice(0, n); };
 const valSub = v => (v.myPlace ? v.area : v.here ? "genau hier" : v.stop ? `Haltestelle${v.area ? ` · ${v.area}` : ""}` : "");
 // Feld: zeigt die Wahl oder einen Platzhalter; Antippen öffnet die Auswahlseite
-function pickField(key, label, val, ph = "Bahnhof, Haltestelle oder Ort", other = "") {
-  return `<div class="pf-wrap"><button type="button" class="pf${val ? "" : " empty"}" data-pick="${key}"${other ? ` data-other="${esc(other)}"` : ""}><span class="pf-l">${label}</span>
-    <span class="pf-v">${val ? `<b>${esc(val.name)}</b>${valSub(val) ? `<small>${esc(valSub(val))}</small>` : ""}` : `<span class="pf-ph">${esc(ph)}</span>`}</span></button>${val ? `<button type="button" class="pf-x" data-pickclear="${key}" aria-label="${label} leeren">${ic("x")}</button>` : ""}</div>`;
+function pickField(key, label, val, ph = "Bahnhof, Haltestelle oder Ort", other = "", extra = "", quick = "") {
+  return `<div class="pf-wrap">${extra}<button type="button" class="pf${val ? "" : " empty"}" data-pick="${key}"${other ? ` data-other="${esc(other)}"` : ""}><span class="pf-l">${label}</span>
+    <span class="pf-v">${val ? `<b>${esc(val.name)}</b>${valSub(val) ? `<small>${esc(valSub(val))}</small>` : ""}` : `<span class="pf-ph">${esc(ph)}</span>`}</span></button>${val ? `<button type="button" class="pf-x" data-pickclear="${key}" aria-label="${label} leeren">${ic("x")}</button>` : ""}</div>${quick ? `<div class="qrow in">${quick}</div>` : ""}`;
 }
 // Schnellreihe: wenige Abkürzungen in einer Zeile (seitlich wischbar), überall gleich aussehend
 const qChip = (attr, inner) => `<button type="button" class="qchip" ${attr}>${inner}</button>`;
@@ -2416,9 +2415,9 @@ function renderWizard() {
       const w = K.w1;
       $app.innerHTML = `${hd(2)}<h1>Hinweg: von wo nach wo?</h1>
         ${PLACES.length ? "" : `<div class="hint-box small">Tipp: Leg deine Orte einmal an – z. B. Zuhause, Schule, Arbeit, Sport. Dann geht jedes Paket mit ein paar Tipps.</div>`}
-        ${PLACES.length ? `<div class="pl-head" style="margin-top:6px"><span></span><button class="link small" data-pkpledit>${W.pkPlEdit ? "Fertig" : "Orte bearbeiten"}</button></div>` : ""}
         ${W.pkPlEdit ? `<ul class="pl-list boxed">${PLACES.map((pl, i) => `<li><button class="pk-row" data-pkplmod="${i}"><span class="pk-ic"><span class="emo">${esc(pl.icon)}</span></span><span class="pk-tx"><b>${esc(pl.name)}</b><small>${esc(pl.place?.name || "")}</small></span>${ic("edit")}</button></li>`).join("")}</ul>
           <p class="small muted" style="margin:4px 2px 0">Ort antippen zum Ändern oder Löschen.</p>` : pkPair(w, "pkf", "pkt")}
+        ${PLACES.length ? `<button class="link small pl-edit" data-pkpledit>${W.pkPlEdit ? "Fertig" : "Orte bearbeiten"}</button>` : ""}
         ${err}<button class="btn big-btn" id="pkNext">${K.id ? "Übernehmen" : "Weiter"}</button>${back}`;
       bindPl("pkf", o => { w.from = o; }); bindPl("pkt", o => { w.to = o; }); newPl();
       $app.querySelector("[data-pkpledit]")?.addEventListener("click", () => { W.pkPlEdit = !W.pkPlEdit; render(); });
@@ -2607,19 +2606,21 @@ function renderWizard() {
 
       ${W.regIntent && W.reg ? `<div class="reg-sum"><span>${ic("repeat", "i-in")} <b>${esc(W.reg.name || "Neue regelmäßige Fahrt")}</b> · ${W.reg.kind === "week" ? "" : `${esc(daysText(W.reg.days))} · `}${W.reg.kind === "win" ? `${esc(W.reg.from)}–${esc(W.reg.to)}` : W.reg.kind === "week" ? `${weekWord({ mode: W.reg.wmode })} ${esc(weekText({ t: W.reg.wt }))}` : `${W.reg.mode === "arr" ? "Ankunft bis" : "ab"} ${esc(W.reg.at)}`}</span><button class="link" id="regEdit">ändern</button></div>` : ""}
       ${W.retNote ? `<p class="small warn-t" style="margin:6px 2px 0">${esc(W.retNote)}</p>` : ""}
-      <div class="route-card">${pickField("rf", "Von", W.rFrom)}${W.rFrom || W.rTo ? `<button class="swap-btn" data-swap aria-label="Start und Ziel tauschen" title="Start und Ziel tauschen (Rückfahrt)">${ic("swap")}</button>` : ""}${pickField("rt", "Nach", W.rTo)}</div>
-      ${!W.rFrom ? `<div class="qrow"><span class="qlab">Von</span>${qChip("data-qhere", `${ic("locate", "i-in")}Mein Standort`)}${quickPlaces("rf", 2, W.rTo ? pkPlaceKey(W.rTo) : "")}</div>`
-        : !W.rTo ? `<div class="qrow"><span class="qlab">Nach</span>${quickPlaces("rt", 3, pkPlaceKey(W.rFrom))}${dests.slice(0, W.quick ? 3 : 0).map((d, i) => qChip(`data-qd="${i}"`, `${ic("clock", "i-in")}${esc(cleanStop(d.name))}`)).join("")}</div>` : ""}
+      ${(() => { const qF = !W.rFrom ? `${qChip("data-qhere", `${ic("locate", "i-in")}Mein Standort`)}${quickPlaces("rf", 2, W.rTo ? pkPlaceKey(W.rTo) : "")}` : "";
+        const qT = W.rFrom && !W.rTo ? `${quickPlaces("rt", 3, pkPlaceKey(W.rFrom))}${dests.slice(0, W.quick ? 3 : 0).map((d, i) => qChip(`data-qd="${i}"`, `${ic("clock", "i-in")}${esc(cleanStop(d.name))}`)).join("")}` : "";
+        const swap = W.rFrom || W.rTo ? `<button class="swap-btn" data-swap aria-label="Start und Ziel tauschen" title="Start und Ziel tauschen (Rückfahrt)">${ic("swap")}</button>` : "";
+        return `<div class="route-card">${pickField("rf", "Von", W.rFrom, undefined, "", "", qF)}${pickField("rt", "Nach", W.rTo, undefined, "", swap, qT)}</div>`; })()}
       ${(W.regIntent && W.reg) || W.quick ? "" : (() => { const open = (W.whenOpen ?? !!W.editId) || !!W.cal || !!W.timeNote, v = W.when || Date.now();
         const txt = Math.abs(v - Date.now()) < 2 * MIN && !W.byArr ? "jetzt" : `${sameDay(v, Date.now()) ? "heute" : sameDay(v, Date.now() + 864e5) ? "morgen" : new Date(v).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" })}, ${hm(new Date(v).toISOString())}`;
         return `<div class="opts${open ? " open" : ""}"><button class="opts-head" data-whenopen aria-expanded="${open}">${ic("clock")}<span>${W.byArr ? "Ankunft bis" : "Abfahrt"}</span><span class="muted small">${txt}</span><svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
           ${open ? `<div class="seg tmode" role="group" aria-label="Zeit gilt für" style="margin:2px 0 6px;grid-template-columns:1fr 1fr"><button data-tmode="dep" aria-pressed="${!W.byArr}"><b>Abfahrt ab</b></button><button data-tmode="arr" aria-pressed="${!!W.byArr}"><b>Ankunft bis</b></button></div>${whenPicker("when")}` : ""}</div>`; })()}
-      ${W.quick ? "" : `<div class="opts${W.optsOpen ? " open" : ""}"><button class="opts-head" data-optsopen aria-expanded="${!!W.optsOpen}"><span>Optionen</span><span class="muted small">${REGIONAL ? "nur Nahverkehr" : "alle Züge"}${W.editId ? "" : ` · Umstieg ${MINT ? `${MINT} Min.` : "wie geplant"}`}</span><svg class="ic chev${W.optsOpen ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      ${W.quick ? "" : `<div class="opts${W.optsOpen ? " open" : ""}"><button class="opts-head" data-optsopen aria-expanded="${!!W.optsOpen}">${ic("sliders")}<span>Optionen</span><span class="muted small">${REGIONAL ? "nur Nahverkehr" : "alle Züge"}${W.editId ? "" : ` · Umstieg ${MINT ? `${MINT} Min.` : "wie geplant"}`}</span><svg class="ic chev${W.optsOpen ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
         ${W.optsOpen ? `<label class="small chk" style="margin-top:4px"><input type="checkbox" id="onlyReg" ${REGIONAL ? "checked" : ""}> Nur Nahverkehr (z. B. mit Deutschlandticket – ohne ICE/IC)</label>
         ${W.editId ? "" : `<p class="small muted" style="margin:12px 0 4px">Zeit, die ich mindestens zum Umsteigen brauche</p>${minTChips()}`}` : ""}</div>`}
       ${err}<button class="btn" id="go">${W.regIntent && (W.reg?.kind === "win" || W.reg?.kind === "week") ? "Speichern" : W.regIntent ? "Verbindung wählen" : "Verbindungen suchen"}</button>
-      ${W.regIntent || W.quick ? "" : `<button class="btn quiet" id="byTrain">Direkt aus der Abfahrtstafel wählen</button>`}
-      ${W.editId || W.impOpen || W.regIntent || W.quick ? "" : `<button class="btn quiet" id="impOpen">Ticket schon gebucht? Foto oder Text einfügen …</button>`}${back}`;
+      ${W.regIntent || W.quick ? "" : `<p class="pk-h" style="margin:22px 4px 6px">Oder</p><ul class="pl-list">
+        <li><button class="pk-row" id="byTrain"><span class="pk-ic">${ic("board")}</span><span class="pk-tx"><b>Aus der Abfahrtstafel wählen</b><small>Zug oder Bus an der Haltestelle aussuchen</small></span>${ic("chevr")}</button></li>
+        ${W.editId || W.impOpen ? "" : `<li><button class="pk-row" id="impOpen"><span class="pk-ic">${ic("ticket")}</span><span class="pk-tx"><b>Gebuchtes Ticket einlesen</b><small>Foto, PDF oder geteilter Text</small></span>${ic("chevr")}</button></li>`}</ul>`}${back}`;
     document.getElementById("impOpen")?.addEventListener("click", () => { W.impOpen = true; render(); scrollTo(0, 0); });
     $app.querySelectorAll("[data-qd]").forEach(b => b.onclick = () => { W.rTo = dests[+b.dataset.qd]; W.when = Date.now(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
     $app.querySelectorAll("[data-pl]").forEach(b => b.onclick = () => { W.rTo = placeObj(PLACES[+b.dataset.pl]); W.when = Date.now(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });

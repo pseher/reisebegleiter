@@ -882,3 +882,22 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .ic.chev { width: 18px; height: 18px; color: var(--muted); transition: transform .15s; flex: 0 0 auto; }
 .ic.chev.up { transform: rotate(180deg); }
 .opts-head .muted { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ===== UX 12/2026: Formular sauber ausrichten ===== */
+.route-card { display: block; padding: 0 14px; }
+.route-card > * + .pf-wrap { border-top: 1px solid var(--line); }
+.route-card .swap-btn { position: absolute; right: 2px; top: 0; transform: translateY(-50%); width: 40px; height: 40px; z-index: 2; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.route-card .pf-wrap:has(.swap-btn) .pf-x { right: 0; }
+.qrow.in { margin: -4px 0 14px; padding: 0; gap: 8px; }
+.qrow.in .qchip { height: 36px; font-size: 14.5px; padding: 0 12px; }
+/* Aufklapper: Symbol, Bezeichnung, Wert, Pfeil – immer in derselben Spalte */
+.opts-head { display: grid; grid-template-columns: 22px auto 1fr 18px; align-items: center; gap: 10px; min-height: 52px; padding: 0; }
+.opts-head > span:nth-child(2) { font-weight: 600; }
+.opts-head .muted { text-align: right; }
+.opts { padding: 0 14px; margin: 0 0 10px; }
+.when-row { display: none; }
+/* Schritte zwischen den Blöcken einheitlich */
+.route-card { margin: 10px 0 10px; }
+#go { margin-top: 6px; }
+.route-card { display: flow-root; }
+.link.pl-edit { display: block; margin: -2px 2px 12px auto; }
