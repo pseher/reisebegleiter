@@ -895,7 +895,10 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .opts-head > span:nth-child(2) { font-weight: 600; }
 .opts-head .muted { text-align: right; }
 .opts { padding: 0 14px; margin: 0 0 10px; }
-.when-row { display: none; }
+/* Datum + Uhrzeit im Aufklapper (whenPicker) */
+.when-row { display: flex; gap: 8px; background: none; border: 0; border-radius: 0; padding: 0; margin: 8px 0 0; cursor: default; }
+.when-row > span { flex: 0 0 auto; }
+.when-day { display: flex; align-items: center; }
 /* Schritte zwischen den Blöcken einheitlich */
 .route-card { margin: 10px 0 10px; }
 #go { margin-top: 6px; }
