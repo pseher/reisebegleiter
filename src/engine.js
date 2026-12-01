@@ -95,7 +95,8 @@ export function evaluate(trip, now = Date.now()) {
       const g2 = a.delay >= 3 ? growth : 0, phys = gap - Math.max(2, Math.min(usual, planGap));
       status = gap >= own ? "OK" : phys < g2 ? "RISK" : "WATCH";
     }
-    else if (spare < growth) status = "RISK";
+    // Ohne Verspätung ist ein genau passend geplanter Umstieg „knapp“, nicht „gefährdet“ – rot erst bei echter Verspätung oder zu wenig Zeit
+    else if (spare < growth && (spare < 0 || a.delay >= 3)) status = "RISK";
     else if (spare < growth + 2) status = "WATCH";
     else status = "OK";
     transfers.push({ i, at: a.name, eva: a.eva, gap, planGap, tightPlan, need, own, spare, growth, until, status, reason, toMust: !!trip.legs[i + 1].must,

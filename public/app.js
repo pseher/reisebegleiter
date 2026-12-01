@@ -2300,12 +2300,14 @@ const isRef = (c, R) => { const K = keepInfo(), ph = keepPhase();
   if (!part.length) return false;
   return c.legs.map(lineKey).join(">") === part.map(x => x.lk).join(">") && Math.abs(Date.parse(c.legs[0].from.plan) - Date.parse(part[0].dep)) <= MIN; };
 // Ampel für den Umstieg: nur hier gibt es Farbe (rot = geht nicht/zu knapp, orange = knapp, grün = entspannt)
-const gapTag = (g, own, at, sit) => { const ownM = Math.max(+own || 0, 2), where = at ? ` in ${esc(cleanStop(at))}` : "";
+// w = Fußweg zu einer anderen Haltestelle (Min.): zählt nicht als Puffer – gleiche Regel wie in der Fahrt
+const gapTag = (g, own, at, sit, w = 0) => { const ownM = Math.max(+own || 0, 2), where = at ? ` in ${esc(cleanStop(at))}` : "", e = g - (w || 0);
+  const ft = w ? `, davon ca. ${w} zu Fuß` : "";
   if (sit) return `<span class="ok-t">${where ? `In ${esc(cleanStop(at))}` : "Hier"} im selben Zug sitzen bleiben</span>`;
   if (g < 0) return `<span class="late">Umstieg${where} geht nicht</span>`;
-  if (g < ownM) return `<span class="late">Umstieg${where} ${g} Min. – zu knapp${own > g ? ` (du brauchst ${own})` : ""}</span>`;
-  if (g < Math.max(ownM + 5, 8)) return `<span class="warn-t">Umstieg${where} ${g} Min. – knapp</span>`;
-  return `<span class="ok-t">Umstieg${where} ${dur(g)} – entspannt</span>`; };
+  if (g < ownM || (w && e < 1)) return `<span class="late">Umstieg${where} ${g} Min.${ft} – zu knapp${own > g ? ` (du brauchst ${own})` : ""}</span>`;
+  if (g < Math.max(ownM + 5, 8) || (w && e < Math.max(ownM + 3, 6))) return `<span class="warn-t">Umstieg${where} ${g} Min.${ft} – knapp</span>`;
+  return `<span class="ok-t">Umstieg${where} ${dur(g)}${ft} – entspannt</span>`; };
 // „Einmal oder öfter?“ als kleine Auswahl unter der Verbindung (Standard: nur diesmal)
 function repInfo() {
   const dep = Date.parse(W.legs[0].from.plan), dow = ((new Date(new Date(dep).toLocaleDateString("en-CA", { timeZone: "Europe/Berlin" }) + "T12:00:00Z").getUTCDay() + 6) % 7) + 1, wk = dow <= 5;
@@ -2335,10 +2337,10 @@ function connList(list) {
     const L = c.legs, first = L[0], lastL = L[L.length - 1], dep = first.from.plan;
     const late = Math.round((Date.parse(first.from.rt || c.dep || first.from.plan) - Date.parse(first.from.plan)) / MIN), arrLate = Math.round((Date.parse(lastL.to.rt || lastL.to.plan) - Date.parse(lastL.to.plan)) / MIN);
     const mine = sameTrains(c, W?.fav), cur = R && isRef(c, R);
-    const gaps = L.slice(1).map((l, k) => ({ at: L[k].to.name, g: Math.round((Date.parse(l.from.plan) - Date.parse(L[k].to.plan)) / MIN), sit: same(l.label, L[k].label) }));
+    const gaps = L.slice(1).map((l, k) => ({ at: L[k].to.name, g: Math.round((Date.parse(l.from.plan) - Date.parse(L[k].to.plan)) / MIN), w: L[k].walk || 0, sit: same(l.label, L[k].label) }));
     if (K && ph === "pre") gaps.push({ at: K.first.at.name, g: Math.round((Date.parse(K.first.dep) - Date.parse(lastL.to.plan)) / MIN), sit: same(lastL.label, K.first.label) });
     if (K && ph === "post") gaps.push({ at: K.last.to, g: Math.round((Date.parse(first.from.plan) - Date.parse(K.last.arr)) / MIN), sit: same(first.label, K.last.label) });
-    const real = gaps.filter(x => !x.sit), tight = real.sort((a, b) => a.g - b.g)[0], sitG = gaps.find(x => x.sit);
+    const real = gaps.filter(x => !x.sit), tight = real.sort((a, b) => (a.g - (a.w || 0) * 0.8) - (b.g - (b.w || 0) * 0.8))[0], sitG = gaps.find(x => x.sit);
     // ganze Fahrt zeigen – mit den festen Zügen (wie bisher) und dem schon gewählten Teil
     const keptL = K ? R.legs.slice(K.a, K.b + 1).map(x => esc(x.label)) : [];
     const before = ph === "post" ? (W.preLegs ? W.preLegs.map(l => esc(l.label)) : R.legs.slice(0, K.a).map(x => esc(x.label))) : [];
@@ -2360,7 +2362,7 @@ function connList(list) {
       <span class="t">${hm(tripDep)}${!ph || ph === "none" ? dTag(late) : ""} → ${hm(arr)}${!ph || ph === "none" ? dTag(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
       <span class="pl">${dur(mins)}</span>
       <span class="d" style="grid-column:1/3">${nT ? `${nT} Umstieg${nT > 1 ? "e" : ""} · ` : "direkt · "}${labels.join(" → ")}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>
-      ${sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at)}${real.length > 1 ? ` <span class="muted">(knappster)</span>` : ""}</span>` : ""}
+      ${sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w)}${real.length > 1 ? ` <span class="muted">(knappster)</span>` : ""}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
       ${band}
     </div></button></li>`; }).join("")}</ul>`;
@@ -2848,7 +2850,7 @@ function renderWizard() {
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Nach dem Anlegen zeige ich dir Verbindungen, die etwas früher losfahren oder mehr Luft haben, und beobachte sie mit.</div>` : ""}
-      <div class="card"><ol class="tl">${W.legs.map((l, i) => `${i ? `<li class="xfer-note small">${gapTag(Math.round((Date.parse(l.from.plan) - Date.parse(W.legs[i - 1].to.plan)) / MIN), W.editId ? W.minT : MINT, W.legs[i - 1].to.name)}</li>` : ""}<li><span class="dot"></span><div class="stop">${esc(l.from.name)} → ${esc(l.to.name)}</div>
+      <div class="card"><ol class="tl">${W.legs.map((l, i) => `${i ? `<li class="xfer-note small">${gapTag(Math.round((Date.parse(l.from.plan) - Date.parse(W.legs[i - 1].to.plan)) / MIN), W.editId ? W.minT : MINT, W.legs[i - 1].to.name, false, W.legs[i - 1].walk || 0)}</li>` : ""}<li><span class="dot"></span><div class="stop">${esc(l.from.name)} → ${esc(l.to.name)}</div>
         <div class="when"><span class="lbadge">${esc(l.label)}</span> ab ${hm(l.from.plan)}${l.from.platform ? ` · ${esc(platWord(l, l.from.platform))}` : ""} · an ${l.to.estimated ? "≈" : ""}${hm(l.to.plan)}${l.to.platform ? ` · ${esc(platWord(l, l.to.platform))}` : ""}</div>
         ${l.kept ? `<div class="small"><b>wie bisher</b></div>` : l.jid || l.tid ? "" : `<div class="small muted">Live-Zeiten, soweit der Verkehrsbetrieb sie liefert</div>`}</li>`).join("")}</ol></div>
       ${repeatBlock()}${pushTick()}
