@@ -140,6 +140,14 @@ export async function planB(env, trip, v, k, now) {
     before || !curLeg ? [] : connections(env, fromEva, finalEva, curV.arr.plan - MIN, 0).catch(() => []),
   ]);
   const sameTrain = l => { const n = s => String(s || "").replace(/\D/g, ""); return (n(l.num) && n(l.num) === n(curLeg.label)) || l.label.replace(/\s/g, "") === curLeg.label.replace(/\s/g, ""); };
+  // Teilstrecken: nur bis zu einem späteren Zug deines Plans anders fahren und dort wieder einsteigen
+  // (z. B. einen Zug früher zum Umsteigebahnhof oder den knappen Umstieg mit einem Regionalzug umgehen)
+  const rejoins = await rejoinAlts(env, trip, v, fromEva, fromMs, before ? 1 : k + 2, own, before).catch(e => { console.log("Teilstrecken:", e.message); return []; });
+  // Wenige Treffer? Dann im nächsten Zeitfenster weitersuchen
+  if (normal.length && normal.length < 4) {
+    const lastDep = Math.max(...normal.map(c => Date.parse(c.legs[0].from.plan)));
+    normal.push(...await connections(env, fromEva, finalEva, lastDep + MIN, own).catch(() => []));
+  }
   const stay = stayList.find(c => c.legs.length && sameTrain(c.legs[0]) && !c.legs.some(l => l.cancelled));
   const seen = new Set(), all = [];
   for (const c of [...roomy, ...normal]) {
@@ -148,11 +156,14 @@ export async function planB(env, trip, v, k, now) {
     if (stay && sameTrain(c.legs[0])) continue;
     seen.add(key); all.push({ c, arr: rtOf(c.legs[c.legs.length - 1].to), minGap: minGapOf(c.legs) });
   }
+  // Gleicher Zug fährt auch direkt durch? Dann ist die Teilstrecke nur beim Sparpreis interessant (dein gebuchter Fernzug bleibt)
+  for (const x of rejoins) { const key = x.c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|"); if (key === current) continue;
+    if (!seen.has(key) || trip.ticket === "spar") { seen.add(key); all.push(x); } }
   // Zeiten mit Echtzeit (falls bekannt), damit der Vergleich mit „Dein Plan“ fair ist
-  const mk = (x, kind) => ({ kind, from: before ? "start" : k, at: before ? v.legs[0].dep.name : t.at, label: x.c.legs.map(l => l.label).join(" → "), transfers: x.c.transfers,
+  const mk = (x, kind) => ({ kind, from: before ? "start" : k, at: before ? v.legs[0].dep.name : t.at, label: x.c.legs.map(l => l.label).join(" → ") + (x.until != null ? ` → ${x.joinLabel}` : ""), transfers: x.c.transfers,
     dep: new Date(rtOf(x.c.legs[0].from)).toISOString(), depPlan: x.c.legs[0].from.plan, depPl: x.c.legs[0].from.track || "",
-    arr: new Date(x.arr).toISOString(), arrPlan: x.c.legs[x.c.legs.length - 1].to.plan, minGap: Number.isFinite(x.minGap) ? x.minGap : null,
-    toName: (last.to.name || "").replace(/\s*\(tief\)$/i, ""), legs: x.c.legs });
+    arr: new Date(x.arr).toISOString(), arrPlan: x.arrPlan || x.c.legs[x.c.legs.length - 1].to.plan, minGap: Number.isFinite(x.minGap) ? x.minGap : null,
+    toName: (last.to.name || "").replace(/\s*\(tief\)$/i, ""), legs: x.c.legs, ...(x.reach ? { reach: x.reach, until: x.until, joinLabel: x.joinLabel } : {}) });
   const out = [];
   // Sitzen bleiben: Ankunft mindestens mit der aktuellen Verspätung des eigenen Zugs
   if (stay) {
@@ -161,8 +172,8 @@ export async function planB(env, trip, v, k, now) {
   }
   // Plan geht nicht mehr (Ausfall/Anschluss weg): einfach die nächsten Möglichkeiten nach Ankunft – ein Vergleich mit dem kaputten Plan wäre irreführend
   if (t.status === "LOST") {
-    for (const x of all.filter(x => x.minGap >= Math.max(own, 2) || x.minGap === Infinity).sort((a, b) => a.arr - b.arr).slice(0, 3 - out.length)) out.push(mk(x, "next"));
-    const res0 = out.slice(0, 3), replaced0 = before ? trip.legs : trip.legs.slice(k + 1);
+    for (const x of all.filter(x => x.minGap >= Math.max(own, 2) || x.minGap === Infinity).sort((a, b) => a.arr - b.arr).slice(0, 4 - out.length)) out.push(mk(x, x.reach ? "rejoin" : "next"));
+    const res0 = out.slice(0, 4), replaced0 = before ? trip.legs : trip.legs.slice(k + 1);
     for (const a of res0) a.zb = a.kind === "stay" ? replaced0.some(l => l.label !== curLeg.label && isFVLeg(l)) : changesFV(replaced0, a.legs);
     await watchAlts(env, res0, now, own).catch(e => console.log("Alternativen beobachten:", e.message));
     return res0;
@@ -176,7 +187,12 @@ export async function planB(env, trip, v, k, now) {
   // Später: nächste entspannte Möglichkeit, falls der Plan kippt
   const later = all.filter(x => x !== safer && x !== faster && x.arr > curArr + 2 * MIN).sort((a, b) => a.arr - b.arr)[0];
   if (later) out.push(mk(later, "later"));
-  const res = out.slice(0, 3);
+  // Teilstrecke zurück in deinen Plan: gleiche Ankunft, aber der knappe Umstieg fällt weg – immer mit anbieten
+  const rj = all.filter(x => x.reach && !out.some(o => o.legs === x.c.legs) && x.arr <= curArr + 2 * MIN).sort((a, b) => b.minGap - a.minGap)[0];
+  if (rj) out.splice(Math.min(out.length, 1), 0, mk(rj, "rejoin"));
+  // Noch Platz? Die übrigen Möglichkeiten nach Ankunft auffüllen, statt nichts zu zeigen
+  for (const x of all.filter(x => !out.some(o => o.legs === x.c.legs) && (x.minGap >= Math.max(own, 2) || x.minGap === Infinity)).sort((a, b) => a.arr - b.arr)) { if (out.length >= 4) break; out.push(mk(x, x.arr < curArr - 2 * MIN ? "faster" : "later")); }
+  const res = out.slice(0, 4);
   const replaced = before ? trip.legs : trip.legs.slice(k + 1);
   for (const a of res) a.zb = a.kind === "stay" ? replaced.some(l => l.label !== curLeg.label && isFVLeg(l)) : changesFV(replaced, a.legs);
   // Live mitbeobachten kostet Abfragen – nur, wenn es wirklich eng wird (gelb/rot)
@@ -239,6 +255,10 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
     // unterwegs: fährt dein Zug selbst weiter? (Suche ab seiner geplanten Ankunft, sonst wäre er schon „weg“)
     mode === "next" && !waiting ? connections(env, here, to, v.legs[ci].arr.plan - MIN, 0).catch(() => []) : [],
   ]);
+  if (normal.length && normal.length < 4) {   // wenige Treffer: im nächsten Zeitfenster weitersuchen
+    const lastDep = Math.max(...normal.map(c => Date.parse(c.legs[0].from.plan)));
+    normal.push(...await connections(env, here, to, lastDep + MIN, own).catch(() => []));
+  }
   const curLbl = trip.legs[ci]?.label.replace(/\s/g, "");
   const stays = stayList.filter(c => c.legs[0]?.label.replace(/\s/g, "") === curLbl).map(c => {
     // Ankunft mindestens mit der aktuellen Verspätung deines Zugs
@@ -272,6 +292,31 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
     toName, legs: c.legs }));
   for (const a of out) a.zb = changesFV(rest, a.legs);
   await watchAlts(env, out, now, own).catch(e => console.log("Standort beobachten:", e.message));
+  return out;
+}
+
+// Teilstrecken-Suche: von „from“ zu einem späteren Abfahrtsbahnhof r deines Plans, rechtzeitig vor dessen Zug –
+// danach geht es mit deinen gebuchten Zügen weiter (gut für den Sparpreis, die Fernzüge bleiben gleich).
+async function rejoinAlts(env, trip, v, fromPt, fromMs, r0, own, before) {
+  const n = trip.legs.length, out = [], need = Math.max(own, 3) * MIN;
+  const rs = []; for (let r = Math.max(1, r0); r < n && rs.length < 3; r++) if (trip.legs[r].from.eva || trip.legs[r].from.lat != null) rs.push(r);
+  await Promise.all(rs.map(async r => {
+    const L = trip.legs[r], vr = v.legs[r];
+    if (vr.dep.cancelled || v.legs.slice(r).some(x => x.dep.cancelled || x.arr.cancelled)) return;
+    // Rest deines Plans muss selbst noch klappen (spätere Umstiege nicht schon verloren)
+    if (v.transfers.slice(r).some(t => t.status === "LOST")) return;
+    const to = placeOf(L.from); if (!to || (fromPt.eva && to.eva === fromPt.eva)) return;
+    const deadline = vr.dep.rt - need;
+    if (deadline <= fromMs) return;
+    const cs = await connections(env, fromPt, to, fromMs, own).catch(e => { console.log("Teilstrecke:", e.message); return []; });
+    const ok = cs.filter(c => c.legs.length && !c.legs.some(l => l.cancelled) && rtOf(c.legs[c.legs.length - 1].to) <= deadline
+      && !c.legs.some(l => l.label.replace(/\s/g, "") === L.label.replace(/\s/g, "")))
+      .sort((a, b) => Date.parse(b.legs[0].from.plan) - Date.parse(a.legs[0].from.plan));
+    const junction = c => Math.round((vr.dep.rt - rtOf(c.legs[c.legs.length - 1].to)) / MIN);
+    for (const c of ok.slice(0, 2)) out.push({ c: { legs: c.legs, transfers: c.legs.length - 1 + (n - r), dep: c.legs[0].from.plan }, arr: v.legs[n - 1].arr.rt,
+      minGap: Math.min(minGapOf(c.legs), junction(c)), until: r, joinLabel: L.label, arrPlan: trip.legs[n - 1].to.plan,
+      reach: `${L.label} in ${String(L.from.name || "").replace(/\s*\(tief\)$/i, "")} erreicht (${junction(c)} Min. Zeit) – ab da wie geplant` });
+  }));
   return out;
 }
 

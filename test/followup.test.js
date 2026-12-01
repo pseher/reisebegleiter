@@ -222,3 +222,22 @@ test("Einlesen: Bushaltestellen wie „Bahnhof, Nauen“ werden dem richtigen Or
   assert.equal(station("Markt, Nauen"), null);
   assert.equal(station("Berlin Hbf (tief)")?.name, "Berlin Hbf");
 });
+
+test("Plan B mit Teilstrecke: früher zum Umsteigebahnhof, dann wie geplant weiter", async () => {
+  const t = mockTrip(); t.ticket = "spar";
+  t.legs.forEach(l => (l.minT = 18));   // eigener Umstieg 18 Min. – geplant sind nur 17
+  const now = H - 60 * MIN, v = evaluate(t, now);
+  const alts = await planB(env, t, v, 0, now);
+  const rj = alts.find(a => a.kind === "rejoin");
+  assert.ok(rj, JSON.stringify(alts.map(a => a.kind + " " + a.label)));
+  assert.equal(rj.until, 1);
+  assert.match(rj.label, new RegExp(`→ ICE ${1600 + hh}$`));
+  assert.match(rj.reach, /erreicht .* wie geplant/);
+  assert.ok(rj.minGap >= 18);
+  assert.equal(rj.zb, true, "anderer ICE auf der ersten Teilstrecke: Zugbindung ehrlich melden");
+  // übernehmen: neue Teilstrecke + dein gebuchter Zug
+  t.state = { alt: { 0: alts } };
+  await adopt(env, t, 0, alts.indexOf(rj));
+  assert.equal(t.legs[t.legs.length - 1].label, `ICE ${1600 + hh}`);
+  assert.equal(t.legs.length, 2);
+});
