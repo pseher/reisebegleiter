@@ -1094,8 +1094,9 @@ function planBCard(t) {
     else if (g != null) out.push(g < Math.max(need, 3) ? { bad: 1, t: `Umstieg auch knapp: ${g} Min.` }
       : { ok: 1, t: `${g} Min. zum Umsteigen${!lost && pg != null && g > pg ? ` statt ${pg < 0 ? "zu spät" : `nur ${pg} Min.`}` : ""}` });
     if (w?.cancelled) out.push({ bad: 1, t: "Fällt aus" });
-    else if (w?.live && w.ok && !w.legs?.some(l => l.delay >= 3)) out.push({ ok: 1, t: "Live geprüft: pünktlich" });
-    else if (w?.live && w.ok) { const dl = Math.max(0, ...(w.legs || []).map(l => l.delay || 0)); out.push({ bad: 1, t: n ? `Live: ${dl} Min. verspätet, Umstieg passt trotzdem` : `Live: ${dl} Min. verspätet` }); }
+    else if (w?.live && w.ok && !w.legs?.some(l => l.delay >= 1)) out.push({ ok: 1, t: "Live geprüft: pünktlich" });
+    // gleiche Regel wie überall: bis +3 Min. neutral, ab +4 Min. Warnung
+    else if (w?.live && w.ok) { const dl = Math.max(0, ...(w.legs || []).map(l => l.delay || 0)); out.push({ [dl >= 4 ? "bad" : "muted"]: 1, t: n ? `Live: +${dl} Min., Umstieg passt trotzdem` : `Live: +${dl} Min.` }); }
     else out.push({ muted: 1, t: "Nur Fahrplan – noch ohne Live-Daten" });
     if (zbOn && a.zb) out.push({ bad: 1, t: "Sparpreis gilt hier evtl. nicht" });
     return out.slice(0, 3); };

@@ -917,3 +917,4 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .route-card .pf-wrap:has(.swap-btn) .pf { padding-right: 44px; }
 .qrow.in { margin: 8px 0 0; }
 .route-card > .pf-wrap + .pf-wrap, .route-card > .pf-wrap + .qrow + .pf-wrap { border-top: 0 !important; }
+.ch-x { display: block; line-height: 1.45; } .ch-x .ic { margin-right: 4px; }

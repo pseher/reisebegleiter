@@ -23,7 +23,7 @@
   <style>main.legal { max-width: 720px; margin: 0 auto; padding: 16px 18px 40px; line-height: 1.55; } main.legal h2 { font-size: 18px; margin: 22px 0 6px; } main.legal p, main.legal li { color: var(--ink); } main.legal ul { padding-left: 20px; } main.legal a { color: var(--accent); } main.legal .lead { font-size: 18px; } main.legal blockquote { margin: 14px 0; padding: 10px 14px; border-left: 4px solid var(--accent); background: var(--card); border-radius: 0 12px 12px 0; } main.legal dl { margin: 8px 0; } main.legal dt { font-weight: 700; margin-top: 14px; } main.legal dd { margin: 2px 0 0; } main.legal .sig { margin-top: 26px; font-style: italic; }
   main.legal .big { font-size: 22px; font-weight: 800; line-height: 1.3; margin: 28px 0 10px; }
   main.legal .qs { list-style: none; padding: 0; margin: 10px 0 14px; } main.legal .qs li { padding: 8px 12px; margin: 6px 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; font-weight: 600; }
-  main.legal .opts { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 8px; } main.legal .opts li { display: flex; gap: 10px; align-items: baseline; } main.legal .opts b { flex: 0 0 26px; text-align: center; }
+  main.legal .pbl { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 8px; } main.legal .pbl li { display: flex; gap: 10px; align-items: baseline; } main.legal .pbl b { flex: 0 0 26px; text-align: center; }
   main.legal .note { background: var(--ok-bg); border-radius: 12px; padding: 10px 14px; margin: 12px 0; }
   main.legal p { margin: 0 0 12px; } main.legal figure.vid { margin: 16px auto 20px; max-width: 340px; text-align: center; } main.legal figure.vid video { width: 100%; aspect-ratio: 9 / 16; border-radius: 18px; background: #0f2a3d; display: block; } main.legal figure.vid figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; }</style>
   <script>try { const t = localStorage.getItem("rb_theme"); if (t && t !== "auto") document.documentElement.dataset.theme = t; } catch {}</script>
@@ -33,8 +33,8 @@
   <main class="legal">
     <h1>Über Umstiegsheld</h1>
     <p class="lead">Wie ein Blitzerfoto zu einer App wurde.</p>
-    <figure class="vid"><video controls playsinline preload="none" poster="/video/poster.jpg" src="/video/umstiegsheld.mp4" aria-label="Umstiegsheld in 48 Sekunden"></video>
-      <figcaption>Umstiegsheld in 48 Sekunden</figcaption></figure>
+    <figure class="vid"><video controls playsinline preload="none" poster="/video/poster.jpg?v=2" src="/video/umstiegsheld.mp4?v=2" aria-label="Umstiegsheld in 49 Sekunden"></video>
+      <figcaption>Umstiegsheld in 49 Sekunden</figcaption></figure>
 
     <p>Ich bin Peter, wohne in Berlin und bin – sagen wir es freundlich – ein Mensch, der gern zügig ankommt.</p>
     <p>Etwas zu zügig, fand irgendwann auch die Bußgeldstelle. Seitdem macht mein Führerschein Urlaub. Ohne mich.</p>
@@ -69,17 +69,17 @@
 
     <h2>Was Umstiegsheld macht</h2>
     <p>Umstiegsheld behält deine Fahrt im Blick – mit Echtzeitdaten und deinem persönlichen Umstiegstempo.</p>
-    <p class="note">Solange alles läuft, hörst du nichts. Du sollst ja schließlich deinen Kaffee trinken. ☕</p>
+    <p class="note">Solange alles läuft, hörst du nichts. Du sollst ja schließlich deinen Kaffee trinken.</p>
     <p>Wird ein Anschluss knapp, fällt ein Zug aus oder wechselt das Gleis, meldet sich die App sofort und zeigt dir den besten Plan B:</p>
-    <ul class="opts">
-      <li><b>💺</b><span>ob du sitzen bleiben kannst,</span></li>
-      <li><b>🚪</b><span>wo sich der Ausstieg lohnt,</span></li>
-      <li><b>🚌</b><span>welcher Bus übernimmt</span></li>
-      <li><b>🎫</b><span>und ob dein Sparpreis gültig bleibt.</span></li>
+    <ul class="pbl">
+      <li><b><svg viewBox="0 0 24 24" aria-hidden="true" style="width:22px;height:22px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-5px"><path d="M7 4v9a2 2 0 0 0 2 2h7l2 5M7 13h9"/><path d="M5 20h6"/></svg></b><span>ob du sitzen bleiben kannst,</span></li>
+      <li><b><svg viewBox="0 0 24 24" aria-hidden="true" style="width:22px;height:22px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-5px"><path d="M5 21V4a1 1 0 0 1 1-1h9v18M3 21h18M15 12h-2"/><path d="M15 5l4 1v15"/></svg></b><span>wo sich der Ausstieg lohnt,</span></li>
+      <li><b><svg viewBox="0 0 24 24" aria-hidden="true" style="width:22px;height:22px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-5px"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v3M16 18v3"/><circle cx="8" cy="14.5" r=".8"/><circle cx="16" cy="14.5" r=".8"/></svg></b><span>welcher Bus übernimmt</span></li>
+      <li><b><svg viewBox="0 0 24 24" aria-hidden="true" style="width:22px;height:22px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-5px"><path d="M3 7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v3a2 2 0 0 0 0 4v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg></b><span>und ob dein Sparpreis gültig bleibt.</span></li>
     </ul>
     <p>Die beste Option ist markiert. <b>Du musst nur noch tippen.</b></p>
 
-    <p>Und weil der Rückweg genauso zählt wie der Hinweg, legst du deine Pendelstrecken einfach einmal an – zur Arbeit, zur Uni oder zum Training.</p>
+    <p>Und weil der Rückweg genauso zählt wie der Hinweg, legst du deine Pendelstrecken einfach einmal an – zur Arbeit, zur Uni oder zum Training. Wer wechselnde Dienste hat, bündelt die Zeiten zu Paketen wie „Früh“ und „Spät“ und ordnet sie den Tagen zu.</p>
     <p>An jedem Fahrtag denkt Umstiegsheld dann von selbst mit, morgens wie abends.</p>
 
     <h2>Kein Bahn-Bashing. Versprochen.</h2>
