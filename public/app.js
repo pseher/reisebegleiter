@@ -2,6 +2,31 @@
 const $app = document.getElementById("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const hm = iso => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+// Eine Symbolfamilie (24er Raster, Strich 1,8) für alle Bedienelemente – Emojis nur dort, wo Nutzer sie selbst wählen (Meine Orte)
+const ICONS = {
+  plus: '<path d="M12 5v14M5 12h14"/>', repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
+  ticket: '<path d="M3 7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v3a2 2 0 0 0 0 4v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/>',
+  locate: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  share: '<path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.5 12h12l2-8H6"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>', trash: '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
+  more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  alt: '<path d="M4 8h14l-4-4"/><path d="M20 16H6l4 4"/>', swap: '<path d="M7 4v16M3 8l4-4 4 4"/><path d="M17 20V4M13 16l4 4 4-4"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  bed: '<path d="M3 19V6M3 15h18v4M21 15v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11.5" r="1.8"/>', arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  warn: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>', calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  walk: '<circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 2 2v4M8 12l2-4 3 1 2 3h3M10 8l-2 4"/>', car: '<path d="M5 16v-5l2-5h10l2 5v5M3 16h18M7 16v2M17 16v2M5 11h14"/>',
+  thumb: '<path d="M7 11v9H4v-9z"/><path d="M7 11l4-8a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 16.8 20H7"/>',
+  out: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+  check: '<path d="M5 12l4 4 10-10"/>', pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+};
+const ic = (n, cls = "") => `<svg class="ic${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
+// Verspätung ruhig zeigen: bis +3 grau, ab +4 orange; Rot bleibt für Ausfall und gefährdete Anschlüsse
+const dCls = d => (d >= 4 ? "dly" : "dly0");
+const dTag = d => (d >= 1 ? ` <span class="${dCls(d)}" title="${d} Min. später">+${d}</span>` : d <= -2 ? ` <span class="dly0" title="${-d} Min. früher">−${-d}</span>` : "");
 const MIN = 60e3;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -160,7 +185,8 @@ const saveW = () => { try { if (view === "add" && W && !W.busy) sessionStorage.s
 
 // ---------- Darstellung ----------
 let openId = null, sheetId = null, openLeg = null, flash = "";
-function render() { render0(); syncHistory(); saveW(); headerBack(); markScreen(); }
+let HOME = false;   // Startseite: nur dort die ausführliche Fußzeile mit allen Links
+function render() { HOME = false; render0(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
 // Schutz vor Doppeltipp: Wechselt der Bildschirm, zählt ein Tipp in den ersten 350 ms nicht (sonst trifft der zweite Tipp den Knopf, der jetzt dort liegt)
 let SCREEN_AT = 0, SCREEN_SIG = "";
 function markScreen() { const sig = `${view}|${W?.step || ""}|${W?.preDone ? 2 : 1}|${openId || ""}|${sheetId || ""}`; if (sig !== SCREEN_SIG) { SCREEN_SIG = sig; SCREEN_AT = Date.now(); } }
@@ -204,8 +230,8 @@ function drawHelp() {
     <button class="btn big-btn" data-hgo ${H.busy ? "disabled" : ""} style="margin-top:8px">${H.busy ? "Einen Moment …" : "Frage stellen"}</button>
     ${H.err ? `<div class="help-ans err">${esc(H.err)}</div>` : ""}
     ${a ? `<div class="help-ans">${esc(a.a)}</div>
-      ${a.id && !H.rated ? `<div class="help-rate"><span>Hat das geholfen?</span><button class="btn sec mini" data-hr="1">👍 Ja</button><button class="btn sec mini" data-hr="0">Nein</button></div>` : ""}
-      ${H.rated === "yes" ? `<p class="small muted">Danke! 🙂</p>` : ""}
+      ${a.id && !H.rated ? `<div class="help-rate"><span>Hat das geholfen?</span><button class="btn sec mini" data-hr="1">${ic("thumb", "i-in")} Ja</button><button class="btn sec mini" data-hr="0">Nein</button></div>` : ""}
+      ${H.rated === "yes" ? `<p class="small muted">Danke!</p>` : ""}
       ${H.rated === "no" && !H.sent ? `<p class="small" style="margin:8px 0 6px">Dann schick die Frage an Umstiegsheld – sie wird für die nächsten Updates berücksichtigt.</p>
         <textarea id="hNote" maxlength="1000" rows="2" placeholder="Was fehlt dir noch? (freiwillig)"></textarea>
         <button class="btn sec" data-hsend style="margin-top:6px">An Umstiegsheld senden</button>` : ""}
@@ -240,7 +266,7 @@ document.getElementById("hdrBack")?.addEventListener("click", () => { if (guard)
 const flashBox = () => offlineBox() + flashBox0();
 let SHARE_AFTER = null;   // Fahrt gerade geändert: neue Ankunft gleich teilen können
 const flashBox0 = () => pushBox() + (() => { if (!flash) return ""; const f = flash, sh = SHARE_AFTER && openId === SHARE_AFTER ? SHARE_AFTER : null; flash = ""; SHARE_AFTER = null;
-  return `<div class="banner ok small" role="status">${esc(f)}${sh ? ` <button class="btn sec small-btn share-after" data-share="${esc(sh)}">↗ Neue Ankunft teilen</button>` : ""}</div>`; })();
+  return `<div class="banner ok small" role="status">${esc(f)}${sh ? ` <button class="btn sec small-btn share-after" data-share="${esc(sh)}">${ic("share", "i-in")} Neue Ankunft teilen</button>` : ""}</div>`; })();
 // Meldung, während die App offen ist: hier oben statt als Benachrichtigung (bleibt 2 Min. oder bis ✕)
 let PUSH_NOTE = null;
 const pushBox = () => { const n = PUSH_NOTE; if (!n || Date.now() - n.at > 120e3) return "";
@@ -286,9 +312,9 @@ const day = iso => new Date(iso).toLocaleDateString("de-DE", { weekday: "short",
 const inMin = iso => { const m = Math.round((Date.parse(iso) - Date.now()) / MIN);
   if (m >= 18 * 60) return sameDay(Date.parse(iso), Date.now() + 864e5) ? "morgen" : `am ${new Date(iso).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}`;
   return m <= 0 ? "jetzt" : m < 60 ? `in ${m} Min.` : `in ${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60} Min.` : ""}`; };
-const lateTag = d => (d >= 1 ? ` <span class="late" title="${d} Min. später">+${d}</span>` : "");
+const lateTag = d => dTag(d);
 // Im großen „nächster Schritt“: neue Zeit groß, darunter in Worten „13 Min. später, geplant 22:10“
-const lateLine = (d, plan) => (d >= 1 ? `<div class="small"><span class="late">${d} Min. später</span> <span class="muted">· geplant ${hm(plan)}</span></div>` : "");
+const lateLine = (d, plan) => (d >= 1 ? `<div class="small"><span class="${dCls(d)}">+${d} Min.</span> <span class="muted">· geplant ${hm(plan)}</span></div>` : "");
 // Bus/Tram/Fähre halten an Steigen, Züge an Gleisen
 const isStreet = l => /BUS|TRAM|COACH|FERRY/i.test(l?.mode || "") || /^(Bus|Tram|STR|Fähre|ALT|AST)\b/i.test(String(l?.label || "").trim());
 const platWord = (l, p) => (!p ? "" : isStreet(l) ? `Steig ${String(p).replace(/^(Pos\.?|Position|Steig|Bstg\.?)\s*/i, "")}` : `Gleis ${p}`);
@@ -297,6 +323,7 @@ const route = t => `${esc(t.legs[0].dep.name)} → ${esc(t.legs[t.legs.length - 
 
 // Liste bei mehreren Reisen
 function renderList(active) {
+  HOME = true;
   const fresh = !active.length && !ROUTINES.length;
   // „Jetzt“: die laufende oder nächste Fahrt der kommenden Stunden
   const now = Date.now(), cur = active.filter(t => t.phase !== "done" && (t.phase === "enroute" || Date.parse(t.legs[0].dep.rt) - now < 6 * 3600e3
@@ -327,10 +354,10 @@ function renderList(active) {
   const grouped = list => list.map((x, i) => `${!i || dayHead(list[i - 1]) !== dayHead(x) ? `<li class="day-sub">${esc(dayHead(x))}</li>` : ""}${row(x)}`).join("");
   const row = x => x.pend
     ? `<li class="crow-li"><button data-ropenr="${x.r.id}" class="crow pend"><span class="sdot d-pend"></span>
-      <span class="tr-main"><b>${x.r.win ? `${esc(x.r.win[0])}–${esc(x.r.win[1])}` : x.r.next.arrBy ? `an ${esc(x.r.next.arrBy)}` : x.r.week ? `ab ${esc(x.r.next.time || hm(x.r.next.at))}` : hm(x.r.next.at)} ↻ ${esc(x.r.name)}${x.r.pkg ? ` → ${esc(cleanStop(x.r.to))}` : ""}</b>${x.r.win ? `<span class="muted small">eine Fahrt in diesem Zeitfenster</span>` : x.r.next.arrBy ? `<span class="muted small">Verbindung zur Ankunft suche ich kurz vorher</span>` : ""}</span>
+      <span class="tr-main"><b>${x.r.win ? `${esc(x.r.win[0])}–${esc(x.r.win[1])}` : x.r.next.arrBy ? `an ${esc(x.r.next.arrBy)}` : x.r.week ? `ab ${esc(x.r.next.time || hm(x.r.next.at))}` : hm(x.r.next.at)} ${ic("repeat", "i-in")} ${esc(x.r.name)}${x.r.pkg ? ` → ${esc(cleanStop(x.r.to))}` : ""}</b>${x.r.win ? `<span class="muted small">eine Fahrt in diesem Zeitfenster</span>` : x.r.next.arrBy ? `<span class="muted small">Verbindung zur Ankunft suche ich kurz vorher</span>` : ""}</span>
       <span class="tr-state small">${pendText(x.r)}</span></button></li>`
     : `<li class="crow-li"><button data-open="${x.t.id}" class="crow"><span class="sdot d-${planOnly(x.t) ? "PLAN" : x.t.status}"></span>
-      <span class="tr-main"><b>${hm(x.t.legs[0].dep.rt)} ${x.t.follow === true ? "👀 " : ""}${x.t.rname ? `↻ ${esc(x.t.rname)}` : `${esc(cleanStop(x.t.legs[0].dep.name))} → ${esc(cleanStop(x.t.legs[x.t.legs.length - 1].arr.name))}`}</b></span>
+      <span class="tr-main"><b>${hm(x.t.legs[0].dep.rt)} ${x.t.follow === true ? `${ic("eye", "i-in")} ` : ""}${x.t.rname ? `${ic("repeat", "i-in")} ${esc(x.t.rname)}` : `${esc(cleanStop(x.t.legs[0].dep.name))} → ${esc(cleanStop(x.t.legs[x.t.legs.length - 1].arr.name))}`}</b></span>
       <span class="tr-state small">${esc(listState(x.t))}</span></button></li>`;
   // Alte Adresse (…workers.dev): Hinweis auf den Umzug mit Anleitung zum Mitnehmen
   const moved = /workers\.dev$/.test(location.hostname) ? `<section class="card move"><div class="k">Neue Adresse</div>
@@ -338,14 +365,15 @@ function renderList(active) {
       <ol class="small" style="margin:0 0 10px;padding-left:20px"><li>Hier: Einstellungen → „Gerät hinzufügen“ → Code anzeigen.</li><li>umstiegsheld.de öffnen → Einstellungen → „Code eingeben“.</li><li>Dort Mitteilungen erlauben und die App neu zum Startbildschirm hinzufügen.</li></ol>
       <div class="row"><button class="btn sec small-btn" data-go="settings">Code anzeigen</button><a class="btn small-btn" href="https://umstiegsheld.de/" target="_blank" rel="noopener">umstiegsheld.de öffnen</a></div></section>` : "";
   $app.innerHTML = `${flashBox()}${moved}
-    ${fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>` : ""}
+    ${fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>
+      <ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>` : ""}
     ${nowShown.map((t, i) => jetztCard(t, i > 0 || nowList.length > 1)).join("")}
     ${nowList.length > 3 ? `<button class="link small now-more" data-nowmore>${NOW_MORE ? "Weniger zeigen" : `+ ${nowList.length - 3} weitere jetzt`}</button>` : ""}
     ${tiles(cur, nowShown)}
     ${fresh && isIOS ? iosFirst() : iosCard()}
     ${soon.length ? `<div class="sec-row"><span>Demnächst</span></div><ul class="trips compact">${grouped(soon)}</ul>` : ""}
-    ${later.length ? `<div class="sec-row"><span>Später · ${later.length} ${later.length === 1 ? "Fahrt" : "Fahrten"}</span><button class="link" data-later>${LATER_OPEN ? "Weniger" : "Zeigen ›"}</button></div>
-      ${LATER_OPEN ? `<p class="small muted" style="margin:-4px 2px 6px">Live geprüft wird ab ca. 3 Std. vor der Abfahrt – dann erscheinen sie oben.</p><ul class="trips compact">${grouped(later)}</ul>` : ""}` : ""}
+    ${later.length ? `<div class="sec-row"><span>Später · ${later.length} ${later.length === 1 ? "Fahrt" : "Fahrten"}</span>${later.length > 2 ? `<button class="link" data-later>${LATER_OPEN ? "Weniger" : `Alle ${later.length} zeigen ›`}</button>` : ""}</div>
+      <ul class="trips compact">${grouped(LATER_OPEN ? later : later.slice(0, 2))}</ul>${LATER_OPEN || later.length <= 2 ? `<p class="small muted" style="margin:2px 2px 6px">Live geprüft wird ab ca. 3 Std. vor der Abfahrt.</p>` : ""}` : ""}
     ${pendL.length ? `<div class="sec-row"><span>Regelmäßige Fahrten demnächst · ${pendL.length}</span><button class="link" data-pendopen>${PEND_OPEN ? "Weniger" : "Zeigen ›"}</button></div>
       ${PEND_OPEN ? `<ul class="trips compact">${grouped(pendL)}</ul>` : ""}` : ""}
     ${fresh && isIOS ? "" : hintCard()}
@@ -370,8 +398,8 @@ function renderRoutines() {
   $app.innerHTML = `${flashBox()}<h1>Regelmäßige Fahrten</h1>
     <p class="muted small" style="margin-top:0">An jedem Fahrtag lege ich die Fahrt vorher an und sag dir Bescheid, wenn etwas nicht klappt. Zwei Möglichkeiten:</p>
     <div class="choose2">
-      <button class="choose" data-regstart><b>↻ Fester Weg</b><span>Ein Weg, immer zur selben Zeit – z. B. Arbeitsweg Mo–Fr um 7:30.</span><em>＋ Anlegen</em></button>
-      <button class="choose" data-pkstart><b>▦ Pakete</b><span>Hin und zurück, Zeiten je nach Tag – z. B. Früh-/Spätdienst, Physio dienstags, Schule und an manchen Tagen Training.</span><em>＋ Paket anlegen</em></button>
+      <button class="choose" data-regstart><b>${ic("repeat")} Fester Weg</b><span>Ein Weg, immer zur selben Zeit – z. B. Mo–Fr um 7:30.</span><em>${ic("plus")} Anlegen</em></button>
+      <button class="choose" data-pkstart><b>${ic("calendar")} Pakete</b><span>Hin und zurück, Zeiten je nach Tag – z. B. Früh- und Spätdienst.</span><em>${ic("plus")} Paket anlegen</em></button>
     </div>
     ${retCard(RET?.routine)}
     ${SINGLE.length ? `<div class="sec-row"><span>${SINGLE.some(r => r.paused) ? `Deine regelmäßigen Fahrten · ${SINGLE.length}${SINGLE.filter(r => r.paused).length ? ` (${SINGLE.filter(r => r.paused).length} pausiert)` : ""}` : `Werden überwacht · ${SINGLE.length}`}</span></div><div class="card flat rlist">${SINGLE.map(routineRow).join("")}</div>`
@@ -393,7 +421,7 @@ let ACC_OPEN = null;   // aufgeklappte Einstellungen von „Wann muss ich los?�
 function accessBox(t, pick = false) {
   const a = accOf(t, pick), dep = pick ? Date.parse(t.legs[t.legs.length - 1].arr.rt) : Date.parse(t.legs[0].dep.rt), pref = t.routine && ACC[`r:${t.routine}`]?.mode, pk = pick ? "|pick" : "";
   if (a?.busy) return `<div class="acc"><div class="spinner"></div></div>`;
-  if (!a?.min) { const ch = [["WALK", "🚶 Zu Fuß"], ["CAR", "🚗 Mit dem Auto"]].sort((x, y) => (y[0] === pref) - (x[0] === pref));
+  if (!a?.min) { const ch = [["WALK", `${ic("walk", "i-in")} Zu Fuß`], ["CAR", `${ic("car", "i-in")} Mit dem Auto`]].sort((x, y) => (y[0] === pref) - (x[0] === pref));
     return `<div class="acc"><span class="small"><b>${pick ? "Wann muss ich zum Abholen los?" : "Wann muss ich los?"}</b> Ab deinem Standort${pick ? ` zu ${esc(cleanStop(t.legs[t.legs.length - 1].arr.name))}` : ""}:</span>
     <div class="chips">${ch.map(([m, l]) => `<button class="chip" data-acc="${t.id}|${m}${pk}">${l}</button>`).join("")}</div>${a?.err ? `<div class="small late">${esc(a.err)}</div>` : ""}</div>`; }
   const buf = accBuf(), park = a.mode === "CAR" ? PARK : 0, need = a.min + park + buf, go = dep - need * MIN, left = Math.round((go - Date.now()) / MIN);
@@ -405,7 +433,7 @@ function accessBox(t, pick = false) {
     <span class="small muted">${how.replace(/^(ca\.|grob) /, "")}</span><span class="chev">${open ? "▴" : "▾"}</span></button>
     ${!open ? "" : `<div class="small muted" style="margin-top:4px">${a.rough ? "Grob geschätzt" : "Geschätzt"} ab deinem Standort um ${hm(a.at)}${old}. Der Standort wird nur dafür genutzt und nicht gespeichert.</div>
     <div class="chips"><span class="small muted" style="align-self:center">Puffer:</span>${BUFS.map(v => `<button class="chip sm" data-abuf="${v}" aria-pressed="${buf === v}">${v}</button>`).join("")}<span class="small muted" style="align-self:center">Min.</span></div>
-    <div class="chips"><button class="chip" data-acc="${t.id}|${a.mode}${pk}">↻ Neu berechnen</button><button class="chip" data-acc="${t.id}|${a.mode === "CAR" ? "WALK" : "CAR"}${pk}">${a.mode === "CAR" ? "🚶 Lieber zu Fuß" : "🚗 Lieber Auto"}</button>${walkBtn(null, { name: t.legs[0].dep.name, lat: t.legs[0].dep.lat, lon: t.legs[0].dep.lon }, a.mode)}</div>`}</div>`;
+    <div class="chips"><button class="chip" data-acc="${t.id}|${a.mode}${pk}">${ic("refresh", "i-in")} Neu berechnen</button><button class="chip" data-acc="${t.id}|${a.mode === "CAR" ? "WALK" : "CAR"}${pk}">${a.mode === "CAR" ? "🚶 Lieber zu Fuß" : "🚗 Lieber Auto"}</button>${walkBtn(null, { name: t.legs[0].dep.name, lat: t.legs[0].dep.lat, lon: t.legs[0].dep.lon }, a.mode)}</div>`}</div>`;
 }
 function bindAccess(t) {
   $app.querySelectorAll("[data-abuf]").forEach(b => b.onclick = () => { ACC._buf = +b.dataset.abuf; saveAcc(); render(); });
@@ -439,14 +467,14 @@ function followHero(t) {
 }
 function jetztCard(t, slim = false) {
   if (t.follow === true) { const z = t.legs[t.legs.length - 1].arr;   // mitverfolgt: Ankunft statt eigener Schritte
-    return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}"><div class="jk"><span>👀 Mitverfolgt · ${esc(cleanStop(t.legs[0].dep.name))} → ${esc(cleanStop(z.name))}</span><span>${esc(listState(t))}</span></div>
+    return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}"><div class="jk"><span>${ic("eye", "i-in")} Mitverfolgt · ${esc(cleanStop(t.legs[0].dep.name))} → ${esc(cleanStop(z.name))}</span><span>${esc(listState(t))}</span></div>
       <div class="jt"><b>${hm(z.rt)}</b> <span>Ankunft${z.platform ? ` · Gleis ${esc(z.platform)}` : ""}</span></div></button>`; }
   const n = t.next, lbl = n ? (/^\d/.test(n.label) && n.mode && MODE[n.mode] ? `${MODE[n.mode][0]} ${n.label}` : n.label) : "";
   const when = t.phase === "enroute" ? "unterwegs" : inMin(t.legs[0].dep.rt);
   const what = !n ? "" : n.cancelled ? `<span class="late">${esc(lbl)} fällt aus</span>` : `${esc(lbl)}${n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}`;
   return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}">
-    <div class="jk"><span>${t.rname ? `↻ ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span>${esc(listState(t))}</span></div>
-    ${n ? `<div class="jt"><b>${hm(n.at)}</b> <span>${what}</span></div>` : ""}
+    <div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span class="jpill">${esc(listState(t))}</span></div>
+    ${n ? `<div class="jt"><b>${hm(n.at)}</b> <span>${n.kind === "board" || n.kind === "change" ? `ab ${esc(cleanStop(n.station || ""))} · ` : n.kind === "ride-change" ? `aussteigen ${esc(cleanStop(n.station || ""))}` : n.kind === "ride-arrive" ? `an ${esc(cleanStop(n.station || ""))}` : ""}${n.kind === "board" || n.kind === "change" ? what : n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}</span></div>` : ""}
     <div class="js">${esc(t.status === "OK" ? (n?.then && !n.then.lost ? `Umstieg ${cleanStop(n.then.station || "")} klappt · ${n.then.gap} Min.` : `${t.phase === "enroute" ? "an" : "Ankunft"} ${hm(t.legs[t.legs.length - 1].arr.rt)} ${cleanStop(t.legs[t.legs.length - 1].arr.name)}`) : t.status === "WATCH" && /^Noch läuft/.test(t.title || "") ? knappLine(t) : t.title === listState(t) ? String(t.sub || "").split(/(?<=\.) /)[0] : t.title)}${t.status === "LOST" ? " – antippen" : ""}</div></button>`;
 }
 
@@ -461,13 +489,13 @@ function tiles(cur, shown = []) {
   const empty = !trips.length && !ROUTINES.length;
   const tile = (attr, icon, title, sub, cls = "") => `<button class="tile ${cls}" ${attr}><span class="ti-ic" aria-hidden="true">${icon}</span><b>${title}</b><span>${sub}</span></button>`;
   return `<div class="tiles4">
-    ${tile('data-go="add"', "＋", "Neue Fahrt", "Von – nach", empty ? "wide" : "")}
+    ${tile('data-go="add"', ic("plus"), "Neue Fahrt", "Von – nach", empty ? "wide" : "")}
     ${(() => { const np = new Set(ROUTINES.filter(r => r.pkg).map(r => r.pkg)).size, ns = ROUTINES.filter(r => !r.pkg).length, n = np + ns;   // Paket zählt einmal
-      return tile('data-go="routines"', `↻${n ? `<em class="cnt">${n}</em>` : ""}`, "Regelmäßige Fahrten", n ? [ns ? `${ns} ${ns === 1 ? "Fahrt" : "Fahrten"}` : "", np ? `${np} ${np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ") + " überwacht" : "Schulweg, Arbeitsweg, Dienste …"); })()}
-    ${tile("data-tticket", "🎫", "Gebuchte Fahrt überwachen", "Ticket, Screenshot oder DB-Link")}
+      return tile('data-go="routines"', `${ic("repeat")}${n ? `<em class="cnt">${n}</em>` : ""}`, "Regelmäßige Fahrten", n ? [ns ? `${ns} ${ns === 1 ? "Fahrt" : "Fahrten"}` : "", np ? `${np} ${np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ") + " überwacht" : "Schulweg, Arbeitsweg, Dienste …"); })()}
+    ${tile("data-tticket", ic("ticket"), "Gebuchte Fahrt überwachen", "Ticket, Screenshot oder DB-Link")}
     ${sosTrip && (sosTrip.status === "RISK" || sosTrip.status === "LOST") ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "!", "SOS: Anschluss in Gefahr", "Dein Plan klappt wohl nicht – ich suche sofort eine andere Verbindung", redTop ? "quick" : "sos")
-      : sosTrip && sosTrip.status === "WATCH" ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "⇄", "Anschluss wird knapp", "Möglichkeiten ab deinem Zug ansehen", "quick")
-      : tile("data-quick", "⌖", "Schnell weg", "Ab hier, jetzt – wohin?", "quick")}
+      : sosTrip && sosTrip.status === "WATCH" ? tile(`data-sos="${sosTrip.id}" data-sosopen`, ic("alt"), "Anschluss wird knapp", "Möglichkeiten ab deinem Zug ansehen", "quick")
+      : tile("data-quick", ic("locate"), "Schnell weg", "Ab hier, jetzt – wohin?", "quick")}
   </div>`;
 }
 function bindTiles() {
@@ -519,7 +547,7 @@ function heroRec(t) {
     ? `<div class="rec-night"><b>Heute kommst du nicht mehr nach ${esc(dest)}.</b> Früheste Ankunft: <b>${esc(dayPre(a.arr))}${hm(a.arr)}</b>, mit Übernachtung in ${esc(night.at)}.</div><div class="small">Empfohlen:</div>`
     : `<div class="small">Empfohlen:</div>`;
   const notes = [
-    night ? `🏨 Hotel: Bei durchgehend gebuchtem Ticket zahlt meist die Bahn – frag im Reisezentrum (bei einzeln gebuchten Teilstrecken oft nicht).` : "",
+    night ? `${ic("bed", "i-in")} Hotel: Bei durchgehend gebuchtem Ticket zahlt meist die Bahn – frag im Reisezentrum (bei einzeln gebuchten Teilstrecken oft nicht).` : "",
     bc && (night || abroad(t)) ? `Ins Ausland fehlen mir manchmal Züge – prüf das kurz bei der Bahn${night ? ", bevor du ein Hotel nimmst" : ""}.` : "",
   ].filter(Boolean).map(x => `<p class="small rec-note">${x}</p>`).join("");
   return `<div class="hero-rec">${head}<div><b>${esc(a.label)}</b> ab ${hm(a.dep)}${esc(pl)} → an ${esc(dayPre(a.arr))}${hm(a.arr)}</div>
@@ -574,8 +602,8 @@ function stuckView(t, sk) {
     <p class="small muted">${arrAt > now ? `Du bist ab ${hm(S.rt)} in ${at}.` : `Du bist in ${at}.`}</p>
     ${none ? `<p>Ich finde auch morgen früh ab ${at} keine Verbindung. Prüf es bitte bei der Bahn oder frag im Reisezentrum.</p>`
       : t.stuckErr && !tiles.length ? `<p class="small">${esc(t.stuckErr)}</p>` : `<p class="sk-q">Wie möchtest du weiter?</p><div class="sk-tiles">${tiles.join("")}</div>`}
-    ${h && tiles.length === 1 ? "" : `<p class="sk-note small">ℹ️ Hotel: Bei durchgehend gebuchtem Ticket zahlt meist die Bahn. Frag im Reisezentrum oder beim Zugpersonal.</p>`}
-    ${bc ? `<a class="sk-link" href="${esc(bc.url)}" target="_blank" rel="noopener">↗ Bei der Bahn gegenprüfen <span class="muted">ab ${esc(bc.from)}${bc.cut ? ` · bis ${esc(bc.to)}` : ""}</span></a>` : ""}
+    ${h && tiles.length === 1 ? "" : `<p class="sk-note small">${ic("info", "i-in")} Hotel: Bei durchgehend gebuchtem Ticket zahlt meist die Bahn. Frag im Reisezentrum oder beim Zugpersonal.</p>`}
+    ${bc ? `<a class="sk-link" href="${esc(bc.url)}" target="_blank" rel="noopener">${ic("out", "i-in")} Bei der Bahn gegenprüfen <span class="muted">ab ${esc(bc.from)}${bc.cut ? ` · bis ${esc(bc.to)}` : ""}</span></a>` : ""}
     ${abroad(t) ? `<p class="small muted">Ins Ausland fehlen mir manchmal Züge – ein Blick bei der Bahn lohnt sich, bevor du ein Hotel nimmst.</p>` : ""}
     <div class="sk-foot"><button class="link small" data-skorig="${t.id}" aria-expanded="${STUCK_ORIG === t.id}">${STUCK_ORIG === t.id ? "▴ Ursprüngliche Fahrt ausblenden" : "▾ Ursprüngliche Fahrt"}</button>
       <button class="link small muted" data-del="${t.id}" data-end>Fahrt beenden</button></div>
@@ -585,14 +613,14 @@ function stuckView(t, sk) {
 // Zeitfenster: alle Fahrten im Fenster mit Live-Stand, du wählst, welche du nimmst
 function windowCard(t) {
   if (!t.win || t.phase === "done") return "";
-  if (t.win.picked) return `<div class="banner info small row" style="align-items:center"><span style="flex:3">↻ Du nimmst diese Fahrt (Zeitfenster ${esc(t.win.from)}–${esc(t.win.to)}).</span><button class="chip" data-unpick="${t.id}" style="flex:0 0 auto">Andere wählen</button></div>`;
+  if (t.win.picked) return `<div class="banner info small row" style="align-items:center"><span style="flex:3">${ic("repeat", "i-in")} Du nimmst diese Fahrt (Zeitfenster ${esc(t.win.from)}–${esc(t.win.to)}).</span><button class="chip" data-unpick="${t.id}" style="flex:0 0 auto">Andere wählen</button></div>`;
   const zb0 = t.ticket === "spar" && !t.zbLifted;
   const prev = t.win.prev ? `<div class="banner info small row" style="align-items:center"><span style="flex:3">Die ${hm(t.win.prev.dep)} ist abgefahren – ich überwache jetzt die ${hm(t.legs[0].dep.plan)}.</span><button class="chip" data-winprev="${t.id}" style="flex:0 0 auto">Ich sitze in der ${hm(t.win.prev.dep)}</button></div>` : "";
   if (!(t.win.list || []).length) return prev;
   const rows = (t.win.list || []).map((a, i) => `<div class="cmp-row"><div class="cmp-tag">Später</div><div class="cmp-main">
       ${losZiel(a.dep, a.arr)}${stepsHtml(altSteps(a))}<div class="cmp-live">${liveBadge(a)}${zb0 && a.zb ? ` ${zbBadge}` : ""}</div>
       ${infeasible(a) ? `<div class="small late" style="margin-top:6px">Geht so nicht mehr</div>` : `<div class="row cmp-act"><button class="btn sec small-btn" data-adopt="${t.id}|0|${i}|win">Die nehme ich</button></div>`}</div></div>`).join("");
-  return `${prev}<h3 class="sec-h">↻ ${esc(t.rname || "Regelmäßig")} · weitere Fahrten bis ${esc(t.win.to)}</h3>
+  return `${prev}<h3 class="sec-h">${ic("repeat", "i-in")} ${esc(t.rname || "Regelmäßig")} · weitere Fahrten bis ${esc(t.win.to)}</h3>
     <p class="small muted" style="margin:-2px 0 8px">Ich überwache automatisch die nächste. Nimmst du eine spätere, tipp sie an.</p><div class="tiles">${rows}</div>`;
 }
 // Ticket-Frage nur, wenn Fernverkehr dabei ist (Zugbindung gibt es nur dort) – bei Bus, S-/U-Bahn, Tram, Regionalzug gleich anlegen
@@ -703,15 +731,15 @@ function pkSection() {
   if (!P.length) return `<details class="pk-what"><summary>Was ist ein Paket?</summary>${PK_WHAT}</details>`;
   const rows = DOW.map((nm, i) => { const d = i + 1, on = P.filter(k => k.days.includes(d)), clash = pkClash(P, d), open = PK_DAY === d;
     return `<li class="pk-day${open ? " open" : ""}"><button class="pk-dbtn" data-pkday="${d}" aria-expanded="${open}"><b>${nm}</b>
-      <span class="pk-chips">${ROUTINES.filter(r => !r.pkg && !r.paused && r.days.includes(d)).map(r => `<span class="pk-chip solo" title="Fester Weg">↻ ${esc(r.name)}</span>`).join("")}${on.length ? on.map(k => `<span class="pk-chip${k.paused ? " off" : ""}">${esc(k.name)} <span class="muted">${k.paused ? "pausiert" : esc(pkLabel(k))}</span></span>`).join("") : ROUTINES.some(r => !r.pkg && !r.paused && r.days.includes(d)) ? "" : `<span class="muted">frei</span>`}</span>
-      ${clash ? `<span class="warn-t" aria-label="Überschneidung">⚠</span>` : ""}<span class="chev">${open ? "▴" : "▾"}</span></button>
-      ${open ? `<div class="pk-pick">${clash ? `<p class="small warn-t" style="margin:0 0 6px">⚠ ${esc(clash)}</p>` : ""}<p class="small muted" style="margin:0 0 6px">Was gilt am ${["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][i]}?</p>
+      <span class="pk-chips">${ROUTINES.filter(r => !r.pkg && !r.paused && r.days.includes(d)).map(r => `<span class="pk-chip solo" title="Fester Weg">${ic("repeat", "i-in")} ${esc(r.name)}</span>`).join("")}${on.length ? on.map(k => `<span class="pk-chip${k.paused ? " off" : ""}">${esc(k.name)} <span class="muted">${k.paused ? "pausiert" : esc(pkLabel(k))}</span></span>`).join("") : ROUTINES.some(r => !r.pkg && !r.paused && r.days.includes(d)) ? "" : `<span class="muted">frei</span>`}</span>
+      ${clash ? `<span class="warn-t" aria-label="Überschneidung">${ic("warn", "i-in")}</span>` : ""}<span class="chev">${open ? "▴" : "▾"}</span></button>
+      ${open ? `<div class="pk-pick">${clash ? `<p class="small warn-t" style="margin:0 0 6px">${ic("warn", "i-in")} ${esc(clash)}</p>` : ""}<p class="small muted" style="margin:0 0 6px">Was gilt am ${["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][i]}?</p>
         <div class="chips">${P.map(k => `<button class="chip" data-pkon="${k.id}|${d}" aria-pressed="${k.days.includes(d)}">${k.days.includes(d) ? "✓ " : ""}${esc(k.name)}</button>`).join("")}</div>
         <div class="row" style="align-items:center;margin-top:10px;gap:10px"><button class="btn mini" data-pkdone style="flex:0 0 auto">Fertig</button>
           <span class="small ${PK_SAVE === "ok" ? "ok-t" : "muted"}" aria-live="polite">${PK_SAVE === "saving" ? "Wird gespeichert …" : PK_SAVE === "ok" ? "✓ Gespeichert" : "Antippen zum An- und Abwählen · gilt ab sofort für jede Woche"}</span></div></div>` : ""}</li>`; }).join("");
   const cards = P.map(k => `<li class="pk-card" id="pk-${k.id}"><div><b>${esc(k.name)}</b> <span class="small muted">· ${k.days.length ? daysText(k.days) : "keinem Tag zugeordnet"}${k.paused ? " · <b>pausiert</b>" : ""}</span></div>
     ${k.ways.map(r => `<div class="small">${k.ways.length < 2 ? "Weg" : /\(zurück\)$/.test(r.name) ? "zurück" : "hin"}: ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))} · <b>${esc(wayTime(r))}</b>${r.pkgShift ? " (am nächsten Tag)" : ""}</div>`).join("")}
-    <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap"><button class="btn sec mini" data-pkedit="${k.id}">Ändern</button><button class="btn quiet mini" data-pkshare="${k.id}">↗ Teilen</button><button class="btn quiet mini" data-pkpause="${k.id}">${k.paused ? "Fortsetzen" : "Pausieren"}</button><button class="btn quiet mini" data-pkdel="${k.id}">Löschen</button></div></li>`).join("");
+    <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap"><button class="btn sec mini" data-pkedit="${k.id}">Ändern</button><button class="btn quiet mini" data-pkshare="${k.id}">${ic("share", "i-in")} Teilen</button><button class="btn quiet mini" data-pkpause="${k.id}">${k.paused ? "Fortsetzen" : "Pausieren"}</button><button class="btn quiet mini" data-pkdel="${k.id}">Löschen</button></div></li>`).join("");
   return `<div class="sec-row"><span>Deine Woche</span></div>
     <ul class="card flat pk-week">${rows}</ul>
     <div class="sec-row"><span>Pakete · ${P.length}</span></div><ul class="card flat pk-list">${cards}</ul>
@@ -757,7 +785,7 @@ const pkPlaceKey = x => (x ? `${cleanStop(x.name || "")}|${x.lat ?? ""},${x.lon 
 function pkPlaces(sel, attr, otherKey) {
   return `<div class="rchips">${PLACES.map((pl, i) => { const o = placeObj(pl), on = sel && (pkPlaceKey(o) === pkPlaceKey(sel) || o.name === sel.name);
     return `<button class="rchip" data-${attr}="${i}" aria-pressed="${!!on}" ${pkPlaceKey(o) === otherKey ? "disabled" : ""}>${esc(pl.icon)} ${esc(pl.name)}</button>`; }).join("")}
-    <button class="rchip" data-pknewpl="${attr}">＋ Ort anlegen</button></div>
+    <button class="rchip" data-pknewpl="${attr}">${ic("plus", "i-in")} Ort anlegen</button></div>
     ${sel && !PLACES.some(pl => pkPlaceKey(placeObj(pl)) === pkPlaceKey(sel) || placeObj(pl).name === sel.name) ? `<p class="small" style="margin:4px 0 0">Gewählt: <b>${esc(cleanStop(sel.name))}</b></p>` : ""}`;
 }
 function pkTimeEd(w, pre) {
@@ -836,7 +864,7 @@ function routineRow(r) {
   const off = !r.paused && r.todayOff && r.todayOff !== "kein Fahrtag" ? ` · heute nicht (${esc(r.todayOff)})` : "";
   const t0 = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
   return `<div class="rrow ${open ? "open" : ""}" id="r-${r.id}"><button class="rhead" data-ropen="${r.id}" aria-expanded="${open}">
-      <span class="tr-main"><b>↻ ${esc(r.name)}</b><span class="small muted">${r.week ? "" : `${daysText(r.days)} · `}${esc(tm)} · ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))}</span>
+      <span class="tr-main"><b>${ic("repeat", "i-in")} ${esc(r.name)}</b><span class="small muted">${r.week ? "" : `${daysText(r.days)} · `}${esc(tm)} · ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))}</span>
       <span class="small">${state}${off}</span></span><span class="chev">${open ? "▴" : "▾"}</span></button>
     ${open ? `<div class="rbody">
       ${nx && !r.paused ? `<p class="small explain">Am Fahrtag lege ich die Fahrt ${leadTxt(r)} vorher selbst an – du musst nichts tun. ${Date.parse(nx.at) - leadMs(r) <= Date.now() ? `Die Fahrt ${esc(nextTxt)} ist schon angelegt, du findest sie auf der Startseite.` : `Nächste: ${esc(nextTxt)}, Überwachung ab ${hm(new Date(Date.parse(nx.at) - leadMs(r)).toISOString())}.`}${r.win ? " Im Zeitfenster schlage ich dir die passenden Fahrten vor; die erste nehme ich, wenn du nichts wählst." : ""}${r.week ? " Die passende Verbindung suche ich an jedem Tag neu." : ""}</p>` : ""}
@@ -853,7 +881,7 @@ function routineRow(r) {
       ${r.skip.length ? `<p class="small" style="margin:6px 0 0">Ausgesetzt: ${skipChips(r)}</p>` : ""}
       <button class="btn sec" data-rchange="${r.id}" style="margin:14px 0 8px">${r.week ? "Wochenplan oder Strecke ändern" : "Zeit oder Strecke ändern"}</button>
       <div class="mini-row"><button class="btn sec mini" data-rname="${r.id}">Umbenennen</button>
-        <button class="btn sec mini" data-rshare="${r.id}">↗ Teilen</button>
+        <button class="btn sec mini" data-rshare="${r.id}">${ic("share", "i-in")} Teilen</button>
         <button class="btn sec mini" data-rpause="${r.id}">${r.paused ? "Wieder überwachen" : "Pausieren"}</button>
         <button class="btn danger mini" data-rdel="${r.id}">Löschen</button></div>
       </div>` : ""}</div>`;
@@ -969,9 +997,9 @@ function thenBox(n, t) {
     <div class="tb-k">Weiter mit</div>
     <div class="tb-main"><b>${name}</b>${nl?.arr?.name ? ` <span class="muted">→ ${esc(cleanStop(nl.arr.name))}</span>` : ""}</div>
     <div class="tb-row"><span class="tb-t">${hm(th.at)}</span>${toPl ? gl(toPl, th) : ""}<span class="muted small">${inMin(th.at)}</span></div>
-    ${late >= 2 ? `<div class="small"><span class="late">${late} Min. später</span> · geplant ${hm(nl.dep.plan)}</div>` : ""}
-    ${th.platformChanged ? `<div class="small"><span class="late">Gleiswechsel (statt Gleis ${esc(th.platformPlan)})</span></div>` : ""}
-    <div class="tb-gap ${cls}">${th.gap >= 0 ? `${dur(th.gap)} zum Umsteigen` : `voraussichtlich ${-th.gap} Min. zu spät`}${fromPl && toPl ? (String(fromPl).trim() === String(toPl).trim() ? ` · am selben Gleis` : ` · Gleis ${esc(fromPl)} → Gleis ${esc(toPl)}`) : ""}</div>
+    ${late >= 1 ? `<div class="small"><span class="${dCls(late)}">+${late} Min.</span> <span class="muted">· geplant ${hm(nl.dep.plan)}</span></div>` : ""}
+    ${th.platformChanged ? `<div class="small"><span class="dly">Gleiswechsel (statt Gleis ${esc(th.platformPlan)})</span></div>` : ""}
+    <div class="tb-gap ${cls}">${ic("walk", "i-in")} ${th.gap >= 0 ? `${dur(th.gap)} zum Umsteigen` : `voraussichtlich ${-th.gap} Min. zu spät`}${fromPl && toPl ? (String(fromPl).trim() === String(toPl).trim() ? ` · am selben Gleis` : ` · Gleis ${esc(fromPl)} → Gleis ${esc(toPl)}`) : ""}</div>
   </div>`;
 }
 function nextCard(n, t) {
@@ -986,7 +1014,7 @@ function nextCard(n, t) {
   if (n.kind === "lost") return `<section class="card next"><div class="k">${n.cancelled ? "Anschluss fällt aus" : "Anschluss verpasst"}</div>
       <div><b>${esc(n.label)}</b> ${n.cancelled ? "fällt aus" : "ist schon weg"}. Bleib in <b>${esc(n.station)}</b>. Deine Möglichkeiten stehen oben und unter „Plan B“.</div></section>`;
   const head = { board: "Einsteigen", change: "Umsteigen", "ride-change": n.then?.lost ? "Nächster Halt" : "Nächster Halt: umsteigen", "ride-arrive": "Ankunft" }[n.kind];
-  const pc = n.platformChanged ? `<span class="late">Gleiswechsel${n.platformPlan ? ` (statt Gleis ${esc(n.platformPlan)})` : ""}</span>` : "";
+  const pc = n.platformChanged ? `<span class="dly">Gleiswechsel${n.platformPlan ? ` (statt Gleis ${esc(n.platformPlan)})` : ""}</span>` : "";
   let body;
   if ((n.kind === "board" || n.kind === "change") && n.cancelled) body = `<div class="big"><s>${hm(n.at)}</s> <span class="late">fällt aus</span></div>
       <div><b>${esc(n.label)}</b> ab ${esc(n.station)} fährt nicht. Nimm eine der Möglichkeiten darunter.</div>`;
@@ -1088,7 +1116,7 @@ function planBCard(t) {
 // Kurz: Umstiege und Übernachtung in einer Zeile, die Züge erst auf Antippen
 function altSummary(a, id, isOpen) {
   const n = Math.max(0, (a.legs?.length || 1) - 1), night = nightOf(a);
-  const bits = [n ? `${n} Umstieg${n > 1 ? "e" : ""}` : "ohne Umstieg", night ? `🌙 Übernachtung in ${esc(night.at)}` : ""].filter(Boolean).join(" · ");
+  const bits = [n ? `${n} Umstieg${n > 1 ? "e" : ""}` : "ohne Umstieg", night ? `${ic("moon", "i-in")} Übernachtung in ${esc(night.at)}` : ""].filter(Boolean).join(" · ");
   return `<div class="alt-sum small">${bits} <button class="link small" data-cmp="${id}" aria-expanded="${isOpen}">${isOpen ? "Züge ausblenden" : "Züge zeigen"}</button></div>`;
 }
 // Fast gleiche Möglichkeiten nur einmal: dieselben Züge (ohne Bus/Tram/U-Bahn am Ende), es bleibt die empfohlene bzw. die früher ankommende
@@ -1109,10 +1137,10 @@ const plainStop = n => cleanStop(n).replace(/^(S\+U|S|U)\s+/i, "").replace(/\s*\
 function stepLive(x) {
   if (x.c) return ` <span class="badge bad">fällt aus</span>`;
   if (!x.live) return "";   // „noch ohne Live-Daten“ steht einmal unter der Verbindung
-  return (x.delay || 0) >= 2 ? ` <span class="badge warn">${x.delay} Min. später</span>` : ` <span class="badge good">pünktlich</span>`;
+  return (x.delay || 0) >= 4 ? ` <span class="badge warn">+${x.delay} Min.</span>` : ` <span class="badge good">pünktlich</span>`;
 }
 const stepTime = (rt, plan, live) => { const d = plan ? Math.round((Date.parse(rt) - Date.parse(plan)) / MIN) : 0;
-  return live && d >= 2 ? `<s class="muted">${hm(plan)}</s> <b class="late">${hm(rt)}</b>` : hm(rt); };
+  return live && d >= 1 ? `${hm(plan)}${dTag(d)}` : hm(rt); };
 function stepsHtml(steps) {
   const d0 = steps[0] ? Date.parse(steps[0].dep) : 0;
   const dTag = iso => sameDay(Date.parse(iso), d0) ? "" : `<span class="st-day">${new Date(iso).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })}</span>`;
@@ -1121,7 +1149,7 @@ function stepsHtml(steps) {
       const walk = plainStop(x.to) !== plainStop(steps[i + 1].from) && (x.walk == null || x.walk > 0);
       if (g < 0) return `<span class="late">Anschluss klappt wohl nicht – ${-g} Min. zu spät</span>`;
       const walkTxt = walk ? `, zu Fuß zu ${esc(cleanStop(steps[i + 1].from))}${x.walk ? ` (ca. ${x.walk} Min.)` : ""}` : "";
-      if (nightGap(x.arr, steps[i + 1].dep)) return `<b class="warn-t">🌙 Übernachtung in ${esc(cleanStop(x.to))}</b> · weiter ${esc(dayPre(steps[i + 1].dep))}${hm(steps[i + 1].dep)}${walkTxt}`;
+      if (nightGap(x.arr, steps[i + 1].dep)) return `<b class="warn-t">${ic("moon", "i-in")} Übernachtung in ${esc(cleanStop(x.to))}</b> · weiter ${esc(dayPre(steps[i + 1].dep))}${hm(steps[i + 1].dep)}${walkTxt}`;
       if (g >= 60) return `Aufenthalt ${fmtSpan(g)}${walkTxt}`;
       return `<span class="${g < 3 ? "late" : (ownMin() ? g < ownMin() : g < 6) ? "warn-t" : ""}">Umstieg ${g} Min.</span>${walk ? `, zu Fuß zu ${esc(cleanStop(steps[i + 1].from))}${x.walk ? ` (ca. ${x.walk} Min.)` : ""}` : ""}`; })()}</span></li>` : ""}`).join("")}</ol>`;
 }
@@ -1147,7 +1175,7 @@ const fmtSpan = m => (m >= 60 ? `${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60
 // Umstiegszeit für die Suche: eingestellte Zeit, mit „Mehr Puffer“ 10 Min. mehr (mind. 15)
 const searchMin = () => { const base = W?.editId ? +W.minT || 0 : MINT; return W?.buf ? Math.max(15, Math.max(base, 5) + 10) : base; };
 // Fahrrad, Rollstuhl & Co. sind (noch) nicht berücksichtigt – dezent darauf hinweisen
-const SPECIAL = `<p class="small muted special-note">🚲 ♿ Fahrrad, Rollstuhl, Kinderwagen oder großes Gepäck? Das berücksichtige ich noch nicht – bitte bei der Bahn bzw. deinem Verkehrsverbund prüfen. <a href="/hilfe.html">Mehr</a></p>`;
+const SPECIAL = `<p class="small muted special-note">${ic("info", "i-in")} Fahrrad, Rollstuhl, Kinderwagen oder großes Gepäck? Das berücksichtige ich noch nicht – bitte bei der Bahn bzw. deinem Verkehrsverbund prüfen. <a href="/hilfe.html">Mehr</a></p>`;
 // Knopf „Diese Verbindung nehmen“: nur die empfohlene Möglichkeit gefüllt, nicht machbare ohne Knopf
 const infeasible = a => !!(a.watch && (a.watch.cancelled || !a.watch.ok));
 // Empfehlung: früheste Ankunft – aber möglichst ohne Umstieg, der rot (zu knapp) angezeigt wird
@@ -1215,7 +1243,7 @@ function optionsBlock(t) {
   const st = planOnly(t) ? "OK" : t.status, k = t.transfers.findIndex(x => x.status !== "DONE" && x.alt?.length), nAlt = k >= 0 ? (() => { const L = t.transfers[k].alt, h = dupAlts(L, bestIdx(L, t.plan.dep)); return L.filter((a, i) => !h.has(i) && !infeasible(a) && a.kind !== "asplanned" && betterAlt(a, t.transfers[k], t)).length; })() : 0;
   const tone = st === "LOST" ? "bad" : st === "RISK" ? "risk" : st === "WATCH" ? "watch" : "calm";
   const sub = st === "LOST" ? "Anschluss weg – so kommst du weiter" : st === "RISK" ? "Anschluss gefährdet – Möglichkeiten ansehen" : st === "WATCH" ? (t.transfers.some(x => x.status === "WATCH") ? "Umstieg knapp – Möglichkeiten ansehen" : "Verspätung – Möglichkeiten ansehen") : "Andere Verbindung suchen";
-  if (!busy && OPT_OPEN !== t.id) return `<button class="planb-btn ${tone}" data-optopen="${t.id}"><span class="pb-ic">⇄</span><span class="pb-tx"><b>Plan B</b><span>${nAlt && tone !== "calm" && st !== "LOST" ? `${sub.replace(" – Möglichkeiten ansehen", "")} · ${nAlt} ${nAlt > 1 ? "Möglichkeiten" : "Möglichkeit"} ansehen` : sub}</span></span><span class="chev">›</span></button>`;
+  if (!busy && OPT_OPEN !== t.id) return `<button class="planb-btn ${tone}" data-optopen="${t.id}"><span class="pb-ic">${ic("alt")}</span><span class="pb-tx"><b>Plan B</b><span>${nAlt && tone !== "calm" && st !== "LOST" ? `${sub.replace(" – Möglichkeiten ansehen", "")} · ${nAlt} ${nAlt > 1 ? "Möglichkeiten" : "Möglichkeit"} ansehen` : sub}</span></span><span class="chev">›</span></button>`;
   const body = t.missed != null ? hereCard(t) : t.sos || sosBusy === t.id ? sosCard(t) : t.here || hereBusy === t.id ? hereCard(t) : planBCard(t) + hereCard(t);
   return `<section class="planb-box ${tone}"><div class="pb-head"><b>Plan B</b><button class="card-x" data-pbclose="${t.id}" aria-label="Plan B schließen">✕</button></div>${body}</section>`;
 }
@@ -1240,7 +1268,7 @@ function sosCard(t) {
   const s = t.sos; if (!s) return "";
   const i = s.info || {}, zb0 = t.ticket === "spar" && !t.zbLifted;
   const where = i.onTrain ? `Du sitzt wohl im <b>${esc(i.label)}</b>${i.near ? ` bei ${esc(i.near)}` : ""}` : `Als Nächstes laut Plan: <b>${esc(i.label)}</b>`;
-  const exits = (s.exits || []).slice(0, 4).map(x => `${esc(x.name)} ${hm(x.arr)}${x.delay >= 3 ? ` <span class="late">+${x.delay}</span>` : ""}`).join(" · ");
+  const exits = (s.exits || []).slice(0, 4).map(x => `${esc(x.name)} ${hm(x.arr)}${dTag(x.delay || 0)}`).join(" · ");
   const ci = Math.max(0, t.current), mine = { ...t, legs: t.legs.slice(ci), transfers: t.transfers.slice(ci) };
   const rec = bestIdx(s.list);
   const plan = `<div class="cmp-row cur"><div class="cmp-tag">${s.plan && !s.plan.ok ? `Dein Plan klappt nicht: ${esc(t.title)}` : "Dein Plan"}</div><div class="cmp-main">${losZiel(mine.legs[0].dep.rt, s.plan?.arr || t.plan.arr)}${stepsHtml(planSteps(mine))}</div></div>`;
@@ -1255,7 +1283,7 @@ function sosCard(t) {
       <p style="margin:0 0 4px">${where} <span class="small muted">(${i.located && i.near ? "per Standort" : "geschätzt nach Fahrplan"})</span>.</p>
       ${exits ? `<p class="small muted" style="margin:0">Nächste Halte: ${exits}</p>` : ""}
       ${rows ? `<div class="tiles" style="margin-top:8px">${plan}${rows}</div>` : `<p style="margin:8px 0 0"><b>${ok ? "Keine bessere Verbindung – dein Plan klappt." : "Gerade keine andere Verbindung gefunden."}</b> <span class="small muted">Ich behalte ${vehicleOf(t.legs[Math.max(0, t.current)]).dein} im Blick.</span></p>`}
-      <div class="seg-info small"><span class="muted">Stand ${hm(new Date(s.at).toISOString())}</span><button class="link" data-sos="${t.id}">↻ Erneut suchen</button></div></section>`;
+      <div class="seg-info small"><span class="muted">Stand ${hm(new Date(s.at).toISOString())}</span><button class="link" data-sos="${t.id}">${ic("refresh", "i-in")} Erneut suchen</button></div></section>`;
 }
 
 // Möglichkeiten ab dem eigenen Standort (nur auf Knopfdruck)
@@ -1275,7 +1303,7 @@ function hereCard(t) {
   if (t.phase === "done") return "";
   if (hereBusy === t.id) return `<section class="card"><div class="k">Andere Verbindungen</div><div class="spinner"></div></section>`;
   if (!t.here) return SELF_OPEN === t.id ? `<div class="self-search"><div class="k">Selbst suchen</div>${searchSeg(t, null)}</div>`
-    : `<div class="self-search"><button class="btn sec mini" data-selfopen="${t.id}">🔎 Selbst suchen</button></div>`;
+    : `<div class="self-search"><button class="btn sec mini" data-selfopen="${t.id}">${ic("search", "i-in")} Selbst suchen</button></div>`;
   const ref = Date.parse(t.plan.arr), zb0 = t.ticket === "spar" && !t.zbLifted;
   const span = m => (m >= 120 ? `${Math.floor(m / 60)} Std. ${m % 60 ? `${m % 60} Min.` : ""}`.trim() : `${m} Min.`);
   const mode = t.here.mode || "trip";
@@ -1298,12 +1326,12 @@ function hereCard(t) {
   const title = mode === "start" ? `Ab ${esc(cleanStop(t.legs[0].dep.name))} · zur Reisezeit (${day(t.legs[0].dep.plan)})` : mode === "now" ? "Ab deinem Standort · ab jetzt" : `Ab deinem Standort · zur Reisezeit (${day(t.legs[0].dep.plan)})`;
   // Auswahl der Suche oben, darunter die Ergebnisse
   if (isMissed) return `<h3 class="sec-h">So kommst du jetzt weiter</h3>
-    <div class="seg-info small muted"><span>ab ${esc(cleanStop(t.legs[mode === "cancel" ? t.here.idx ?? 0 : t.missed ?? 0].dep.name))}${mode === "cancel" ? " · ich aktualisiere das laufend" : " · sofort"}</span>${mode === "cancel" ? "" : `<button class="link" data-missed="${t.id}|${t.missed ?? 0}">↻ Aktualisieren</button>`}</div>
+    <div class="seg-info small muted"><span>ab ${esc(cleanStop(t.legs[mode === "cancel" ? t.here.idx ?? 0 : t.missed ?? 0].dep.name))}${mode === "cancel" ? " · ich aktualisiere das laufend" : " · sofort"}</span>${mode === "cancel" ? "" : `<button class="link" data-missed="${t.id}|${t.missed ?? 0}">${ic("refresh", "i-in")} Aktualisieren</button>`}</div>
     <div class="tiles">${rows.trim() || `<div class="cmp-row"><p class="small muted" style="margin:0">Gerade keine Verbindung gefunden.</p></div>`}</div>`;
   return `<section class="card"><div class="k">Andere Verbindungen</div>
     ${searchSeg(t, mode)}
     <div class="seg-info small muted"><span>${mode === "now" ? "ab sofort" : mode === "next" ? `ab ${esc(cleanStop(ns.name))}, an ${hm(ns.at)}` : `geplante Zeit · ${day(t.legs[0].dep.plan)}`}</span>
-      <button class="link" data-here="${t.id}" data-mode="${mode}">↻ Aktualisieren</button></div></section>
+      <button class="link" data-here="${t.id}" data-mode="${mode}">${ic("refresh", "i-in")} Aktualisieren</button></div></section>
     <div class="tiles">${planTile}${rows.trim() || `<div class="cmp-row"><p class="small muted" style="margin:0">Keine andere Verbindung gefunden.</p></div>`}</div>`;
 }
 
@@ -1317,7 +1345,7 @@ function walkUrl(a, b, mode) {
   if (isIOS) return `https://maps.apple.com/?${orig ? `saddr=${encodeURIComponent(orig)}&` : ""}daddr=${encodeURIComponent(dest)}&dirflg=${car ? "d" : "w"}`;
   return `https://www.google.com/maps/dir/?api=1${orig ? `&origin=${encodeURIComponent(orig)}` : ""}&destination=${encodeURIComponent(dest)}&travelmode=${car ? "driving" : "walking"}`;
 }
-const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" target="_blank" rel="noopener">Weg zeigen ↗</a>`;
+const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" target="_blank" rel="noopener">Weg zeigen ${ic("out", "i-in")}</a>`;
 
 // Verkehrsmittel vor reine Liniennummern schreiben (auch für ältere Reisen)
 const MODE = { BUS: ["Bus", "Bus"], COACH: ["Bus", "Bus"], TRAM: ["Tram", "Tram"], FERRY: ["Fähre", "Fähre"], SUBWAY: ["U", "U-Bahn"], METRO: ["U", "U-Bahn"] };
@@ -1334,15 +1362,18 @@ const kindWord = l => (MODE[l.mode] ? (MODE[l.mode][1] === "U-Bahn" ? "Diese U-B
 
 // Kompakter Verlauf: eine Zeile pro Zug, Umstiege als schmale Zeile, Details auf Antippen
 function timeline(t) {
-  const rows = [];
+  // Fahrtverlauf als Kette: senkrechte Linie, Kreis je Halt, gepunktet beim Umsteigen; Planzeit + kleine Abweichung, Gleis rechts
+  const rows = [], pl = (l, p) => (p ? esc(platWord(l, p).replace(/^Gleis /, "Gl. ")) : "");
+  const tm = (x, c) => c ? `<span class="late">fällt aus</span><s class="muted small">${hm(x.plan)}</s>` : `${hm(x.plan)}${x.delay ? `<small>${dTag(x.delay).trim()}</small>` : ""}`;
+  const stop = (l, x, name, cls, c) => `<li class="ch-stop ${cls}"><span class="ch-t">${tm(x, c)}</span><span class="ch-r"><i></i></span><span class="ch-n">${esc(name)}</span><span class="ch-p">${pl(l, x.platform)}</span></li>`;
   t.legs.forEach((l, i) => {
-    const past = Date.parse(l.arr.rt) < Date.now(), open = openLeg === `${t.id}:${i}`;
-    rows.push(`<li class="leg-row ${past ? "past" : ""}"><button data-leg="${t.id}:${i}" aria-expanded="${open}">
-      <span class="tm">${l.dep.delay >= 1 ? `<s class="muted small">${hm(l.dep.plan)}</s><br><b class="late">${hm(l.dep.rt)}</b>` : hm(l.dep.rt)}<br><span class="muted">${l.arr.delay >= 1 ? `<s class="small">${hm(l.arr.plan)}</s> <span class="late">${hm(l.arr.rt)}</span>` : hm(l.arr.rt)}</span></span>
-      <span class="ln"><span class="chip-t">${esc(nice(l))}</span>${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${l.live ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}${l.dep.cancelled || l.arr.cancelled ? ` <span class="late">fällt aus</span>` : ""}<br>
-        <span class="small">${esc(l.dep.name)} → ${esc(l.arr.name)}</span></span>
-      <span class="pl small">${esc(platWord(l, l.dep.platform))}</span></button>
-      ${open ? `<div class="detail small">
+    const past = Date.parse(l.arr.rt) < Date.now(), open = openLeg === `${t.id}:${i}`, c = l.dep.cancelled || l.arr.cancelled;
+    rows.push(`<li class="ch-leg${past ? " past" : ""}"><ol class="ch">
+      ${stop(l, l.dep, l.dep.name, "first", l.dep.cancelled)}
+      <li class="ch-ride"><span></span><span class="ch-r line"></span><button class="ch-b" data-leg="${t.id}:${i}" aria-expanded="${open}">
+        <span class="lbadge">${esc(nice(l))}</span>${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">fällt aus</span>` : ""}${l.live ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}
+        <svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></li>
+      ${open ? `<li class="ch-detail"><span></span><span class="ch-r line"></span><div class="detail small">
         <div>Ab ${esc(l.dep.name)}: plan ${hm(l.dep.plan)}${l.dep.delay ? `, jetzt ${hm(l.dep.rt)}` : ""}${l.dep.platform ? `, ${esc(platWord(l, l.dep.platform))}` : ""}${!isStreet(l) && l.dep.platformPlan && l.dep.platform !== l.dep.platformPlan ? ` (statt ${esc(l.dep.platformPlan)})` : ""}</div>
         <div>An ${esc(l.arr.name)}: plan ${hm(l.arr.plan)}${l.arr.delay ? `, jetzt ${hm(l.arr.rt)}${l.arr.estimated ? " (geschätzt)" : ""}` : ""}${l.arr.platform ? `, ${esc(platWord(l, l.arr.platform))}` : ""}</div>
         ${[...(l.dep.messages || []), ...(l.arr.messages || [])].slice(0, 3).map(m => `<div class="muted">${esc(m)}</div>`).join("")}
@@ -1352,15 +1383,16 @@ function timeline(t) {
           : "Live-Zeiten kommen, sobald der Verkehrsbetrieb sie liefert (meist ab 2 Std. vorher)."}</div>`}
         ${l.abroad && l.jid ? `<div class="muted">${l.abroadLive ? "Ankunft im Ausland: live über Transitous (offene Daten der Nachbarländer)." : "Ankunft im Ausland: geschätzt aus der Verspätung bei der Abfahrt – Live-Daten von dort gibt es für diese Strecke (noch) nicht."}</div>` : ""}
         ${t.legs.length > 1 && Date.parse(l.dep.rt) > Date.now() ? `<button class="chip" style="margin-top:8px" data-must="${t.id}|${l.must ? "" : i}">${l.must ? "Nicht mehr fest einplanen" : `${kindWord(l)} fest einplanen`}</button>` : ""}
-      </div>` : ""}</li>`);
+      </div></li>` : ""}
+      ${stop(l, l.arr, l.arr.name, "last", l.arr.cancelled)}</ol></li>`);
     const tr = t.transfers[i];
     if (tr) { const nx = t.legs[i + 1], moved = l.arr.eva && nx.dep.eva ? l.arr.eva !== nx.dep.eva : cleanStop(l.arr.name) !== cleanStop(nx.dep.name);
       const same = tr.samePlace || plainStop(l.arr.name) === plainStop(nx.dep.name), walk = moved && !same;
-      rows.push(`<li class="xfer"><span class="sdot d-${tr.status === "DONE" ? "OK" : tr.status}"></span>
-      <span class="small">Umstieg ${esc(cleanStop(l.arr.name))}${walk ? ` → ${esc(cleanStop(nx.dep.name))} (Fußweg)` : moved && tr.walk ? ` (kurzer Fußweg, ca. ${tr.walk} Min.)` : ""} · ${transferText(tr)}</span>
-      ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}</li>`); }
+      rows.push(`<li class="ch-xfer x-${tr.status === "DONE" ? "OK" : tr.status}"><span></span><span class="ch-r dots"></span>
+      <span class="ch-x">${ic("walk", "i-in")} Umstieg${walk ? ` zu ${esc(cleanStop(nx.dep.name))} (Fußweg)` : moved && tr.walk ? ` (kurzer Fußweg, ca. ${tr.walk} Min.)` : ""} · ${transferText(tr)}
+      ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}</span></li>`); }
   });
-  return `<ol class="tl2">${rows.join("")}</ol>`;
+  return `<ol class="chain">${rows.join("")}</ol>`;
 }
 
 function transferText(tr) {
@@ -1376,7 +1408,14 @@ function transferText(tr) {
   return `${tr.gap} Min.${pl}`;
 }
 
-let TL_OPEN = false;   // „Ganze Reise“ unterwegs aufgeklappt?
+let TL_OPEN = false, TMENU = null;   // TMENU: „⋯“-Menü der Fahrt offen
+// „Live · vor 2 Min.“ direkt am Status – zeigt, dass gerade wirklich geprüft wird
+function liveStamp(fresh, noLive, t) {
+  if (t.phase === "done") return "";
+  if (noLive || !fresh) return `<span class="live-st plan">${t.phase === "before" ? "Fahrplan" : "noch ohne Live-Daten"}</span>`;
+  const m = Math.max(0, Math.round((Date.now() - fresh) / MIN));
+  return `<span class="live-st${m > 10 ? " old" : ""}"><span class="ldot"></span>Live · ${m < 1 ? "gerade eben" : `vor ${m} Min.`}</span>`;
+}   // „Ganze Reise“ unterwegs aufgeklappt?
 // Ticket sichtbar in der Fahrt: Sparpreis = Zugbindung; Deutschlandticket im Fernzug gilt nicht
 function ticketNote(t) {
   const fv = t.legs.filter(l => isFVc({ label: l.label, mode: l.mode })).map(l => esc(l.label));
@@ -1397,23 +1436,24 @@ function renderTrip(t, many) {
   const SK = stuckOf(t);     // „Heute nicht mehr“: ruhiger Bildschirm statt Alarm
   const hint = "";   // Hinweise zu App/Mitteilungen nur auf der Startseite – in der Fahrt stören sie
   $app.innerHTML = `${flashBox()}
-    <div class="trip-head"><h1 class="th-title">${t.rname ? `<span class="th-r">↻ ${esc(t.rname)}</span>` : ""}${route(t)}</h1>
-      <div class="th-act">${t.follow === true ? `<button class="chip del-chip" data-del="${t.id}">Nicht mehr mitverfolgen</button></div>` : `<button class="act fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" title="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}"><i>${isFav(t) ? "★" : "☆"}</i>Favorit</button>${t.phase !== "done" ? `<button class="act" data-share="${t.id}" title="Ankunft oder Verbindung an andere schicken"><i>↗</i>Teilen</button>` : ""}${showBahn(t) ? `<button class="act" data-bahn="${t.id}" title="Ticket bei der Bahn kaufen"><i>🛒</i>Ticket kaufen</button>` : ""}${t.phase === "before" ? `<button class="act" data-edit="${t.id}"><i>✎</i>Ändern</button>` : ""}${t.phase !== "enroute" ? `<button class="act del-chip" data-del="${t.id}" aria-label="Fahrt löschen"><i>🗑</i>Löschen</button>` : ""}</div>`}<p class="muted small">${day(t.legs[0].dep.plan)} · ${hm(t.legs[0].dep.rt)} – ${t.status === "LOST" ? `<span class="late">Ankunft ${hm(t.planArr || t.plan.arr)} nicht mehr erreichbar</span>` : `${hm(t.legs[t.legs.length - 1].arr.rt)}${sameDay(Date.parse(t.legs[t.legs.length - 1].arr.rt), Date.parse(t.legs[0].dep.plan)) ? "" : ` (${new Date(t.legs[t.legs.length - 1].arr.rt).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})`}`}${t.legs.length > 1 ? ` · ${t.legs.length - 1} Umstieg${t.legs.length > 2 ? "e" : ""}` : ""}${ticketNote(t)}</p></div>
-    ${t.follow === true ? `<p class="small explain">👀 <b>Mitverfolgt.</b> Diese Fahrt hat dir jemand geteilt. Nimmt die reisende Person unterwegs eine andere Verbindung, ziehe ich hier automatisch nach. Die Hinweise sind aus ihrer Sicht geschrieben.</p>`
-      : t.follow === "gone" ? `<p class="small explain">👀 Die geteilte Fahrt wurde beim Absender gelöscht – ich überwache diese Verbindung hier einfach weiter.</p>` : ""}
-    ${SK ? stuckView(t, SK) : t.follow === true ? followHero(t) : `<section class="hero s-${planOnly(t) ? `PLAN compact${planTight(t) ? " tight" : ""}` : t.status}"><div class="k">${heroKicker(t)}</div><h2>${planOnly(t) ? "Geplant – laut Fahrplan passt alles" : esc(t.title)}</h2>
-      ${!planOnly(t) && t.status === "OK" && t.transfers?.some(x => x.status !== "DONE") ? `<p>${t.transfers.filter(x => x.status !== "DONE").length > 1 ? "Alle Umstiege klappen" : "Dein Umstieg klappt"}: ${t.transfers.filter(x => x.status !== "DONE").map(x => `${esc(cleanStop(x.at || ""))} ${Math.round(x.gap)} Min.`).join(" · ")}</p>` : ""}
+    <div class="trip-head"><h1 class="th-title">${t.rname ? `<span class="th-r">${ic("repeat", "i-in")} ${esc(t.rname)}</span>` : ""}${route(t)}</h1>
+      <div class="th-act2">${t.follow === true ? `<button class="chip del-chip" data-del="${t.id}">Nicht mehr mitverfolgen</button></div>` : `${t.phase !== "done" ? `<button class="btn sec mini act2" data-share="${t.id}" title="Ankunft oder Verbindung an andere schicken">${ic("share")}Teilen</button>` : ""}<button class="btn sec mini act2 fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" title="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}">${ic("star")}Favorit</button><span class="sp"></span>${t.phase === "before" || t.phase !== "enroute" ? `<span class="menu-wrap"><button class="btn sec mini act2 only-ic" data-tmenu="${t.id}" aria-expanded="${TMENU === t.id}" aria-label="Weitere Aktionen">${ic("more")}</button>${TMENU === t.id ? `<span class="act-menu" role="menu">${t.phase === "before" ? `<button role="menuitem" data-edit="${t.id}">${ic("edit")}Ändern</button>` : ""}<button role="menuitem" class="danger" data-del="${t.id}" aria-label="Fahrt löschen">${ic("trash")}Löschen</button></span>` : ""}</span>` : ""}</div>`}<p class="muted small">${day(t.legs[0].dep.plan)} · ${hm(t.legs[0].dep.rt)} – ${t.status === "LOST" ? `<span class="late">Ankunft ${hm(t.planArr || t.plan.arr)} nicht mehr erreichbar</span>` : `${hm(t.legs[t.legs.length - 1].arr.rt)}${sameDay(Date.parse(t.legs[t.legs.length - 1].arr.rt), Date.parse(t.legs[0].dep.plan)) ? "" : ` (${new Date(t.legs[t.legs.length - 1].arr.rt).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})`}`}${t.legs.length > 1 ? ` · ${t.legs.length - 1} Umstieg${t.legs.length > 2 ? "e" : ""}` : ""}${ticketNote(t)}</p>
+      ${showBahn(t) && t.follow !== true ? `<div class="buy-row">${ic("ticket")}<span>${bahnNeed(t) ? "Noch kein Ticket?" : "Für den Flixtrain brauchst du ein eigenes Ticket."}</span><button class="btn sec mini" data-bahn="${t.id}">Ticket kaufen</button></div>` : ""}</div>
+    ${t.follow === true ? `<p class="small explain">${ic("eye", "i-in")} <b>Mitverfolgt.</b> Diese Fahrt hat dir jemand geteilt. Nimmt die reisende Person unterwegs eine andere Verbindung, ziehe ich hier automatisch nach. Die Hinweise sind aus ihrer Sicht geschrieben.</p>`
+      : t.follow === "gone" ? `<p class="small explain">${ic("eye", "i-in")} Die geteilte Fahrt wurde beim Absender gelöscht – ich überwache diese Verbindung hier einfach weiter.</p>` : ""}
+    ${SK ? stuckView(t, SK) : t.follow === true ? followHero(t) : `<section class="hero s-${planOnly(t) ? `PLAN compact${planTight(t) ? " tight" : ""}` : t.status}"><div class="hk-row"><div class="k">${heroKicker(t)}</div>${liveStamp(fresh, noLive, t)}</div><h2>${planOnly(t) ? "Geplant – laut Fahrplan passt alles" : esc(t.title)}</h2>
+      ${!planOnly(t) && t.status === "OK" && t.transfers?.some(x => x.status !== "DONE") && !(t.next?.then && !t.next.then.lost) ? `<p>${t.transfers.filter(x => x.status !== "DONE").length > 1 ? "Alle Umstiege klappen" : "Dein Umstieg klappt"}: ${t.transfers.filter(x => x.status !== "DONE").map(x => `${esc(cleanStop(x.at || ""))} ${Math.round(x.gap)} Min.`).join(" · ")}</p>` : ""}
       ${planOnly(t) ? (() => { const own = +t.minT || 0, tight = (t.transfers || []).filter(x => Math.round(x.gap) < Math.max(own, 5));
-        return `<p>${Date.parse(t.legs[0].dep.plan) - Date.now() > 45 * MIN ? "Live-Daten gibt es meist erst kurz vor der Abfahrt. " : ""}Ich melde mich, wenn etwas nicht passt.</p>${tight.length ? `<p class="small warn-t">Umstieg in ${tight.map(x => `${esc(cleanStop(x.at || ""))} (${Math.round(x.gap)} Min.)`).join(", ")} ist schon laut Fahrplan knapp – über „Ändern“ kannst du mehr Puffer wählen.</p>` : ""}`; })() : t.status === "OK" || t.status === "DONE" ? "" : `<p>${esc(t.sub.replace(/ (Plan B|Vorschlag):.*$/, "").replace(" Ich behalte das im Blick.", ""))}</p>`}${heroRec(t)}</section>`}
+        return `<p>${Date.parse(t.legs[0].dep.plan) - Date.now() > 45 * MIN ? "Live-Daten gibt es meist erst kurz vor der Abfahrt. " : ""}Ich melde mich, wenn etwas nicht passt.</p>${tight.length ? `<p class="small warn-t">Umstieg in ${tight.map(x => `${esc(cleanStop(x.at || ""))} (${Math.round(x.gap)} Min.)`).join(", ")} ist schon laut Fahrplan knapp – über „⋯“ → „Ändern“ kannst du mehr Puffer wählen.</p>` : ""}`; })() : t.status === "OK" || t.status === "DONE" ? "" : `<p>${esc(t.sub.replace(/ (Plan B|Vorschlag):.*$/, "").replace(" Ich behalte das im Blick.", ""))}</p>`}${heroRec(t)}</section>`}
     ${t.zbLifted && !SK ? `<div class="banner"><b>Dein Sparpreis gilt jetzt voraussichtlich auch in anderen Zügen.</b> Grund: ${esc(t.zbWhy || (t.legs.some(l => l.dep.cancelled || l.arr.cancelled) ? "Zugausfall" : "Verspätung bzw. absehbar verpasster Anschluss"))} (DB-Regeln zur Zugbindung). <a href="https://www.bahn.de/faq/zugbindung-aufgehoben-bedeutung" target="_blank" rel="noopener">Regeln</a></div>` : ""}
     ${t.win?.picked ? windowCard(t) : ""}
     ${t.canUndo ? `<div class="banner info small row" style="align-items:center"><span style="flex:3">Du fährst jetzt mit ${esc(t.legs.map(l => nice(l)).join(" → "))}.${t.ticket === "spar" && !t.zbLifted && t.undoZb ? " Achtung: Dein Sparpreis gilt hier evtl. nicht, solange die Zugbindung nicht aufgehoben ist." : ""}</span><button class="chip" data-undo="${t.id}" style="flex:0 0 auto">Zurück zum alten Plan</button></div>` : ""}
-    ${t.rnote ? `<div class="banner info small">↻ ${esc(t.rnote)}</div>` : ""}
+    ${t.rnote ? `<div class="banner info small">${ic("repeat", "i-in")} ${esc(t.rnote)}</div>` : ""}
     ${t.follow === true || SK ? "" : nextCard(t.next, t)}
     ${t.phase === "before" ? retCard(RET?.tripId === t.id) : ""}
     ${t.follow === true || SK ? "" : optionsBlock(t)}
-    ${SK && STUCK_ORIG !== t.id ? "" : `<h3 class="sec-h">${SK ? "Ursprüngliche Fahrt" : t.phase === "enroute" ? "Ganze Fahrt" : "Verlauf"}</h3><div class="card flat">${timeline(t)}</div>`}
-    <p class="foot">${fresh ? `Geprüft um ${hm(fresh)}` : "Noch nicht geprüft"}${noLive ? " · nur Fahrplan" : ""} · ohne Gewähr</p>
+    ${SK && STUCK_ORIG !== t.id ? "" : `<h3 class="sec-h">${SK ? "Ursprüngliche Fahrt" : "Fahrtverlauf"}</h3><div class="card flat chain-card">${timeline(t)}</div>`}
+    <p class="foot">${fresh ? `Zuletzt geprüft ${hm(fresh)}` : "Noch nicht geprüft"}${noLive ? " · nur Fahrplan" : ""}</p>
     <button class="btn sec mini center" data-sheet="${t.id}">${sheet ? "Einstellungen schließen" : "Einstellungen dieser Fahrt"}</button>
     ${sheet ? `<section class="card" id="sheet">
       <p class="small muted">Zeit, die ich mindestens zum Umsteigen brauche</p>
@@ -1423,12 +1463,14 @@ function renderTrip(t, many) {
       ${routineForm(t)}
       <div class="danger-zone"><button class="btn danger mini" data-del="${t.id}">Fahrt löschen</button><p class="small muted" style="margin:4px 0 0">Wird nicht mehr überwacht und verschwindet aus der Liste.</p></div></section>` : ""}
     ${hint}
-    <button class="btn sec mini center" data-go="add">＋ Weitere Fahrt hinzufügen</button>`;
+    <button class="btn sec mini center" data-go="add">${ic("plus", "i-in")} Weitere Fahrt hinzufügen</button>`;
   $app.querySelector("[data-list]")?.addEventListener("click", () => { openId = null; sheetId = null; render(); scrollTo(0, 0); });
   $app.querySelectorAll("[data-cmp]").forEach(b => b.onclick = () => { openCmp = openCmp === b.dataset.cmp ? null : b.dataset.cmp; render(); });
   $app.querySelectorAll("[data-selfopen]").forEach(b => b.onclick = () => { SELF_OPEN = b.dataset.selfopen; render(); });
   $app.querySelectorAll("[data-pball]").forEach(b => b.onclick = () => { PB_ALL = PB_ALL === b.dataset.pball ? null : b.dataset.pball; render(); });
   $app.querySelectorAll("[data-leg]").forEach(b => b.onclick = () => { openLeg = openLeg === b.dataset.leg ? null : b.dataset.leg; render(); });
+  $app.querySelector("[data-tmenu]")?.addEventListener("click", e => { e.stopPropagation(); TMENU = TMENU === t.id ? null : t.id; render(); });
+  if (TMENU === t.id) setTimeout(() => document.addEventListener("click", ev => { if (!ev.target.closest(".act-menu") && TMENU) { TMENU = null; render(); } }, { once: true }), 0);
   $app.querySelector("[data-sheet]").onclick = () => { sheetId = sheet ? null : t.id; render(); };
   $app.querySelector("[data-tlopen]")?.addEventListener("click", () => { TL_OPEN = !TL_OPEN; render(); });
   $app.querySelector("[data-skorig]")?.addEventListener("click", e => { STUCK_ORIG = STUCK_ORIG === t.id ? null : t.id; render(); });
@@ -1506,7 +1548,8 @@ function foldSettings(sum = {}) {
     const open = SET_OPEN.has(key) || !!sec.querySelector(".warn-t") || (key === "devices" && DEV.join);
     sec.classList.add("fold"); sec.classList.toggle("open", open);
     const b = document.createElement("button"); b.className = "fold-head"; b.setAttribute("aria-expanded", String(open));
-    b.innerHTML = `<span class="k">${k.innerHTML}</span><span class="fold-sum">${esc(open ? "" : sum[key] ?? sum[title] ?? "")}</span><span class="chev">${open ? "▴" : "▾"}</span>`;
+    const st = open ? "" : sum[key] ?? sum[title] ?? "", warn = key === "recovery" && /^noch nicht/.test(st);
+    b.innerHTML = `<span class="k">${k.innerHTML}</span><span class="fold-sum${warn ? " warn" : ""}">${warn ? ic("warn", "i-in") + " " : ""}${esc(st)}</span><svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
     b.onclick = () => { if (open) SET_OPEN.delete(key); else SET_OPEN.add(key); render(); };
     k.replaceWith(b);
   });
@@ -1514,7 +1557,9 @@ function foldSettings(sum = {}) {
 function renderSettings() {
   const perm = "Notification" in window ? Notification.permission : "nicht unterstützt";
   const on = perm === "granted" && localStorage.getItem("rb_push") === "1";
+  const unsafe = (REC.has === false || REC.lost) && trips.length + ROUTINES.length > 0 && !SET_OPEN.has("recovery");
   $app.innerHTML = `<h1>Einstellungen</h1>
+    ${unsafe ? `<div class="banner warnbox row" style="align-items:center;gap:10px">${ic("warn")}<span style="flex:1"><b>Konto noch nicht gesichert.</b> Bei Handywechsel oder gelöschten Browserdaten wären deine Fahrten weg.</span><button class="btn sec mini" data-recgo style="flex:0 0 auto">Jetzt sichern</button></div>` : ""}
     <section class="card"><div class="k">Darstellung</div>
       <div class="chips">${[["auto", "Automatisch"], ["light", "Hell"], ["dark", "Dunkel"]].map(([k, l]) => `<button class="chip" data-theme-set="${k}" aria-pressed="${THEME === k}">${l}</button>`).join("")}</div>
       <p class="small muted">Automatisch folgt der Einstellung deines Geräts.</p></section>
@@ -1523,10 +1568,12 @@ function renderSettings() {
     <section class="card" id="places"><div class="k">Meine Orte</div>
       ${PLACES.length ? `<ul class="list">${PLACES.map((pl, i) => `<li><button data-setpl="${i}"><b>${esc(pl.icon)} ${esc(pl.name)}</b><br><span class="small muted">${esc(pl.place?.name || "")}${pl.place?.area ? ` · ${esc(pl.place.area)}` : ""} · ändern oder löschen ›</span></button></li>`).join("")}</ul>`
         : `<p class="small muted">Noch keine. Mit Orten wie 🏠 Zuhause oder 💼 Arbeit geht das Anlegen von Fahrten und Paketen mit ein paar Tipps.</p>`}
-      <button class="btn sec mini" data-setpladd style="margin-top:6px">＋ Ort anlegen</button></section>
+      <button class="btn sec mini" data-setpladd style="margin-top:6px">${ic("plus", "i-in")} Ort anlegen</button></section>
     ${recoveryCard()}
     ${devicesCard()}
     ${appCard()}
+    <section class="card" id="about"><div class="k">Über &amp; Rechtliches</div>
+      <ul class="list links">${[["/info", "So funktioniert’s"], ["/hilfe.html", "Hilfe"], ["/ratgeber/", "Ratgeber"], ["/ueber.html", "Über Umstiegsheld"], ["/daten.html", "Daten &amp; Quellen"], ["/datenschutz.html#ki", "KI-Hinweis"], ["/datenschutz.html", "Datenschutz"], ["/impressum.html", "Impressum"]].map(([u, l]) => `<li><a href="${u}">${l}</a></li>`).join("")}</ul></section>
 `;
   foldSettings({ "Darstellung": { auto: "Automatisch", light: "Hell", dark: "Dunkel" }[THEME] || "", "Meine übliche Umstiegszeit": MINT ? `${MINT} Min.` : "wie geplant",
     places: PLACES.length ? `${PLACES.length} ${PLACES.length === 1 ? "Ort" : "Orte"}` : "noch keine",
@@ -1538,6 +1585,7 @@ function renderSettings() {
   const plEdit = i => { startWizard(); W.step = "@settings"; view = "add"; startPlace(i); };
   $app.querySelectorAll("[data-setpl]").forEach(b => b.onclick = () => plEdit(+b.dataset.setpl));
   $app.querySelector("[data-setpladd]")?.addEventListener("click", () => plEdit(null));
+  $app.querySelector("[data-recgo]")?.addEventListener("click", () => { SET_OPEN.add("recovery"); render(); document.getElementById("recovery")?.scrollIntoView({ block: "start" }); });
   bindDevices(); bindRecovery();
   bindHints();
   bindCommon();
@@ -1981,7 +2029,7 @@ function renderBlocks(t) {
     <div class="blk-l">${rows}</div>
     ${sum}
     <button class="btn" data-bsave${changed.length && !miss ? "" : ` aria-disabled="true"`}>${!changed.length ? "Noch nichts geändert" : miss ? "Anschluss verpasst – so nicht möglich" : "So übernehmen"}</button>
-    <div class="mini-row center"><button class="btn sec mini" data-bstart>📍 Ich starte woanders</button><button class="btn sec mini" data-bfull>Ganz neu suchen</button></div>
+    <div class="mini-row center"><button class="btn sec mini" data-bstart>${ic("pin", "i-in")} Ich starte woanders</button><button class="btn sec mini" data-bfull>Ganz neu suchen</button></div>
   </section>`;
   $app.querySelector("[data-blkx]").onclick = async () => { if (await blkLeave()) render(); };
   $app.querySelector("[data-bstart]").onclick = async e => { e.currentTarget.disabled = true; BLK = null; await startEdit(t, "start"); };
@@ -2198,7 +2246,7 @@ function repeatBlock() {
   return `<p class="small" style="margin:12px 2px 4px"><b>Öfter so fahren?</b></p><div class="chips">
     <button class="chip" data-rep="once" aria-pressed="${!W.reg}">Nur diesmal</button>
     <button class="chip" data-rep="quick" aria-pressed="${!!q}">Jeden ${r.quick} um ${r.depHm}</button>
-    <button class="chip" data-rep="more" aria-pressed="${!!(W.reg && !q)}">${W.reg && !q ? `${esc(daysText(W.reg.days))}${W.reg.kind === "win" ? ` ${W.reg.from}–${W.reg.to}` : ""} ✎` : "Andere Tage …"}</button></div>
+    <button class="chip" data-rep="more" aria-pressed="${!!(W.reg && !q)}">${W.reg && !q ? `${esc(daysText(W.reg.days))}${W.reg.kind === "win" ? ` ${W.reg.from}–${W.reg.to}` : ""} ${ic("edit", "i-in")}` : "Andere Tage …"}</button></div>
     ${W.reg ? `<p class="small muted" style="margin:4px 2px 0">Ich lege die Fahrt dann an jedem dieser Tage automatisch an und überwache sie. Jederzeit unter „Regelmäßige Fahrten“ abschaltbar.</p>` : ""}`;
 }
 // Mitteilungen gleich beim Anlegen mit erlauben (nur wo das ohne Umweg geht)
@@ -2233,14 +2281,17 @@ function connList(list) {
       const moved = W.rFrom && R.legs?.[0] && !sameStation(W.rFrom.name || "", R.legs[0].at.name);   // anderer Start: Abfahrt nicht vergleichbar
       return [moved ? "" : Math.abs(dd) < 1 ? "gleiche Abfahrt" : dd < 0 ? `${fmtSpan(-dd)} früher los` : `${fmtSpan(dd)} später los`, Math.abs(da) < 2 ? "gleich am Ziel" : da < 0 ? `${fmtSpan(-da)} früher am Ziel` : `${fmtSpan(da)} später am Ziel`].filter(Boolean).join(" · "); })() : "";
     const nextDay = !sameDay(Date.parse(arr), Date.parse(tripDep)) ? ` <span class="small muted">(${new Date(arr).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})</span>` : "";
-    const liveLine = late >= 2 || arrLate >= 2 ? `Aktuell: ${late >= 2 ? `ab ${hm(first.from.rt || c.dep)} (+${late})` : ""}${late >= 2 && arrLate >= 2 ? " · " : ""}${arrLate >= 2 ? `an ${hm(lastL.to.rt)} (+${arrLate})` : ""}` : "";
-    return `<li><button data-c="${i}" class="${mine || cur ? "fav-hit" : ""}">${cur ? `<span class="small fav-tag">● Deine bisherige Fahrt</span>` : mine ? `<span class="small fav-tag">★ Deine übliche Verbindung</span>` : ""}<div class="train" style="grid-template-columns:1fr auto">
-      <span class="t">${hm(tripDep)} → ${hm(arr)}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
+    // Reiseband: jede Teilstrecke als Balken in ihrer Länge – Umstiege und Wartezeiten auf einen Blick
+    const band = (!ph || ph === "none") && L.length && mins > 0 ? (() => { const t0 = Date.parse(L[0].from.plan), span = Date.parse(lastL.to.plan) - t0 || 1;
+      return `<span class="band" style="grid-column:1/3" aria-hidden="true">${L.map(l => { const a = (Date.parse(l.from.plan) - t0) / span * 100, w = Math.max(2, (Date.parse(l.to.plan) - Date.parse(l.from.plan)) / span * 100);
+        return `<i class="${/WALK/i.test(l.mode || "") ? "walk" : isStreet(l) ? "street" : ""}" style="left:${a.toFixed(1)}%;width:${w.toFixed(1)}%">${w > 14 && !/WALK/i.test(l.mode || "") ? esc(l.label) : ""}</i>`; }).join("")}</span>`; })() : "";
+    return `<li><button data-c="${i}" class="${mine || cur ? "fav-hit" : ""}">${cur ? `<span class="small fav-tag">● Deine bisherige Fahrt</span>` : mine ? `<span class="small fav-tag">${ic("star", "i-in")} Deine übliche Verbindung</span>` : ""}<div class="train" style="grid-template-columns:1fr auto">
+      <span class="t">${hm(tripDep)}${!ph || ph === "none" ? dTag(late) : ""} → ${hm(arr)}${!ph || ph === "none" ? dTag(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
       <span class="pl">${dur(mins)}</span>
       <span class="d" style="grid-column:1/3">${nT ? `${nT} Umstieg${nT > 1 ? "e" : ""} · ` : "direkt · "}${labels.join(" → ")}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>
       ${sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at)}${real.length > 1 ? ` <span class="muted">(knappster)</span>` : ""}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
-      ${liveLine ? `<span class="small late" style="grid-column:1/3">${liveLine}</span>` : ""}
+      ${band}
     </div></button></li>`; }).join("")}</ul>`;
 }
 
@@ -2291,7 +2342,7 @@ function renderWizard() {
       $app.innerHTML = `${hd(2)}<h1>Hinweg: von wo nach wo?</h1>
         ${PLACES.length ? "" : `<div class="hint-box small">Tipp: Leg deine Orte einmal an – z. B. 🏠 Zuhause, 🎓 Schule, 💼 Arbeit, 🏃 Sport. Dann geht jedes Paket mit ein paar Tipps.</div>`}
         <div class="pl-head" style="margin-top:12px"><span class="k" style="margin:0">Von</span>${PLACES.length ? `<button class="link small" data-pkpledit>${W.pkPlEdit ? "Fertig" : "Orte bearbeiten"}</button>` : ""}</div>
-        ${W.pkPlEdit ? `<div class="rchips">${PLACES.map((pl, i) => `<button class="rchip pl" data-pkplmod="${i}">${esc(pl.icon)} ${esc(pl.name)} ✎</button>`).join("")}</div>
+        ${W.pkPlEdit ? `<div class="rchips">${PLACES.map((pl, i) => `<button class="rchip pl" data-pkplmod="${i}">${esc(pl.icon)} ${esc(pl.name)} ${ic("edit", "i-in")}</button>`).join("")}</div>
           <p class="small muted" style="margin:4px 0 0">Ort antippen zum Ändern oder Löschen.</p>` : pkPlaces(w.from, "pkf", pkPlaceKey(w.to))}
         <p class="k" style="margin:14px 0 4px">Nach</p>${pkPlaces(w.to, "pkt", pkPlaceKey(w.from))}
         ${err}<button class="btn big-btn" id="pkNext">${K.id ? "Übernehmen" : "Weiter"}</button>${back}`;
@@ -2333,7 +2384,7 @@ function renderWizard() {
         <label class="small chk"><input type="checkbox" id="pkHol" ${K.hol ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
         <label class="small chk"><input type="checkbox" id="pkNv" ${K.nv ? "checked" : ""}> Nur Nahverkehr (z. B. mit Deutschlandticket – ohne ICE/IC)</label>
         <p class="small muted" style="margin:6px 0 0">${K.days.length ? "" : "Du kannst die Tage auch später in der Wochenübersicht zuordnen."}</p>
-        ${clash.length ? `<p class="small warn-t">⚠ ${clash.map(([nm, c]) => `${nm}: ${esc(c)}`).join(" ")}</p>` : ""}
+        ${clash.length ? `<p class="small warn-t">${ic("warn", "i-in")} ${clash.map(([nm, c]) => `${nm}: ${esc(c)}`).join(" ")}</p>` : ""}
         <div class="reg-sum" style="margin-top:12px"><span><b>${esc(K.name)}</b><br>${K.ret ? "hin" : "Weg"}: ${esc(cleanStop(K.w1.from.name))} → ${esc(cleanStop(K.w1.to.name))} · ${esc(K.w1.kind === "win" ? `${K.w1.a}–${K.w1.b}` : `${K.w1.kind === "arr" ? "an" : "ab"} ${K.w1.a}`)}
           ${K.ret ? `<br>zurück: ${esc(cleanStop(K.w2.from.name))} → ${esc(cleanStop(K.w2.to.name))} · ${esc(K.w2.kind === "win" ? `${K.w2.a}–${K.w2.b}` : `${K.w2.kind === "arr" ? "an" : "ab"} ${K.w2.a}`)}${K.w2.next ? " · <b>am nächsten Tag</b>" : ""}` : ""}</span></div>
         ${K.ret && K.w2.next ? `<p class="small muted" style="margin:0 0 6px">Der Rückweg ist früher als der Hinweg – ich überwache ihn deshalb jeweils am nächsten Morgen (z. B. Nachtdienst Mo → Rückweg Di).</p>` : ""}
@@ -2464,9 +2515,9 @@ function renderWizard() {
     $app.innerHTML = `<p class="steps">${W.editId ? "Fahrt ändern" : W.quick ? "Schnell weg von hier" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : "Neue Fahrt"}</p>
       ${W.quick ? `<h1>Wohin?</h1>
         <div class="pl-head"><span class="small muted">Meine Orte</span>${PLACES.length ? `<button class="link small" data-pledit>${W.plEdit ? "Fertig" : "Bearbeiten"}</button>` : ""}</div>
-        <div class="rchips">${PLACES.map((pl, i) => `<button class="rchip pl" ${W.plEdit ? "data-plmod" : "data-pl"}="${i}">${esc(pl.icon)} ${esc(pl.name)}${W.plEdit ? " ✎" : ""}</button>`).join("")}<button class="rchip add" data-pladd>＋ ${PLACES.length ? "Ort" : "Zuhause, Arbeit … speichern"}</button></div>
+        <div class="rchips">${PLACES.map((pl, i) => `<button class="rchip pl" ${W.plEdit ? "data-plmod" : "data-pl"}="${i}">${esc(pl.icon)} ${esc(pl.name)}${W.plEdit ? ` ${ic("edit", "i-in")}` : ""}</button>`).join("")}<button class="rchip add" data-pladd>${ic("plus", "i-in")} ${PLACES.length ? "Ort" : "Zuhause, Arbeit … speichern"}</button></div>
         ${dests.length ? `<p class="small muted" style="margin:10px 0 4px">Zuletzt</p><div class="rchips">${dests.map((d, i) => `<button class="rchip" data-qd="${i}">${esc(cleanStop(d.name))}</button>`).join("")}</div>` : ""}` : ""}
-      ${!W.editId && !W.quick && FAVS.length ? `<section class="card favs"><button class="fav-head" data-favtoggle aria-expanded="${FAV_OPEN}"><span class="k" style="margin:0">★ Favoriten · ${FAVS.length}</span><span class="chev">${FAV_OPEN ? "▴" : "▾"}</span></button>${!FAV_OPEN ? "" : `<ul class="fav-list">${FAVS.map((f, i) => (i >= 3 && !W.favAll && W.favOpen !== i) ? "" : `<li class="fav-row ${W.favOpen === i ? "open" : ""}"><button data-fav="${i}" aria-expanded="${W.favOpen === i}">
+      ${!W.editId && !W.quick && FAVS.length ? `<section class="card favs"><button class="fav-head" data-favtoggle aria-expanded="${FAV_OPEN}"><span class="k" style="margin:0">${ic("star", "i-in")} Favoriten · ${FAVS.length}</span><span class="chev">${FAV_OPEN ? "▴" : "▾"}</span></button>${!FAV_OPEN ? "" : `<ul class="fav-list">${FAVS.map((f, i) => (i >= 3 && !W.favAll && W.favOpen !== i) ? "" : `<li class="fav-row ${W.favOpen === i ? "open" : ""}"><button data-fav="${i}" aria-expanded="${W.favOpen === i}">
         <span class="fav-time">${esc(f.time)}</span><span class="fav-main"><b>${esc(cleanStop(f.from.name))} → ${esc(cleanStop(f.to.name))}</b><span class="fav-sub">${esc(f.trains.join(" → "))}</span></span></button><button class="fav-del" data-favdel="${i}" aria-label="Favorit entfernen">✕</button></li>${W.favOpen === i ? `<li class="fav-days-li">${favDays(f)}</li>` : ""}`).join("")}</ul>
         ${FAVS.length > 3 && !W.favAll ? `<button class="link small" data-favall>Alle ${FAVS.length} Favoriten zeigen</button>` : ""}`}
 
@@ -2482,13 +2533,15 @@ function renderWizard() {
       </section>
       <h3 class="sec-h" style="margin-top:22px">Oder selbst suchen: von wo nach wo?</h3>`}
 
-      ${W.regIntent && W.reg ? `<div class="reg-sum"><span>↻ <b>${esc(W.reg.name || "Neue regelmäßige Fahrt")}</b> · ${W.reg.kind === "week" ? "" : `${esc(daysText(W.reg.days))} · `}${W.reg.kind === "win" ? `${esc(W.reg.from)}–${esc(W.reg.to)}` : W.reg.kind === "week" ? `${weekWord({ mode: W.reg.wmode })} ${esc(weekText({ t: W.reg.wt }))}` : `${W.reg.mode === "arr" ? "Ankunft bis" : "ab"} ${esc(W.reg.at)}`}</span><button class="link" id="regEdit">ändern</button></div>` : ""}
+      ${W.regIntent && W.reg ? `<div class="reg-sum"><span>${ic("repeat", "i-in")} <b>${esc(W.reg.name || "Neue regelmäßige Fahrt")}</b> · ${W.reg.kind === "week" ? "" : `${esc(daysText(W.reg.days))} · `}${W.reg.kind === "win" ? `${esc(W.reg.from)}–${esc(W.reg.to)}` : W.reg.kind === "week" ? `${weekWord({ mode: W.reg.wmode })} ${esc(weekText({ t: W.reg.wt }))}` : `${W.reg.mode === "arr" ? "Ankunft bis" : "ab"} ${esc(W.reg.at)}`}</span><button class="link" id="regEdit">ändern</button></div>` : ""}
       ${W.retNote ? `<p class="small warn-t" style="margin:6px 2px 0">${esc(W.retNote)}</p>` : ""}
-      ${stationField("rf", "Von", W.rFrom)}${W.rFrom && W.rTo ? `<button class="chip swap-chip" data-swap aria-label="Start und Ziel tauschen">⇅ Tauschen (Rückfahrt)</button>` : ""}${stationField("rt", "Nach", W.rTo)}
-      ${(W.regIntent && W.reg) || W.quick ? "" : `<div class="seg tmode" role="group" aria-label="Zeit gilt für" style="margin:14px 0 6px;grid-template-columns:1fr 1fr"><button data-tmode="dep" aria-pressed="${!W.byArr}"><b>Abfahrt ab</b></button><button data-tmode="arr" aria-pressed="${!!W.byArr}"><b>Ankunft bis</b></button></div>${whenPicker("when")}`}
-      ${W.quick ? "" : `<label class="small chk" style="margin-top:8px"><input type="checkbox" id="onlyReg" ${REGIONAL ? "checked" : ""}> Nur Nahverkehr (z. B. mit Deutschlandticket – ohne ICE/IC)</label>`}
-      ${W.editId || W.quick ? "" : `<p class="small muted" style="margin:14px 0 4px">Zeit, die ich mindestens zum Umsteigen brauche</p>${minTChips()}`}
-      ${err}<button class="btn" id="go" ${W.rFrom && W.rTo ? "" : "disabled"}>${W.regIntent && (W.reg?.kind === "win" || W.reg?.kind === "week") ? "Speichern" : W.regIntent ? "Verbindung wählen" : "Verbindungen suchen"}</button>
+      <div class="route-card"><div class="rc-f">${stationField("rf", "Von", W.rFrom)}</div>${W.rFrom || W.rTo ? `<button class="swap-btn" data-swap aria-label="Start und Ziel tauschen" title="Start und Ziel tauschen (Rückfahrt)">${ic("swap")}</button>` : ""}<div class="rc-f">${stationField("rt", "Nach", W.rTo)}</div></div>
+      ${(W.regIntent && W.reg) || W.quick ? "" : W.whenOpen || W.cal || W.timeNote || W.editId ? `<div class="seg tmode" role="group" aria-label="Zeit gilt für" style="margin:14px 0 6px;grid-template-columns:1fr 1fr"><button data-tmode="dep" aria-pressed="${!W.byArr}"><b>Abfahrt ab</b></button><button data-tmode="arr" aria-pressed="${!!W.byArr}"><b>Ankunft bis</b></button></div>${whenPicker("when")}`
+        : `<button class="when-row" data-whenopen>${ic("clock")}<span><b>${W.byArr ? "Ankunft bis" : "Abfahrt"}</b> ${Math.abs(W.when - Date.now()) < 2 * MIN && !W.byArr ? "jetzt" : `${sameDay(W.when, Date.now()) ? "heute" : sameDay(W.when, Date.now() + 864e5) ? "morgen" : new Date(W.when).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" })}, ${hm(new Date(W.when).toISOString())}`}</span><em>ändern</em></button>`}
+      ${W.quick ? "" : `<div class="opts${W.optsOpen ? " open" : ""}"><button class="opts-head" data-optsopen aria-expanded="${!!W.optsOpen}"><span>Optionen</span><span class="muted small">${REGIONAL ? "nur Nahverkehr" : "alle Züge"}${W.editId ? "" : ` · Umstieg ${MINT ? `mind. ${MINT} Min.` : "wie geplant"}`}</span><svg class="ic chev${W.optsOpen ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        ${W.optsOpen ? `<label class="small chk" style="margin-top:4px"><input type="checkbox" id="onlyReg" ${REGIONAL ? "checked" : ""}> Nur Nahverkehr (z. B. mit Deutschlandticket – ohne ICE/IC)</label>
+        ${W.editId ? "" : `<p class="small muted" style="margin:12px 0 4px">Zeit, die ich mindestens zum Umsteigen brauche</p>${minTChips()}`}` : ""}</div>`}
+      ${err}<button class="btn" id="go">${W.regIntent && (W.reg?.kind === "win" || W.reg?.kind === "week") ? "Speichern" : W.regIntent ? "Verbindung wählen" : "Verbindungen suchen"}</button>
       ${W.regIntent || W.quick ? "" : `<button class="btn quiet" id="byTrain">Direkt aus der Abfahrtstafel wählen</button>`}
       ${W.editId || W.impOpen || W.regIntent || W.quick ? "" : `<button class="btn quiet" id="impOpen">Ticket schon gebucht? Foto oder Text einfügen …</button>`}${back}`;
     document.getElementById("impOpen")?.addEventListener("click", () => { W.impOpen = true; render(); scrollTo(0, 0); });
@@ -2524,7 +2577,10 @@ function renderWizard() {
     bindWhen("when", () => {});
     $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
     document.getElementById("regEdit")?.addEventListener("click", () => { W.step = "regsetup"; render(); });
+    $app.querySelector("[data-whenopen]")?.addEventListener("click", () => { W.whenOpen = true; render(); });
+    $app.querySelector("[data-optsopen]")?.addEventListener("click", () => { W.optsOpen = !W.optsOpen; render(); });
     document.getElementById("go").onclick = () => {
+      if (!W.rFrom || !W.rTo) { W.error = !W.rFrom && !W.rTo ? "Bitte Start und Ziel wählen." : !W.rFrom ? "Bitte noch den Start wählen." : "Bitte noch das Ziel wählen."; render(); document.querySelector(".err, .error")?.scrollIntoView({ block: "center" }); return; }
       if (W.regIntent && W.reg?.kind === "win") return saveWindowRoutine();
       if (W.regIntent && W.reg?.kind === "week") return saveWeekRoutine();     // Wochenplan: Verbindung wird je Tag gesucht   // Zeitfenster: keine einzelne Verbindung nötig
       if (W.quick) W.when = Date.now();
@@ -2562,7 +2618,7 @@ function renderWizard() {
     $app.innerHTML = `${head}<h1>${title}</h1><p class="muted small">${(W.editId ? W.minT : MINT) ? `Umstiege mind. ${W.editId ? W.minT : MINT} Min. · ` : ""}${sub}</p>
       ${ph === "post" && K.pre ? "" : keepPicker()}${stepNote}
       ${ph === "none" ? "" : `${err}${W.conns && (ph === "pre" ? true : !K && W.when > Date.now() + 5 * MIN) ? `<button class="btn sec mini" id="earlierC">↑ Frühere Verbindungen</button>` : ""}
-      ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `✓ Mehr Puffer (mind. ${searchMin()} Min.)` : "⏱ Mehr Puffer beim Umsteigen"}</button>
+      ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `${ic("check", "i-in")} Mehr Puffer (mind. ${searchMin()} Min.)` : `${ic("clock", "i-in")} Mehr Puffer beim Umsteigen`}</button>
         ${W.buf ? `<p class="small muted" style="margin:4px 2px 10px">Oft dieselbe Ankunft, nur früher los. Deine eingestellte Umstiegszeit für die Überwachung bleibt.</p>` : ""}` : ""}
       ${ph === "none" ? "" : flixNote()}<div>${!W.conns ? `<div class="spinner"></div>` : ph === "pre" && !W.conns.length ? `<p class="muted">${W.depMin ? `Später erreichst du den ${esc(K.first.label)} um ${hm(K.first.dep)} nicht mehr.` : "Keine passende Verbindung gefunden."}</p>` : !W.conns.length ? `<p class="muted">Keine passende Verbindung gefunden.${REGIONAL ? " „Nur Nahverkehr“ ist an – vielleicht fährt hier nur ein Fernzug." : W.byArr ? " Probier eine spätere Ankunftszeit." : ""}</p>` : connList(W.conns)}</div>
       ${W.conns && (W.conns.length || K) ? `${ph === "pre" && (!W.conns.length || W.conns.length < 4) && W.depMin ? "" : ph === "pre" && !W.conns.length ? "" : `<button class="btn sec mini" id="laterC">↓ Spätere Verbindungen</button>`}` : ""}`}
@@ -2707,7 +2763,7 @@ function renderWizard() {
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Nach dem Anlegen zeige ich dir Verbindungen, die etwas früher losfahren oder mehr Luft haben, und beobachte sie mit.</div>` : ""}
       <div class="card"><ol class="tl">${W.legs.map((l, i) => `${i ? `<li class="xfer-note small">${gapTag(Math.round((Date.parse(l.from.plan) - Date.parse(W.legs[i - 1].to.plan)) / MIN), W.editId ? W.minT : MINT, W.legs[i - 1].to.name)}</li>` : ""}<li><span class="dot"></span><div class="stop">${esc(l.from.name)} → ${esc(l.to.name)}</div>
-        <div class="when">${esc(l.label)} · ab ${hm(l.from.plan)}${l.from.platform ? ` · ${esc(platWord(l, l.from.platform))}` : ""} · an ${l.to.estimated ? "≈" : ""}${hm(l.to.plan)}${l.to.platform ? ` · ${esc(platWord(l, l.to.platform))}` : ""}</div>
+        <div class="when"><span class="lbadge">${esc(l.label)}</span> ab ${hm(l.from.plan)}${l.from.platform ? ` · ${esc(platWord(l, l.from.platform))}` : ""} · an ${l.to.estimated ? "≈" : ""}${hm(l.to.plan)}${l.to.platform ? ` · ${esc(platWord(l, l.to.platform))}` : ""}</div>
         ${l.kept ? `<div class="small"><b>wie bisher</b></div>` : l.jid || l.tid ? "" : `<div class="small muted">Live-Zeiten, soweit der Verkehrsbetrieb sie liefert</div>`}</li>`).join("")}</ol></div>
       ${repeatBlock()}${pushTick()}
       <button class="btn" id="done">${W.editId ? "Fahrt so ändern" : W.multi || (W.legs.some(isFVc) && !W.quick) ? "Weiter" : W.reg ? "Regelmäßig anlegen" : "Fahrt anlegen"}</button>
@@ -2828,9 +2884,9 @@ function dirText(e) {
 function trainList(list) {
   if (!list.length) return `<p class="muted">Keine Abfahrten in diesem Zeitraum gefunden.</p>`;
   return `<ul class="list">${list.map((e, i) => `<li><button data-j="${i}" ${e.cancelled ? "disabled" : ""}><div class="train">
-    <span class="t">${hm(e.rt)}</span><span class="l">${esc(e.label)}${e.cancelled ? ` <span class="late">fällt aus</span>` : ""}</span>
+    <span class="t">${hm(e.plan || e.rt)}</span><span class="l">${esc(e.label)}${e.cancelled ? ` <span class="late">fällt aus</span>` : ""}</span>
     <span class="pl">${esc(platWord(e, e.platform))}</span>
-    <span class="d">${e.rt !== e.plan && Date.parse(e.rt) - Date.parse(e.plan) >= MIN ? `<span class="late">+${Math.round((Date.parse(e.rt) - Date.parse(e.plan)) / MIN)}</span> · ` : ""}${dirText(e)}${e.stop && cleanStop(e.stop.name) !== cleanStop(W.station?.name || "") ? `<br><span class="small muted">ab ${esc(cleanStop(e.stop.name))}</span>` : ""}</span>
+    <span class="d">${e.rt !== e.plan && Date.parse(e.rt) - Date.parse(e.plan) >= MIN ? `${dTag(Math.round((Date.parse(e.rt) - Date.parse(e.plan)) / MIN)).trim()} · ` : ""}${dirText(e)}${e.stop && cleanStop(e.stop.name) !== cleanStop(W.station?.name || "") ? `<br><span class="small muted">ab ${esc(cleanStop(e.stop.name))}</span>` : ""}</span>
   </div></button></li>`).join("")}</ul>`;
 }
 

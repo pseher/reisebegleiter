@@ -19,7 +19,8 @@
     .lv-legs { list-style: none; padding: 0; margin: 0; }
     .lv-legs li { padding: 10px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 58px 1fr; gap: 2px 10px; }
     .lv-legs li:first-child { border-top: 0; }
-    .lv-legs .t { font-weight: 700; } .lv-legs .t s { color: var(--muted); font-weight: 400; display: block; font-size: 13px; }
+    .lv-legs .t { font-weight: 700; font-variant-numeric: tabular-nums; } .lv-legs .t s { color: var(--muted); font-weight: 400; display: block; font-size: 13px; }
+    .lv-legs .t small { display: block; font-size: 13px; }
     .lv-legs li.now { background: var(--watch-bg); margin: 0 -16px; padding: 10px 16px; }
     .lv-x { font-size: 14px; color: var(--muted); grid-column: 2; }
     .lv-x.bad { color: var(--risk); font-weight: 600; }
@@ -38,7 +39,8 @@ const day = iso => new Date(iso).toLocaleDateString("de-DE", { weekday: "short",
 const clean = n => String(n || "").replace(/^(S\+U|S|U)\s+/, "").replace(/\s+Bhf\b/, "").trim();
 const mins = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 60000);
 const time = (s, cancelled) => { const d = mins(s.rt, s.plan);
-  return cancelled ? `<span class="late">fällt aus</span><s>${hm(s.plan)}</s>` : Math.abs(d) >= 2 ? `<span class="${d > 0 ? "late" : "ok"}">${hm(s.rt)}</span><s>${hm(s.plan)}</s>` : hm(s.plan); };
+  // wie in der App: Planzeit, daneben klein die Abweichung – bis +3 grau, ab +4 orange; Rot nur bei Ausfall
+  return cancelled ? `<span class="late">fällt aus</span><s>${hm(s.plan)}</s>` : d >= 1 ? `${hm(s.plan)}<small class="${d >= 4 ? "dly" : "dly0"}">+${d}</small>` : d <= -2 ? `${hm(s.plan)}<small class="dly0">−${-d}</small>` : hm(s.plan); };
 let timer = null;
 async function load() {
   let d;
@@ -56,14 +58,14 @@ async function load() {
     const arrDay = new Date(z.arr.rt).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" });
     const otherDay = arrDay !== new Date(a.dep.plan).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" }) || new Date(z.arr.rt).toDateString() !== new Date().toDateString();
     title = `${hm(z.arr.rt)} <small>Ankunft ${esc(dest)}${otherDay ? ` · ${arrDay}` : ""}${z.arr.platform ? ` · Gleis ${esc(z.arr.platform)}` : ""}</small>`;
-    sub = late >= 3 ? `<span class="late">ca. ${late} Min. später als geplant (${hm(z.arr.plan)})</span>` : late <= -3 ? `ca. ${-late} Min. früher` : planOnly ? "laut Fahrplan" : `<span class="ok">pünktlich</span>`;
+    sub = late >= 4 ? `<span class="dly">ca. ${late} Min. später als geplant (${hm(z.arr.plan)})</span>` : late >= 1 ? `etwa pünktlich <span class="dly0">(+${late} Min.)</span>` : late <= -3 ? `ca. ${-late} Min. früher` : planOnly ? "laut Fahrplan" : `<span class="ok">pünktlich</span>`;
     if (worst?.status === "RISK") sub += ` · Anschluss in ${esc(clean(worst.at))} gefährdet`;
     else if (worst?.status === "WATCH") sub += ` · Umstieg in ${esc(clean(worst.at))} knapp (${worst.gap} Min.)`;
     if (planOnly) cls = "PLAN";
   }
   const cur = d.phase === "enroute" ? d.current : -1;
   $.innerHTML = `<section class="card lv-hero s-${esc(cls)}"><p class="lv-k">${esc(k)}</p><p class="lv-big">${title}</p><p>${sub}</p>
-      ${d.changed ? `<p class="small" style="margin-top:8px">ℹ️ Die Verbindung wurde geändert – unten steht die neue.</p>` : ""}</section>
+      ${d.changed ? `<p class="small" style="margin-top:8px">Die Verbindung wurde geändert – unten steht die neue.</p>` : ""}</section>
     <section class="card"><p class="lv-k" style="margin-bottom:6px">${esc(clean(a.dep.name))} → ${esc(dest)} · ${day(a.dep.plan)}</p><ul class="lv-legs">${L.map((l, i) => {
       const tr = d.transfers[i];
       return `<li class="${i === cur ? "now" : ""}"><span class="t">${time(l.dep, l.dep.cancelled)}</span><span><b>${esc(l.label)}</b> ab ${esc(clean(l.dep.name))}${l.dep.platform ? `, Gl. ${esc(l.dep.platform)}` : ""}${i === cur ? " · <b>gerade unterwegs</b>" : ""}</span>
