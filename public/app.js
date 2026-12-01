@@ -21,7 +21,7 @@ const ICONS = {
   walk: '<circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 2 2v4M8 12l2-4 3 1 2 3h3M10 8l-2 4"/>', car: '<path d="M5 16v-5l2-5h10l2 5v5M3 16h18M7 16v2M17 16v2M5 11h14"/>',
   thumb: '<path d="M7 11v9H4v-9z"/><path d="M7 11l4-8a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 16.8 20H7"/>',
   out: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
-  check: '<path d="M5 12l4 4 10-10"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  back: '<path d="M19 12H5M11 6l-6 6 6 6"/>', check: '<path d="M5 12l4 4 10-10"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
 };
 const ic = (n, cls = "") => `<svg class="ic${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
 // Verspätung ruhig zeigen: bis +3 grau, ab +4 orange; Rot bleibt für Ausfall und gefährdete Anschlüsse
@@ -185,8 +185,16 @@ const saveW = () => { try { if (view === "add" && W && !W.busy) sessionStorage.s
 
 // ---------- Darstellung ----------
 let openId = null, sheetId = null, openLeg = null, flash = "";
-let HOME = false;   // Startseite: nur dort die ausführliche Fußzeile mit allen Links
-function render() { HOME = false; render0(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
+const chevI = open => `<svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
+let HOME = false, MORE = null;   // MORE: welches „⋯“-Menü gerade offen ist
+// „⋯“-Menü überall gleich: Hauptaktion sichtbar, seltene Aktionen hier drin
+const moreBtn = (key, items) => `<span class="menu-wrap"><button class="btn sec mini act2 only-ic" data-more="${esc(key)}" aria-expanded="${MORE === key}" aria-haspopup="menu" aria-label="Weitere Aktionen">${ic("more")}</button>${MORE === key ? `<span class="act-menu" role="menu">${items.filter(Boolean).map(x => `<button role="menuitem" ${x.attr}${x.danger ? ' class="danger"' : ""}>${ic(x.icon)}${x.label}</button>`).join("")}</span>` : ""}</span>`;
+function bindMore() {
+  $app.querySelectorAll("[data-more]").forEach(b => b.onclick = e => { e.stopPropagation(); MORE = MORE === b.dataset.more ? null : b.dataset.more; render(); });
+  if (MORE) setTimeout(() => document.addEventListener("click", ev => { if (!MORE) return; MORE = null;
+    if (ev.target.closest(".act-menu")) document.querySelectorAll(".act-menu").forEach(m => m.remove()); else render(); }, { once: true }), 0);
+}   // Startseite: nur dort die ausführliche Fußzeile mit allen Links
+function render() { HOME = false; render0(); bindMore(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
 // Schutz vor Doppeltipp: Wechselt der Bildschirm, zählt ein Tipp in den ersten 350 ms nicht (sonst trifft der zweite Tipp den Knopf, der jetzt dort liegt)
 let SCREEN_AT = 0, SCREEN_SIG = "";
 function markScreen() { const sig = `${view}|${W?.step || ""}|${W?.preDone ? 2 : 1}|${openId || ""}|${sheetId || ""}`; if (sig !== SCREEN_SIG) { SCREEN_SIG = sig; SCREEN_AT = Date.now(); } }
@@ -430,7 +438,7 @@ function accessBox(t, pick = false) {
   const open = ACC_OPEN === t.id;
   // kompakt: eine Zeile – Details erst auf Tipp
   return `<div class="acc"><button class="acc-line" data-accopen="${t.id}" aria-expanded="${open}"><b class="${left < 0 ? "late" : left <= 10 ? "warn-t" : ""}">${pick ? "Zum Abholen " : ""}${left < 0 ? `los – seit ${-left} Min.` : left <= 1 ? (pick ? "jetzt los!" : "Jetzt los!") : `${pick ? "los" : "Los"} um ${hm(go)}`}</b>
-    <span class="small muted">${how.replace(/^(ca\.|grob) /, "")}</span><span class="chev">${open ? "▴" : "▾"}</span></button>
+    <span class="small muted">${how.replace(/^(ca\.|grob) /, "")}</span>${chevI(open)}</button>
     ${!open ? "" : `<div class="small muted" style="margin-top:4px">${a.rough ? "Grob geschätzt" : "Geschätzt"} ab deinem Standort um ${hm(a.at)}${old}. Der Standort wird nur dafür genutzt und nicht gespeichert.</div>
     <div class="chips"><span class="small muted" style="align-self:center">Puffer:</span>${BUFS.map(v => `<button class="chip sm" data-abuf="${v}" aria-pressed="${buf === v}">${v}</button>`).join("")}<span class="small muted" style="align-self:center">Min.</span></div>
     <div class="chips"><button class="chip" data-acc="${t.id}|${a.mode}${pk}">${ic("refresh", "i-in")} Neu berechnen</button><button class="chip" data-acc="${t.id}|${a.mode === "CAR" ? "WALK" : "CAR"}${pk}">${a.mode === "CAR" ? "🚶 Lieber zu Fuß" : "🚗 Lieber Auto"}</button>${walkBtn(null, { name: t.legs[0].dep.name, lat: t.legs[0].dep.lat, lon: t.legs[0].dep.lon }, a.mode)}</div>`}</div>`;
@@ -732,14 +740,15 @@ function pkSection() {
   const rows = DOW.map((nm, i) => { const d = i + 1, on = P.filter(k => k.days.includes(d)), clash = pkClash(P, d), open = PK_DAY === d;
     return `<li class="pk-day${open ? " open" : ""}"><button class="pk-dbtn" data-pkday="${d}" aria-expanded="${open}"><b>${nm}</b>
       <span class="pk-chips">${ROUTINES.filter(r => !r.pkg && !r.paused && r.days.includes(d)).map(r => `<span class="pk-chip solo" title="Fester Weg">${ic("repeat", "i-in")} ${esc(r.name)}</span>`).join("")}${on.length ? on.map(k => `<span class="pk-chip${k.paused ? " off" : ""}">${esc(k.name)} <span class="muted">${k.paused ? "pausiert" : esc(pkLabel(k))}</span></span>`).join("") : ROUTINES.some(r => !r.pkg && !r.paused && r.days.includes(d)) ? "" : `<span class="muted">frei</span>`}</span>
-      ${clash ? `<span class="warn-t" aria-label="Überschneidung">${ic("warn", "i-in")}</span>` : ""}<span class="chev">${open ? "▴" : "▾"}</span></button>
+      ${clash ? `<span class="warn-t" aria-label="Überschneidung">${ic("warn", "i-in")}</span>` : ""}${chevI(open)}</button>
       ${open ? `<div class="pk-pick">${clash ? `<p class="small warn-t" style="margin:0 0 6px">${ic("warn", "i-in")} ${esc(clash)}</p>` : ""}<p class="small muted" style="margin:0 0 6px">Was gilt am ${["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][i]}?</p>
         <div class="chips">${P.map(k => `<button class="chip" data-pkon="${k.id}|${d}" aria-pressed="${k.days.includes(d)}">${k.days.includes(d) ? "✓ " : ""}${esc(k.name)}</button>`).join("")}</div>
         <div class="row" style="align-items:center;margin-top:10px;gap:10px"><button class="btn mini" data-pkdone style="flex:0 0 auto">Fertig</button>
           <span class="small ${PK_SAVE === "ok" ? "ok-t" : "muted"}" aria-live="polite">${PK_SAVE === "saving" ? "Wird gespeichert …" : PK_SAVE === "ok" ? "✓ Gespeichert" : "Antippen zum An- und Abwählen · gilt ab sofort für jede Woche"}</span></div></div>` : ""}</li>`; }).join("");
-  const cards = P.map(k => `<li class="pk-card" id="pk-${k.id}"><div><b>${esc(k.name)}</b> <span class="small muted">· ${k.days.length ? daysText(k.days) : "keinem Tag zugeordnet"}${k.paused ? " · <b>pausiert</b>" : ""}</span></div>
-    ${k.ways.map(r => `<div class="small">${k.ways.length < 2 ? "Weg" : /\(zurück\)$/.test(r.name) ? "zurück" : "hin"}: ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))} · <b>${esc(wayTime(r))}</b>${r.pkgShift ? " (am nächsten Tag)" : ""}</div>`).join("")}
-    <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap"><button class="btn sec mini" data-pkedit="${k.id}">Ändern</button><button class="btn quiet mini" data-pkshare="${k.id}">${ic("share", "i-in")} Teilen</button><button class="btn quiet mini" data-pkpause="${k.id}">${k.paused ? "Fortsetzen" : "Pausieren"}</button><button class="btn quiet mini" data-pkdel="${k.id}">Löschen</button></div></li>`).join("");
+  const cards = P.map(k => `<li class="pk-card${k.paused ? " paused" : ""}" id="pk-${k.id}"><div class="pk-top"><div class="pk-ttl"><b>${esc(k.name)}</b><span class="small muted">${k.days.length ? daysText(k.days) : "keinem Tag zugeordnet"}${k.paused ? " · pausiert" : ""}</span></div>
+      <span class="pk-acts"><button class="btn sec mini act2" data-pkedit="${k.id}">${ic("edit")}Ändern</button>${moreBtn(`pk:${k.id}`, [{ attr: `data-pkshare="${k.id}"`, icon: "share", label: "Teilen" }, { attr: `data-pkpause="${k.id}"`, icon: k.paused ? "refresh" : "clock", label: k.paused ? "Fortsetzen" : "Pausieren" }, { attr: `data-pkdel="${k.id}"`, icon: "trash", label: "Löschen", danger: true }])}</span></div>
+    <div class="ways">${k.ways.map(r => { const back = k.ways.length > 1 && /\(zurück\)$/.test(r.name);
+      return `<div class="way"><span class="way-d">${ic(back ? "back" : "arrow")}${k.ways.length < 2 ? "Weg" : back ? "Zurück" : "Hin"}</span><span class="way-r">${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))}${r.pkgShift ? `<small>am nächsten Tag</small>` : ""}</span><b class="way-t">${esc(wayTime(r))}</b></div>`; }).join("")}</div></li>`).join("");
   return `<div class="sec-row"><span>Deine Woche</span></div>
     <ul class="card flat pk-week">${rows}</ul>
     <div class="sec-row"><span>Pakete · ${P.length}</span></div><ul class="card flat pk-list">${cards}</ul>
@@ -870,7 +879,7 @@ function routineRow(r) {
   const t0 = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
   return `<div class="rrow ${open ? "open" : ""}" id="r-${r.id}"><button class="rhead" data-ropen="${r.id}" aria-expanded="${open}">
       <span class="tr-main"><b>${ic("repeat", "i-in")} ${esc(r.name)}</b><span class="small muted">${r.week ? "" : `${daysText(r.days)} · `}${esc(tm)} · ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))}</span>
-      <span class="small">${state}${off}</span></span><span class="chev">${open ? "▴" : "▾"}</span></button>
+      <span class="small">${state}${off}</span></span>${chevI(open)}</button>
     ${open ? `<div class="rbody">
       ${nx && !r.paused ? `<p class="small explain">Am Fahrtag lege ich die Fahrt ${leadTxt(r)} vorher selbst an – du musst nichts tun. ${Date.parse(nx.at) - leadMs(r) <= Date.now() ? `Die Fahrt ${esc(nextTxt)} ist schon angelegt, du findest sie auf der Startseite.` : `Nächste: ${esc(nextTxt)}, Überwachung ab ${hm(new Date(Date.parse(nx.at) - leadMs(r)).toISOString())}.`}${r.win ? " Im Zeitfenster schlage ich dir die passenden Fahrten vor; die erste nehme ich, wenn du nichts wählst." : ""}${r.week ? " Die passende Verbindung suche ich an jedem Tag neu." : ""}</p>` : ""}
       ${r.week ? `<p class="small muted" style="margin:0 0 2px">Wochenplan (${r.week.mode === "arr" ? "Ankunft bis" : "Abfahrt ab"})</p>
@@ -885,10 +894,7 @@ function routineRow(r) {
       <button class="btn sec mini" data-rrange="${r.id}" style="margin:6px 0 0">Diese Tage aussetzen</button>
       ${r.skip.length ? `<p class="small" style="margin:6px 0 0">Ausgesetzt: ${skipChips(r)}</p>` : ""}
       <button class="btn sec" data-rchange="${r.id}" style="margin:14px 0 8px">${r.week ? "Wochenplan oder Strecke ändern" : "Zeit oder Strecke ändern"}</button>
-      <div class="mini-row"><button class="btn sec mini" data-rname="${r.id}">Umbenennen</button>
-        <button class="btn sec mini" data-rshare="${r.id}">${ic("share", "i-in")} Teilen</button>
-        <button class="btn sec mini" data-rpause="${r.id}">${r.paused ? "Wieder überwachen" : "Pausieren"}</button>
-        <button class="btn danger mini" data-rdel="${r.id}">Löschen</button></div>
+      <div class="acts-row"><button class="btn sec mini act2" data-rshare="${r.id}">${ic("share")}Teilen</button><span class="sp"></span>${moreBtn(`r:${r.id}`, [{ attr: `data-rname="${r.id}"`, icon: "edit", label: "Umbenennen" }, { attr: `data-rpause="${r.id}"`, icon: r.paused ? "refresh" : "clock", label: r.paused ? "Wieder überwachen" : "Pausieren" }, { attr: `data-rdel="${r.id}"`, icon: "trash", label: "Löschen", danger: true }])}</div>
       </div>` : ""}</div>`;
 }
 // Ausgesetzte Tage: aufeinanderfolgende Tage als Zeitraum zusammenfassen
@@ -1442,7 +1448,7 @@ function renderTrip(t, many) {
   const hint = "";   // Hinweise zu App/Mitteilungen nur auf der Startseite – in der Fahrt stören sie
   $app.innerHTML = `${flashBox()}
     <div class="trip-head"><h1 class="th-title">${t.rname ? `<span class="th-r">${ic("repeat", "i-in")} ${esc(t.rname)}</span>` : ""}${route(t)}</h1>
-      <div class="th-act2">${t.follow === true ? `<button class="chip del-chip" data-del="${t.id}">Nicht mehr mitverfolgen</button></div>` : `${t.phase !== "done" ? `<button class="btn sec mini act2" data-share="${t.id}" title="Ankunft oder Verbindung an andere schicken">${ic("share")}Teilen</button>` : ""}<button class="btn sec mini act2 fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" title="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}">${ic("star")}Favorit</button><span class="sp"></span>${t.phase === "before" || t.phase !== "enroute" ? `<span class="menu-wrap"><button class="btn sec mini act2 only-ic" data-tmenu="${t.id}" aria-expanded="${TMENU === t.id}" aria-label="Weitere Aktionen">${ic("more")}</button>${TMENU === t.id ? `<span class="act-menu" role="menu">${t.phase === "before" ? `<button role="menuitem" data-edit="${t.id}">${ic("edit")}Ändern</button>` : ""}<button role="menuitem" class="danger" data-del="${t.id}" aria-label="Fahrt löschen">${ic("trash")}Löschen</button></span>` : ""}</span>` : ""}</div>`}<p class="muted small">${day(t.legs[0].dep.plan)} · ${hm(t.legs[0].dep.rt)} – ${t.status === "LOST" ? `<span class="late">Ankunft ${hm(t.planArr || t.plan.arr)} nicht mehr erreichbar</span>` : `${hm(t.legs[t.legs.length - 1].arr.rt)}${sameDay(Date.parse(t.legs[t.legs.length - 1].arr.rt), Date.parse(t.legs[0].dep.plan)) ? "" : ` (${new Date(t.legs[t.legs.length - 1].arr.rt).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})`}`}${t.legs.length > 1 ? ` · ${t.legs.length - 1} Umstieg${t.legs.length > 2 ? "e" : ""}` : ""}${ticketNote(t)}</p>
+      <div class="th-act2">${t.follow === true ? `<button class="chip del-chip" data-del="${t.id}">Nicht mehr mitverfolgen</button></div>` : `${t.phase !== "done" ? `<button class="btn sec mini act2" data-share="${t.id}" title="Ankunft oder Verbindung an andere schicken">${ic("share")}Teilen</button>` : ""}<button class="btn sec mini act2 fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" title="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}">${ic("star")}Favorit</button><span class="sp"></span>${t.phase !== "enroute" ? moreBtn(`t:${t.id}`, [t.phase === "before" && { attr: `data-edit="${t.id}"`, icon: "edit", label: "Ändern" }, { attr: `data-del="${t.id}" aria-label="Fahrt löschen"`, icon: "trash", label: "Löschen", danger: true }]) : ""}</div>`}<p class="muted small">${day(t.legs[0].dep.plan)} · ${hm(t.legs[0].dep.rt)} – ${t.status === "LOST" ? `<span class="late">Ankunft ${hm(t.planArr || t.plan.arr)} nicht mehr erreichbar</span>` : `${hm(t.legs[t.legs.length - 1].arr.rt)}${sameDay(Date.parse(t.legs[t.legs.length - 1].arr.rt), Date.parse(t.legs[0].dep.plan)) ? "" : ` (${new Date(t.legs[t.legs.length - 1].arr.rt).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})`}`}${t.legs.length > 1 ? ` · ${t.legs.length - 1} Umstieg${t.legs.length > 2 ? "e" : ""}` : ""}${ticketNote(t)}</p>
       ${showBahn(t) && t.follow !== true ? `<div class="buy-row">${ic("ticket")}<span>${bahnNeed(t) ? "Noch kein Ticket?" : "Für den Flixtrain brauchst du ein eigenes Ticket."}</span><button class="btn sec mini" data-bahn="${t.id}">Ticket kaufen</button></div>` : ""}</div>
     ${t.follow === true ? `<p class="small explain">${ic("eye", "i-in")} <b>Mitverfolgt.</b> Diese Fahrt hat dir jemand geteilt. Nimmt die reisende Person unterwegs eine andere Verbindung, ziehe ich hier automatisch nach. Die Hinweise sind aus ihrer Sicht geschrieben.</p>`
       : t.follow === "gone" ? `<p class="small explain">${ic("eye", "i-in")} Die geteilte Fahrt wurde beim Absender gelöscht – ich überwache diese Verbindung hier einfach weiter.</p>` : ""}
@@ -1474,8 +1480,7 @@ function renderTrip(t, many) {
   $app.querySelectorAll("[data-selfopen]").forEach(b => b.onclick = () => { SELF_OPEN = b.dataset.selfopen; render(); });
   $app.querySelectorAll("[data-pball]").forEach(b => b.onclick = () => { PB_ALL = PB_ALL === b.dataset.pball ? null : b.dataset.pball; render(); });
   $app.querySelectorAll("[data-leg]").forEach(b => b.onclick = () => { openLeg = openLeg === b.dataset.leg ? null : b.dataset.leg; render(); });
-  $app.querySelector("[data-tmenu]")?.addEventListener("click", e => { e.stopPropagation(); TMENU = TMENU === t.id ? null : t.id; render(); });
-  if (TMENU === t.id) setTimeout(() => document.addEventListener("click", ev => { if (!ev.target.closest(".act-menu") && TMENU) { TMENU = null; render(); } }, { once: true }), 0);
+
   $app.querySelector("[data-sheet]").onclick = () => { sheetId = sheet ? null : t.id; render(); };
   $app.querySelector("[data-tlopen]")?.addEventListener("click", () => { TL_OPEN = !TL_OPEN; render(); });
   $app.querySelector("[data-skorig]")?.addEventListener("click", e => { STUCK_ORIG = STUCK_ORIG === t.id ? null : t.id; render(); });
@@ -2165,7 +2170,7 @@ const quickPlaces = (key, n, skipKey, attr = `data-qpl="${key}`) => topPlaces(n,
 function openPicker({ title, here = false, placesOnly = false, skipKey = "", allowNew = true, startNear = false }) {
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "picker"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", title);
-    ov.innerHTML = `<div class="pk-top"><button class="pk-close" data-pclose aria-label="Schließen">${ic("x")}</button><b>${esc(title)}</b></div>
+    ov.innerHTML = `<div class="pkr-top"><button class="pk-close" data-pclose aria-label="Schließen">${ic("x")}</button><b>${esc(title)}</b></div>
       ${placesOnly ? "" : `<div class="pk-search">${ic("search")}<input type="search" id="pkQ" placeholder="Bahnhof oder Haltestelle suchen" autocomplete="off" enterkeyhint="search"></div>`}
       <div class="pk-body" id="pkBody"></div>`;
     const prevOv = document.body.style.overflow; document.body.style.overflow = "hidden"; document.body.appendChild(ov);
@@ -2176,17 +2181,17 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
     const row = (attr, icon, t, sub, dis = false) => `<li><button class="pk-row" ${attr} ${dis ? "disabled" : ""}><span class="pk-ic">${icon}</span><span class="pk-tx"><b>${esc(t)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button></li>`;
     const home = () => {
       const rec = placesOnly ? [] : recentStops().slice(0, 5);
-      body.innerHTML = `${here ? `<ul class="pk-list">${row("data-phere", ic("locate"), "Mein Standort", "Haltestellen in deiner Nähe")}</ul>` : ""}
-        <p class="pk-h">Meine Orte</p><ul class="pk-list">${PLACES.map((pl, i) => pl.place ? row(`data-ppl="${i}"`, `<span class="emo">${esc(pl.icon)}</span>`, pl.name, pl.place.name + (pl.place.area ? `, ${pl.place.area}` : ""), pkPlaceKey(placeObj(pl)) === skipKey) : "").join("")}
+      body.innerHTML = `${here ? `<ul class="pl-list">${row("data-phere", ic("locate"), "Mein Standort", "Haltestellen in deiner Nähe")}</ul>` : ""}
+        <p class="pk-h">Meine Orte</p><ul class="pl-list">${PLACES.map((pl, i) => pl.place ? row(`data-ppl="${i}"`, `<span class="emo">${esc(pl.icon)}</span>`, pl.name, pl.place.name + (pl.place.area ? `, ${pl.place.area}` : ""), pkPlaceKey(placeObj(pl)) === skipKey) : "").join("")}
           ${allowNew ? row("data-pnew", ic("plus"), PLACES.length ? "Ort anlegen" : "Zuhause, Arbeit … anlegen", "Adresse oder Haltestelle unter einem Namen speichern") : ""}</ul>
         ${!PLACES.length && placesOnly ? `<p class="small muted" style="margin:6px 4px">Ein Paket verbindet deine Orte – leg zuerst einen an.</p>` : ""}
-        ${rec.length ? `<p class="pk-h">Zuletzt genutzt</p><ul class="pk-list">${rec.map((st, i) => row(`data-prec="${i}"`, ic("clock"), st.name, st.stop ? `Haltestelle${st.area ? ` · ${st.area}` : ""}` : "")).join("")}</ul>` : ""}`;
+        ${rec.length ? `<p class="pk-h">Zuletzt genutzt</p><ul class="pl-list">${rec.map((st, i) => row(`data-prec="${i}"`, ic("clock"), st.name, st.stop ? `Haltestelle${st.area ? ` · ${st.area}` : ""}` : "")).join("")}</ul>` : ""}`;
       body.querySelector("[data-phere]")?.addEventListener("click", near);
       body.querySelectorAll("[data-ppl]").forEach(b => b.onclick = () => { const pl = PLACES[+b.dataset.ppl]; countPlace(pl); close({ kind: "place", i: +b.dataset.ppl, st: placeObj(pl) }); });
       body.querySelector("[data-pnew]")?.addEventListener("click", () => close("new"));
       body.querySelectorAll("[data-prec]").forEach(b => b.onclick = () => { const st = rec[+b.dataset.prec]; rememberStop(st); close({ kind: "stop", st }); });
     };
-    const list = (arr, sub) => { body.innerHTML = `<ul class="pk-list">${arr.map((st, i) => row(`data-pres="${i}"`, ic(st.here ? "locate" : "pin"), st.name, sub(st))).join("")}</ul>`;
+    const list = (arr, sub) => { body.innerHTML = `<ul class="pl-list">${arr.map((st, i) => row(`data-pres="${i}"`, ic(st.here ? "locate" : "pin"), st.name, sub(st))).join("")}</ul>`;
       body.querySelectorAll("[data-pres]").forEach(b => b.onclick = () => { const st = arr[+b.dataset.pres]; rememberStop(st); close({ kind: "stop", st }); }); };
     function near() {
       if (!navigator.geolocation) return alert("Dein Gerät gibt keinen Standort heraus.");
@@ -2412,7 +2417,7 @@ function renderWizard() {
       $app.innerHTML = `${hd(2)}<h1>Hinweg: von wo nach wo?</h1>
         ${PLACES.length ? "" : `<div class="hint-box small">Tipp: Leg deine Orte einmal an – z. B. Zuhause, Schule, Arbeit, Sport. Dann geht jedes Paket mit ein paar Tipps.</div>`}
         ${PLACES.length ? `<div class="pl-head" style="margin-top:6px"><span></span><button class="link small" data-pkpledit>${W.pkPlEdit ? "Fertig" : "Orte bearbeiten"}</button></div>` : ""}
-        ${W.pkPlEdit ? `<ul class="pk-list boxed">${PLACES.map((pl, i) => `<li><button class="pk-row" data-pkplmod="${i}"><span class="pk-ic"><span class="emo">${esc(pl.icon)}</span></span><span class="pk-tx"><b>${esc(pl.name)}</b><small>${esc(pl.place?.name || "")}</small></span>${ic("edit")}</button></li>`).join("")}</ul>
+        ${W.pkPlEdit ? `<ul class="pl-list boxed">${PLACES.map((pl, i) => `<li><button class="pk-row" data-pkplmod="${i}"><span class="pk-ic"><span class="emo">${esc(pl.icon)}</span></span><span class="pk-tx"><b>${esc(pl.name)}</b><small>${esc(pl.place?.name || "")}</small></span>${ic("edit")}</button></li>`).join("")}</ul>
           <p class="small muted" style="margin:4px 2px 0">Ort antippen zum Ändern oder Löschen.</p>` : pkPair(w, "pkf", "pkt")}
         ${err}<button class="btn big-btn" id="pkNext">${K.id ? "Übernehmen" : "Weiter"}</button>${back}`;
       bindPl("pkf", o => { w.from = o; }); bindPl("pkt", o => { w.to = o; }); newPl();
@@ -2584,7 +2589,7 @@ function renderWizard() {
       if (d && (d.eva || d.lat != null) && !dests.some(x => plainStop(x.name) === plainStop(d.name)) && dests.length < 6) dests.push({ eva: d.eva || "", name: d.name, lat: d.lat, lon: d.lon });
     $app.innerHTML = `<p class="steps">${W.editId ? "Fahrt ändern" : W.quick ? "Schnell weg von hier" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : "Neue Fahrt"}</p>
       ${W.quick ? `<h1>Wohin?</h1>` : ""}
-      ${!W.editId && !W.quick && FAVS.length ? `<section class="card favs"><button class="fav-head" data-favtoggle aria-expanded="${FAV_OPEN}"><span class="k" style="margin:0">${ic("star", "i-in")} Favoriten · ${FAVS.length}</span><span class="chev">${FAV_OPEN ? "▴" : "▾"}</span></button>${!FAV_OPEN ? "" : `<ul class="fav-list">${FAVS.map((f, i) => (i >= 3 && !W.favAll && W.favOpen !== i) ? "" : `<li class="fav-row ${W.favOpen === i ? "open" : ""}"><button data-fav="${i}" aria-expanded="${W.favOpen === i}">
+      ${!W.editId && !W.quick && FAVS.length ? `<section class="card favs"><button class="fav-head" data-favtoggle aria-expanded="${FAV_OPEN}"><span class="k" style="margin:0">${ic("star", "i-in")} Favoriten · ${FAVS.length}</span>${chevI(FAV_OPEN)}</button>${!FAV_OPEN ? "" : `<ul class="fav-list">${FAVS.map((f, i) => (i >= 3 && !W.favAll && W.favOpen !== i) ? "" : `<li class="fav-row ${W.favOpen === i ? "open" : ""}"><button data-fav="${i}" aria-expanded="${W.favOpen === i}">
         <span class="fav-time">${esc(f.time)}</span><span class="fav-main"><b>${esc(cleanStop(f.from.name))} → ${esc(cleanStop(f.to.name))}</b><span class="fav-sub">${esc(f.trains.join(" → "))}</span></span></button><button class="fav-del" data-favdel="${i}" aria-label="Favorit entfernen">✕</button></li>${W.favOpen === i ? `<li class="fav-days-li">${favDays(f)}</li>` : ""}`).join("")}</ul>
         ${FAVS.length > 3 && !W.favAll ? `<button class="link small" data-favall>Alle ${FAVS.length} Favoriten zeigen</button>` : ""}`}
 
@@ -2605,9 +2610,11 @@ function renderWizard() {
       <div class="route-card">${pickField("rf", "Von", W.rFrom)}${W.rFrom || W.rTo ? `<button class="swap-btn" data-swap aria-label="Start und Ziel tauschen" title="Start und Ziel tauschen (Rückfahrt)">${ic("swap")}</button>` : ""}${pickField("rt", "Nach", W.rTo)}</div>
       ${!W.rFrom ? `<div class="qrow"><span class="qlab">Von</span>${qChip("data-qhere", `${ic("locate", "i-in")}Mein Standort`)}${quickPlaces("rf", 2, W.rTo ? pkPlaceKey(W.rTo) : "")}</div>`
         : !W.rTo ? `<div class="qrow"><span class="qlab">Nach</span>${quickPlaces("rt", 3, pkPlaceKey(W.rFrom))}${dests.slice(0, W.quick ? 3 : 0).map((d, i) => qChip(`data-qd="${i}"`, `${ic("clock", "i-in")}${esc(cleanStop(d.name))}`)).join("")}</div>` : ""}
-      ${(W.regIntent && W.reg) || W.quick ? "" : W.whenOpen || W.cal || W.timeNote || W.editId ? `<div class="seg tmode" role="group" aria-label="Zeit gilt für" style="margin:14px 0 6px;grid-template-columns:1fr 1fr"><button data-tmode="dep" aria-pressed="${!W.byArr}"><b>Abfahrt ab</b></button><button data-tmode="arr" aria-pressed="${!!W.byArr}"><b>Ankunft bis</b></button></div>${whenPicker("when")}`
-        : `<button class="when-row" data-whenopen>${ic("clock")}<span><b>${W.byArr ? "Ankunft bis" : "Abfahrt"}</b> ${Math.abs(W.when - Date.now()) < 2 * MIN && !W.byArr ? "jetzt" : `${sameDay(W.when, Date.now()) ? "heute" : sameDay(W.when, Date.now() + 864e5) ? "morgen" : new Date(W.when).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" })}, ${hm(new Date(W.when).toISOString())}`}</span><em>ändern</em></button>`}
-      ${W.quick ? "" : `<div class="opts${W.optsOpen ? " open" : ""}"><button class="opts-head" data-optsopen aria-expanded="${!!W.optsOpen}"><span>Optionen</span><span class="muted small">${REGIONAL ? "nur Nahverkehr" : "alle Züge"}${W.editId ? "" : ` · Umstieg ${MINT ? `mind. ${MINT} Min.` : "wie geplant"}`}</span><svg class="ic chev${W.optsOpen ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      ${(W.regIntent && W.reg) || W.quick ? "" : (() => { const open = (W.whenOpen ?? !!W.editId) || !!W.cal || !!W.timeNote, v = W.when || Date.now();
+        const txt = Math.abs(v - Date.now()) < 2 * MIN && !W.byArr ? "jetzt" : `${sameDay(v, Date.now()) ? "heute" : sameDay(v, Date.now() + 864e5) ? "morgen" : new Date(v).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" })}, ${hm(new Date(v).toISOString())}`;
+        return `<div class="opts${open ? " open" : ""}"><button class="opts-head" data-whenopen aria-expanded="${open}">${ic("clock")}<span>${W.byArr ? "Ankunft bis" : "Abfahrt"}</span><span class="muted small">${txt}</span><svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          ${open ? `<div class="seg tmode" role="group" aria-label="Zeit gilt für" style="margin:2px 0 6px;grid-template-columns:1fr 1fr"><button data-tmode="dep" aria-pressed="${!W.byArr}"><b>Abfahrt ab</b></button><button data-tmode="arr" aria-pressed="${!!W.byArr}"><b>Ankunft bis</b></button></div>${whenPicker("when")}` : ""}</div>`; })()}
+      ${W.quick ? "" : `<div class="opts${W.optsOpen ? " open" : ""}"><button class="opts-head" data-optsopen aria-expanded="${!!W.optsOpen}"><span>Optionen</span><span class="muted small">${REGIONAL ? "nur Nahverkehr" : "alle Züge"}${W.editId ? "" : ` · Umstieg ${MINT ? `${MINT} Min.` : "wie geplant"}`}</span><svg class="ic chev${W.optsOpen ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
         ${W.optsOpen ? `<label class="small chk" style="margin-top:4px"><input type="checkbox" id="onlyReg" ${REGIONAL ? "checked" : ""}> Nur Nahverkehr (z. B. mit Deutschlandticket – ohne ICE/IC)</label>
         ${W.editId ? "" : `<p class="small muted" style="margin:12px 0 4px">Zeit, die ich mindestens zum Umsteigen brauche</p>${minTChips()}`}` : ""}</div>`}
       ${err}<button class="btn" id="go">${W.regIntent && (W.reg?.kind === "win" || W.reg?.kind === "week") ? "Speichern" : W.regIntent ? "Verbindung wählen" : "Verbindungen suchen"}</button>
@@ -2654,7 +2661,7 @@ function renderWizard() {
     bindWhen("when", () => {});
     $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
     document.getElementById("regEdit")?.addEventListener("click", () => { W.step = "regsetup"; render(); });
-    $app.querySelector("[data-whenopen]")?.addEventListener("click", () => { W.whenOpen = true; render(); });
+    $app.querySelector("[data-whenopen]")?.addEventListener("click", e => { const open = e.currentTarget.getAttribute("aria-expanded") === "true"; W.whenOpen = !open; if (open) { W.cal = null; W.timeNote = ""; } render(); });
     $app.querySelector("[data-optsopen]")?.addEventListener("click", () => { W.optsOpen = !W.optsOpen; render(); });
     document.getElementById("go").onclick = () => {
       if (!W.rFrom || !W.rTo) { W.error = !W.rFrom && !W.rTo ? "Bitte Start und Ziel wählen." : !W.rFrom ? "Bitte noch den Start wählen." : "Bitte noch das Ziel wählen."; render(); document.querySelector(".err, .error")?.scrollIntoView({ block: "center" }); return; }
