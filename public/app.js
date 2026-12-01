@@ -2160,7 +2160,7 @@ const valSub = v => (v.myPlace ? v.area : v.here ? "genau hier" : v.stop ? `Halt
 // Feld: zeigt die Wahl oder einen Platzhalter; Antippen öffnet die Auswahlseite
 function pickField(key, label, val, ph = "Bahnhof, Haltestelle oder Ort", other = "", extra = "", quick = "") {
   return `<div class="pf-wrap">${extra}<button type="button" class="pf${val ? "" : " empty"}" data-pick="${key}"${other ? ` data-other="${esc(other)}"` : ""}><span class="pf-l">${label}</span>
-    <span class="pf-v">${val ? `<b>${esc(val.name)}</b>${valSub(val) ? `<small>${esc(valSub(val))}</small>` : ""}` : `<span class="pf-ph">${esc(ph)}</span>`}</span></button>${val ? `<button type="button" class="pf-x" data-pickclear="${key}" aria-label="${label} leeren">${ic("x")}</button>` : ""}</div>${quick ? `<div class="qrow in">${quick}</div>` : ""}`;
+    <span class="pf-v">${val ? `<b>${esc(val.name)}</b>${valSub(val) ? `<small>${esc(valSub(val))}</small>` : ""}` : `<span class="pf-ph">${esc(ph)}</span>`}</span>${val ? "" : `<span class="pf-s">${ic("search")}</span>`}</button>${val ? `<button type="button" class="pf-x" data-pickclear="${key}" aria-label="${label} leeren">${ic("x")}</button>` : ""}</div>${quick ? `<div class="qrow in">${quick}</div>` : ""}`;
 }
 // Schnellreihe: wenige Abkürzungen in einer Zeile (seitlich wischbar), überall gleich aussehend
 const qChip = (attr, inner) => `<button type="button" class="qchip" ${attr}>${inner}</button>`;
@@ -2619,7 +2619,7 @@ function renderWizard() {
         ${W.editId ? "" : `<p class="small muted" style="margin:12px 0 4px">Zeit, die ich mindestens zum Umsteigen brauche</p>${minTChips()}`}` : ""}</div>`}
       ${err}<button class="btn" id="go">${W.regIntent && (W.reg?.kind === "win" || W.reg?.kind === "week") ? "Speichern" : W.regIntent ? "Verbindung wählen" : "Verbindungen suchen"}</button>
       ${W.regIntent || W.quick ? "" : `<p class="pk-h" style="margin:22px 4px 6px">Oder</p><ul class="pl-list">
-        <li><button class="pk-row" id="byTrain"><span class="pk-ic">${ic("board")}</span><span class="pk-tx"><b>Aus der Abfahrtstafel wählen</b><small>Zug oder Bus an der Haltestelle aussuchen</small></span>${ic("chevr")}</button></li>
+        <li><button class="pk-row" id="byTrain"><span class="pk-ic">${ic("board")}</span><span class="pk-tx"><b>Aus der Abfahrtstafel wählen</b><small>Zug oder Bus direkt an der Haltestelle</small></span>${ic("chevr")}</button></li>
         ${W.editId || W.impOpen ? "" : `<li><button class="pk-row" id="impOpen"><span class="pk-ic">${ic("ticket")}</span><span class="pk-tx"><b>Gebuchtes Ticket einlesen</b><small>Foto, PDF oder geteilter Text</small></span>${ic("chevr")}</button></li>`}</ul>`}${back}`;
     document.getElementById("impOpen")?.addEventListener("click", () => { W.impOpen = true; render(); scrollTo(0, 0); });
     $app.querySelectorAll("[data-qd]").forEach(b => b.onclick = () => { W.rTo = dests[+b.dataset.qd]; W.when = Date.now(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });

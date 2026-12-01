@@ -901,3 +901,19 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 #go { margin-top: 6px; }
 .route-card { display: flow-root; }
 .link.pl-edit { display: block; margin: -2px 2px 12px auto; }
+
+/* ===== UX 12/2026: Von/Nach als erkennbare Eingabefelder mit Rahmen ===== */
+.route-card { padding: 4px 14px 14px; }
+.route-card > * + .pf-wrap { border-top: 0; }
+.route-card .pf-wrap { margin-top: 10px; }
+.pf { border: 1.5px solid color-mix(in srgb, var(--muted) 45%, var(--line)); border-radius: 12px; background: var(--card); padding: 8px 44px 8px 14px; min-height: 60px; transition: border-color .15s, box-shadow .15s; }
+.pf:hover { border-color: var(--accent); }
+.pf:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.pf-l { font-size: 12.5px; font-weight: 600; }
+.pf-s { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); display: grid; }
+.pf-s .ic { width: 20px; height: 20px; }
+.pf-x { right: 6px; }
+.route-card .swap-btn { right: 18px; top: -5px; width: 38px; height: 38px; background: var(--card); }
+.route-card .pf-wrap:has(.swap-btn) .pf { padding-right: 44px; }
+.qrow.in { margin: 8px 0 0; }
+.route-card > .pf-wrap + .pf-wrap, .route-card > .pf-wrap + .qrow + .pf-wrap { border-top: 0 !important; }
