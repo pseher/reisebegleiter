@@ -127,7 +127,8 @@ export async function planB(env, trip, v, k, now) {
   const fromEva = before ? placeOf(trip.legs[0].from) : placeOf(trip.legs[k].to);
   if (!fromEva) return [];
   // Vor der Abfahrt auch frühere Abfahrten zulassen (bis 75 Min. vor Plan) – „ein paar Minuten eher los“
-  const fromMs = before ? Math.max(now + 2 * MIN, v.legs[0].dep.plan - 75 * MIN) : Math.max(now, t.arrRt + Math.max(own, 3) * MIN);
+  const nb = Date.parse(trip.state?.notBefore || "") || 0;   // frühestens los (deine Suchzeit)
+  const fromMs = before ? Math.max(now + 2 * MIN, v.legs[0].dep.plan - 75 * MIN, nb) : Math.max(now, t.arrRt + Math.max(own, 3) * MIN);
   const current = trip.legs.slice(before ? 0 : k + 1).map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
   const curArr = v.legs[v.legs.length - 1].arr.rt;
   const curMin = v.transfers.filter(x => x.status !== "DONE").reduce((m, x) => Math.min(m, x.gap), Infinity);
@@ -246,7 +247,9 @@ const rtOf = s => Math.max(Date.parse(s.rt || s.plan) || 0, Date.parse(s.plan) |
 export async function planFromHere(env, trip, v, here, now, mode = "trip", missedIdx = 0, opts = {}) {
   const last = trip.legs[trip.legs.length - 1], own = +trip.legs[0]?.minT || 0;
   const ci = Math.max(0, v.current), waiting = mode === "next" && now < v.legs[ci].dep.rt;   // am Umstieg wartend: ab diesem Bahnhof, sofort
-  const from = mode === "morning" ? opts.at : mode === "cancel" ? Math.max(now, v.legs[missedIdx].dep.plan - 60 * MIN) : mode === "now" || mode === "missed" || waiting ? now : mode === "next" ? Math.max(now, v.legs[ci].arr.rt) : Math.max(now, v.legs[0].dep.plan - (mode === "start" ? 60 : 75) * MIN);
+  const nb = Date.parse(trip.state?.notBefore || "") || 0;
+  const from0 = mode === "morning" ? opts.at : mode === "cancel" ? Math.max(now, v.legs[missedIdx].dep.plan - 60 * MIN) : mode === "now" || mode === "missed" || waiting ? now : mode === "next" ? Math.max(now, v.legs[ci].arr.rt) : Math.max(now, v.legs[0].dep.plan - (mode === "start" ? 60 : 75) * MIN);
+  const from = ["trip", "start"].includes(mode) ? Math.max(from0, nb) : from0;
   const to = placeOf(last.to) || nearestEvaByName(last.to.name);
   if (!to) return [];
   const [normal, roomy, stayList] = await Promise.all([
@@ -325,7 +328,7 @@ async function planToMust(env, trip, v, k, mi, now, own) {
   const fromEva = before ? placeOf(trip.legs[0].from) : placeOf(trip.legs[k].to);
   if (!fromEva || (fromEva.eva && fromEva.eva === must.from.eva)) return [];
   const deadline = v.legs[mi].dep.rt - Math.max(own, 3) * MIN;             // spätestens hier am Bahnsteig des Pflichtzugs
-  const startMs = before ? Math.max(now + 2 * MIN, v.legs[0].dep.plan - 60 * MIN) : Math.max(now, v.transfers[k].arrRt + 3 * MIN);
+  const startMs = before ? Math.max(now + 2 * MIN, v.legs[0].dep.plan - 60 * MIN, Date.parse(trip.state?.notBefore || "") || 0) : Math.max(now, v.transfers[k].arrRt + 3 * MIN);
   const current = trip.legs.slice(before ? 0 : k + 1, mi).map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
   const cs = await connections(env, fromEva, must.from.eva, startMs, own);
   return cs.filter(c => !c.legs.some(l => l.cancelled) && Date.parse(c.legs[c.legs.length - 1].to.rt || c.arr) <= deadline)

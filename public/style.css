@@ -921,3 +921,8 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .qrow.in { margin: 8px 0 0; }
 .route-card > .pf-wrap + .pf-wrap, .route-card > .pf-wrap + .qrow + .pf-wrap { border-top: 0 !important; }
 .ch-x { display: block; line-height: 1.45; } .ch-x .ic { margin-right: 4px; }
+/* Plan B: frühestens los */
+.pb-nb { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; font-size: 15px; }
+.pb-nb .ic { color: var(--accent); }
+.pb-nb label { font-weight: 600; flex: 1; }
+.pb-nb input[type=time] { min-height: 40px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; padding: 0 8px; }

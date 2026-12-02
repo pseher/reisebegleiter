@@ -1256,7 +1256,9 @@ function optionsBlock(t) {
   const sub = st === "LOST" ? "Anschluss weg – so kommst du weiter" : st === "RISK" ? "Anschluss gefährdet – Möglichkeiten ansehen" : st === "WATCH" ? (t.transfers.some(x => x.status === "WATCH") ? "Umstieg knapp – Möglichkeiten ansehen" : "Verspätung – Möglichkeiten ansehen") : "Andere Verbindung suchen";
   if (!busy && OPT_OPEN !== t.id) return `<button class="planb-btn ${tone}" data-optopen="${t.id}"><span class="pb-ic">${ic("alt")}</span><span class="pb-tx"><b>Plan B</b><span>${nAlt && tone !== "calm" && st !== "LOST" ? `${sub.replace(" – Möglichkeiten ansehen", "")} · ${nAlt} ${nAlt > 1 ? "Möglichkeiten" : "Möglichkeit"} ansehen` : sub}</span></span><span class="chev">›</span></button>`;
   const body = t.missed != null ? hereCard(t) : t.sos || sosBusy === t.id ? sosCard(t) : t.here || hereBusy === t.id ? hereCard(t) : planBCard(t) + hereCard(t);
-  return `<section class="planb-box ${tone}"><div class="pb-head"><b>Plan B</b><button class="card-x" data-pbclose="${t.id}" aria-label="Plan B schließen">✕</button></div>${body}</section>`;
+  // Frühestens los: Plan B schlägt nichts vor, das vorher abfährt (z. B. weil du bis dahin arbeitest)
+  const nb = t.phase === "before" && t.missed == null && !t.sos ? `<div class="pb-nb">${ic("clock")}<label for="nb-${t.id}">Frühestens los</label><input type="time" id="nb-${t.id}" data-nb="${t.id}" value="${t.notBefore ? hm(t.notBefore) : ""}">${t.notBefore ? `<button class="link" data-nb0="${t.id}">egal</button>` : `<span class="muted small">egal</span>`}</div>` : "";
+  return `<section class="planb-box ${tone}"><div class="pb-head"><b>Plan B</b><button class="card-x" data-pbclose="${t.id}" aria-label="Plan B schließen">✕</button></div>${nb}${body}</section>`;
 }
 function sosButton(t) {
   if (!sosAvailable(t) || t.sos || sosBusy === t.id || t.missed != null) return "";
@@ -1523,8 +1525,25 @@ function renderTrip(t, many) {
   $app.querySelectorAll("[data-must]").forEach(b => b.onclick = e => { e.stopPropagation(); const v = b.dataset.must.split("|")[1]; patch({ mustLeg: v === "" ? null : +v }); });
   bindRoutineForm(t);
   bindAccess(t); bindRet();
-  $app.querySelectorAll("[data-optopen]").forEach(b => b.addEventListener("click", () => { const only = "optonly" in b.dataset; OPT_OPEN = only || OPT_OPEN !== t.id ? t.id : null; render();
-    if (only) $app.querySelector(".planb-box")?.scrollIntoView({ behavior: "smooth", block: "start" }); }));
+  $app.querySelectorAll("[data-optopen]").forEach(b => b.addEventListener("click", async () => { const only = "optonly" in b.dataset; OPT_OPEN = only || OPT_OPEN !== t.id ? t.id : null; render();
+    if (only) $app.querySelector(".planb-box")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // Noch keine Möglichkeiten (z. B. Fahrt erst in vielen Stunden): gleich selbst ab dem Start suchen, statt „Ich suche …“ stehen zu lassen
+    const noAlt = !t.transfers.some(x => x.status !== "DONE" && x.alt?.length), idle = t.missed == null && !t.sos && !t.here && hereBusy !== t.id;
+    if (OPT_OPEN === t.id && noAlt && idle && t.phase === "before") {
+      hereBusy = t.id; render();
+      try { const v = await api(`/api/trips/${t.id}/here`, { method: "POST", body: { mode: "start" } }); trips = trips.map(x => (x.id === t.id ? v : x)); } catch (e) { console.log(e.message); }
+      hereBusy = null; render();
+    } }));
+  const setNb = async (id, iso) => {
+    hereBusy = id; render();
+    try { await api(`/api/trips/${id}`, { method: "PATCH", body: { notBefore: iso } }); await api(`/api/trips/${id}/here`, { method: "DELETE" }).catch(() => {});
+      const v = await api(`/api/trips/${id}/here`, { method: "POST", body: { mode: "start" } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { alert(e.message); }
+    hereBusy = null; render(); };
+  $app.querySelectorAll("[data-nb]").forEach(inp => inp.onchange = () => { if (!inp.value) return setNb(inp.dataset.nb, null);
+    const d = new Date(t.legs[0].dep.plan), [h, m] = inp.value.split(":").map(Number); d.setHours(h, m, 0, 0);
+    if (d.getTime() > Date.parse(t.legs[0].dep.plan)) { alert("Das ist nach deiner geplanten Abfahrt – such dafür lieber eine neue Verbindung."); inp.value = t.notBefore ? hm(t.notBefore) : ""; return; }
+    setNb(inp.dataset.nb, d.toISOString()); });
+  $app.querySelectorAll("[data-nb0]").forEach(b => b.onclick = () => setNb(b.dataset.nb0, null));
   bindHints();
   bindCommon();
 }
@@ -3080,7 +3099,7 @@ async function saveTrip(ticket) {
   try {
     let newId = null;
     let twin = false;
-    for (const legs of W.multi || [W.legs]) { const r = await api("/api/trips", { method: "POST", body: { legs: legs.map(l => ({ ...l, minT: MINT })), ticket, src: W.mode === "import" ? "import" : W.mode === "train" ? "board" : W.quick ? "quick" : W.fav ? "fav" : "search" } }); newId = r.id || newId; if (r.existed) twin = true; }
+    for (const legs of W.multi || [W.legs]) { const r = await api("/api/trips", { method: "POST", body: { legs: legs.map(l => ({ ...l, minT: MINT })), ticket, src: W.mode === "import" ? "import" : W.mode === "train" ? "board" : W.quick ? "quick" : W.fav ? "fav" : "search", ...(W.mode !== "import" && !W.byArr && Number.isFinite(W.when) && W.when > Date.now() + 5 * MIN ? { notBefore: new Date(W.when).toISOString() } : {}) } }); newId = r.id || newId; if (r.existed) twin = true; }
     if (W.reg && newId && !W.multi) {
       // gleich regelmäßig: genaue Abfahrt (aus dieser Reise) oder Zeitfenster (Start/Ziel dieser Reise)
       const R = W.reg, f = W.legs[0].from, t = W.legs[W.legs.length - 1].to;

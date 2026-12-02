@@ -241,3 +241,12 @@ test("Plan B mit Teilstrecke: früher zum Umsteigebahnhof, dann wie geplant weit
   assert.equal(t.legs[t.legs.length - 1].label, `ICE ${1600 + hh}`);
   assert.equal(t.legs.length, 2);
 });
+
+test("Plan B hält „frühestens los“ ein (z. B. bis dahin arbeiten)", async () => {
+  const t = mockTrip(); t.legs.forEach(l => (l.minT = 18));
+  t.state = { notBefore: at(-10) };
+  const now = H - 3 * 3600e3, v = evaluate(t, now);
+  const alts = await planB(env, t, v, 0, now);
+  assert.ok(alts.length > 0);
+  for (const a of alts) assert.ok(Date.parse(a.depPlan) >= H - 10 * MIN, `${a.label} ab ${a.depPlan}`);
+});
