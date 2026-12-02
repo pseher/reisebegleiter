@@ -34,10 +34,13 @@ async function viaMotis(env, leg) {
 const STOPS = new Map();
 // Schutzschalter: Der VBB-Dienst ist ein Gemeinschaftsangebot und fällt zeitweise aus (Zeitüberschreitungen).
 // Nach 5 Netz-/Serverfehlern in 5 Min. 10 Min. Pause – spart Wartezeit im Prüflauf und unnötige Fehler.
-let VBB_PAUSE = 0, VBB_ERR = [];
+// Hält die Störung an (erneut Fehler nach der Pause), wird die Pause länger: 10 → 30 → 60 Min.
+let VBB_PAUSE = 0, VBB_ERR = [], VBB_STEP = 0, VBB_LAST = 0;
 const vbbFail = now => { VBB_ERR = VBB_ERR.filter(t => t > now - 5 * MIN); VBB_ERR.push(now);
-  if (VBB_ERR.length >= 5) { VBB_PAUSE = now + 10 * MIN; VBB_ERR = []; count("vbb_pause"); } };
-export const vbbReset = () => { VBB_PAUSE = 0; VBB_ERR = []; };
+  if (VBB_ERR.length >= 5) { VBB_STEP = now - VBB_LAST < 90 * MIN ? Math.min(VBB_STEP + 1, 2) : 0; VBB_LAST = now;
+    VBB_PAUSE = now + [10, 30, 60][VBB_STEP] * MIN; VBB_ERR = []; count("vbb_pause"); } };
+export const vbbReset = () => { VBB_PAUSE = 0; VBB_ERR = []; VBB_STEP = 0; VBB_LAST = 0; };
+export const vbbState = () => ({ pause: VBB_PAUSE, step: VBB_STEP });
 // VBB: Abfahrt bzw. Ankunft derselben Linie zur geplanten Zeit an der nächsten Haltestelle
 async function vbbOne(env, s, label, kind, cache) {
   if (!inVBB(s) || Date.now() < VBB_PAUSE) return null;
@@ -45,7 +48,7 @@ async function vbbOne(env, s, label, kind, cache) {
   const key = `vbbstop|${s.lat.toFixed(4)},${s.lon.toFixed(4)}`;
   let stopId = cache?.get(key) || STOPS.get(key);   // Haltestellen-ID bleibt gleich: über Läufe hinweg merken (spart Abrufe)
   if (!stopId) {
-    count("vbb"); const r = await fetch(`${base}/locations/nearby?latitude=${s.lat}&longitude=${s.lon}&results=3&distance=400`, { headers: h, signal: AbortSignal.timeout(6000) }).catch(() => null);
+    count("vbb"); const r = await fetch(`${base}/locations/nearby?latitude=${s.lat}&longitude=${s.lon}&results=3&distance=400`, { headers: h, signal: AbortSignal.timeout(4000) }).catch(() => null);
     if (!r || r.status >= 500) { count("err_vbb"); count(r ? "err_vbb_5xx" : "err_vbb_net"); vbbFail(Date.now()); return null; }
     const list = r?.ok ? await r.json().catch(() => []) : [];
     stopId = (list.find(x => fold(x.name).includes(fold(s.name).slice(0, 8))) || list[0])?.id;
@@ -53,7 +56,7 @@ async function vbbOne(env, s, label, kind, cache) {
     cache?.set(key, stopId); if (STOPS.size > 2000) STOPS.clear(); STOPS.set(key, stopId);
   }
   const plan = Date.parse(s.plan), when = new Date(plan - 5 * MIN).toISOString();
-  count("vbb"); const r = await fetch(`${base}/stops/${encodeURIComponent(stopId)}/${kind === "dep" ? "departures" : "arrivals"}?when=${encodeURIComponent(when)}&duration=20&results=60`, { headers: h, signal: AbortSignal.timeout(6000) }).catch(() => null);
+  count("vbb"); const r = await fetch(`${base}/stops/${encodeURIComponent(stopId)}/${kind === "dep" ? "departures" : "arrivals"}?when=${encodeURIComponent(when)}&duration=20&results=60`, { headers: h, signal: AbortSignal.timeout(4000) }).catch(() => null);
   if (!r?.ok) { count("err_vbb"); count(r ? `err_vbb_${r.status === 429 ? "429" : r.status >= 500 ? "5xx" : "4xx"}` : "err_vbb_net"); if (!r || r.status >= 500 || r.status === 429) vbbFail(Date.now()); return null; }
   const d = await r.json().catch(() => ({}));
   const list = d.departures || d.arrivals || (Array.isArray(d) ? d : []);
