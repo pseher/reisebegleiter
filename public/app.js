@@ -1756,6 +1756,8 @@ async function syncFavs(serverWins = false) {
 let INSTALL = null;
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); INSTALL = e; if (view === "home" && !openId) render(); });
 addEventListener("appinstalled", () => { INSTALL = null; try { localStorage.setItem("rb_installed", "1"); } catch {} render(); });
+// Hinweise (App installieren, Mitteilungen, iPhone): nach „Nicht jetzt“ nach 3 Tagen wieder zeigen
+const LATER_MS = 3 * 864e5;
 const later = k => { try { return Date.now() < +(localStorage.getItem(`rb_later_${k}`) || 0); } catch { return false; } };
 // Auf der Startseite höchstens EIN Hinweis: erst Mitteilungen, danach „Als App installieren“ – jeweils mit „Später“
 // Welcher Browser, was geht dort? (Installieren als App, Mitteilungen) – mit passender Anleitung
@@ -1831,7 +1833,7 @@ function iosCard() {
       <li>Umstiegsheld über das neue Symbol öffnen und „Mitteilungen einschalten“.</li>
       <li>Fahrten mitnehmen: in der App „Code eingeben“ ${codeOk ? `– dein Code: <b class="code-inline">${fmtCode(DEV.code)}</b> <span class="small muted">(gilt bis ${hm(DEV.until)} Uhr)</span>` : `– <button class="link" data-ioscode>Code anzeigen</button>`}</li></ol>
     ${saf ? "" : `<p class="small muted" style="margin:8px 0 0">Fehlt „Zum Home-Bildschirm“ im Teilen-Menü? Dann kann ${BROWSER === "Browser" ? "dieser Browser" : esc(BROWSER)} das nicht – öffne umstiegsheld.de in Safari. <button class="link small" data-ioscopy>Link kopieren</button></p>`}
-    <div class="hint-foot"><button class="link small" data-later-ios>Morgen erinnern</button></div></section>`;
+    <div class="hint-foot"><button class="link small" data-later-ios>In 3 Tagen erinnern</button></div></section>`;
 }
 // iPhone in Safari, noch nichts angelegt: zuerst installieren – sonst landen die Fahrten in Safari statt in der App
 const iosFirst = () => (isIOS && !standalone && !later("iosfirst") ? `<div class="banner info hint row" style="align-items:center"><span><b>Tipp fürs iPhone:</b> Erst auf den Home-Bildschirm legen – Safari „Teilen“ <span aria-hidden="true">⬆︎</span> → „Zum Home-Bildschirm“ – und Umstiegsheld von dort öffnen.
@@ -1839,12 +1841,12 @@ const iosFirst = () => (isIOS && !standalone && !later("iosfirst") ? `<div class
 function bindHints() {
   $app.querySelector("[data-ioscode]")?.addEventListener("click", async () => { try { const r = await api("/api/link/start", { method: "POST" }); DEV.code = r.code; DEV.until = r.until; render(); } catch (e) { alert(e.message); } });
   $app.querySelector("[data-ioscopy]")?.addEventListener("click", async e => { try { await navigator.clipboard.writeText("https://umstiegsheld.de/"); e.currentTarget.textContent = "Kopiert – in Safari einfügen"; } catch { prompt("Diesen Link in Safari öffnen:", "https://umstiegsheld.de/"); } });
-  $app.querySelector("[data-later-ios]")?.addEventListener("click", () => { try { localStorage.setItem("rb_later_ios", String(Date.now() + 864e5)); } catch {} render(); });
+  $app.querySelector("[data-later-ios]")?.addEventListener("click", () => { try { localStorage.setItem("rb_later_ios", String(Date.now() + LATER_MS)); } catch {} render(); });
   document.getElementById("recHint")?.addEventListener("click", makeRecovery);
   $app.querySelector("[data-showcode]")?.addEventListener("click", () => { SET_OPEN.add("devices"); go("settings"); setTimeout(() => document.getElementById("devices")?.scrollIntoView({ block: "start" }), 50); });
-  $app.querySelectorAll("[data-later-hint]").forEach(b => b.onclick = () => { try { localStorage.setItem(`rb_later_${b.dataset.laterHint}`, String(Date.now() + 3 * 864e5)); } catch {} render(); });
+  $app.querySelectorAll("[data-later-hint]").forEach(b => b.onclick = () => { try { localStorage.setItem(`rb_later_${b.dataset.laterHint}`, String(Date.now() + LATER_MS)); } catch {} render(); });
   document.getElementById("installApp")?.addEventListener("click", async () => { const e = INSTALL; if (!e) return; INSTALL = null;
-    e.prompt(); const r = await e.userChoice.catch(() => null); if (r?.outcome !== "accepted") { try { localStorage.setItem("rb_later_install", String(Date.now() + 7 * 864e5)); } catch {} } render(); });
+    e.prompt(); const r = await e.userChoice.catch(() => null); if (r?.outcome !== "accepted") { try { localStorage.setItem("rb_later_install", String(Date.now() + LATER_MS)); } catch {} } render(); });
 }
 
 function pushCard() {
@@ -3149,7 +3151,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 async function askPush() {
   const ps = pushState();
   if (ps === "on" || later("pushask") || (ps === "off" && Notification.permission === "granted")) return;
-  const notNow = () => { try { localStorage.setItem("rb_later_pushask", String(Date.now() + 864e5)); } catch {} };
+  const notNow = () => { try { localStorage.setItem("rb_later_pushask", String(Date.now() + LATER_MS)); } catch {} };
   if (ps === "off") {
     const ok = await ask("Soll ich dir Bescheid geben?\n\nFällt etwas aus, verspätet sich oder wird ein Umstieg knapp, schicke ich dir eine Mitteilung aufs Handy. Du kannst das jederzeit wieder ausschalten.", { ok: "Ja, gern", cancel: "Jetzt nicht" });
     if (!ok) return notNow();
