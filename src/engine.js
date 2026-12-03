@@ -35,6 +35,8 @@ export function transferMinutes(arrEva, arrPl, depEva, depPl) {
 // Zusätzlicher Puffer: Verspätungen wachsen eher, als dass sie schrumpfen
 // Ist der Zug schon verspätet, wächst die Verspätung oft weiter → mehr Puffer, je weiter die Ankunft entfernt ist.
 // Ohne Verspätung nur ein kleiner Puffer für weit entfernte Umstiege.
+// Gleiche Schwelle wie im Suchergebnis („Umstieg … – knapp“): mit Fußweg zählt die Zeit nach dem Laufen
+export const planKnapp = (g, walk, own) => { const ownM = Math.max(+own || 0, 2); return walk ? g - walk < Math.max(ownM + 3, 6) : g < Math.max(ownM + 5, 8); };
 export const growthBuffer = (minutesUntilArrival, delay = 0) => (minutesUntilArrival <= 0 ? 0
   : delay >= 3 ? Math.min(10, delay, Math.floor(minutesUntilArrival / 20)) : minutesUntilArrival > 90 ? 1 : 0);
 
@@ -97,7 +99,9 @@ export function evaluate(trip, now = Date.now()) {
     }
     // Ohne Verspätung ist ein genau passend geplanter Umstieg „knapp“, nicht „gefährdet“ – rot erst bei echter Verspätung oder zu wenig Zeit
     else if (spare < growth && (spare < 0 || a.delay >= 3)) status = "RISK";
-    else if (spare < growth + 2) status = "WATCH";
+    // Ohne Verspätung: nur „knapp“, wenn die Verbindung auch bei der Suche als knapp galt (gleiche Regel wie dort) –
+    // sonst zeigt „Passt das so?“ grün und danach die Fahrt gelb
+    else if (spare < growth + 2 && (a.delay >= 3 || planKnapp(gap, walk, own))) status = "WATCH";
     else status = "OK";
     transfers.push({ i, at: a.name, eva: a.eva, gap, planGap, tightPlan, need, own, spare, growth, until, status, reason, toMust: !!trip.legs[i + 1].must,
       fromLabel: legs[i].label, toLabel: legs[i + 1].label, arrPl: a.platform, depPl: d.platform, depAt: d.name, walk, samePlace,

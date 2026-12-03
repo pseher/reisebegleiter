@@ -261,3 +261,13 @@ test("nach „Übernehmen“: spätere Ankunft als gebucht, neuer Plan pünktlic
   assert.equal(h.title, "Neuer Plan läuft");
   assert.match(h.sub, /10 Min\. später als ursprünglich gebucht/);
 });
+
+test("Ohne Verspätung: Umstieg, der bei der Suche „entspannt“ war, ist in der Fahrt grün", async () => {
+  const { transferMinutes } = await import("../src/engine.js").catch(() => ({}));
+  const T1 = Date.now() + 20 * 3600e3, I = m => new Date(T1 + m * MIN).toISOString();
+  const t = { id: "g", ticket: "flex", obs: [], state: {}, legs: [
+    { label: "ICE 1001", jid: "x", from: { eva: "8000261", name: "München Hbf", plan: I(0) }, to: { eva: "8011160", name: "Berlin Hbf", plan: I(240), platform: "1" } },
+    { label: "RE 1", mode: "REGIONAL_RAIL", jid: "y", from: { eva: "8011160", name: "Berlin Hbf", plan: I(248), platform: "16" }, to: { eva: "8010224", name: "Magdeburg Hbf", plan: I(340) } }] };
+  const v = evaluate(t), x = v.transfers[0];
+  assert.equal(x.status, "OK", JSON.stringify({ gap: x.gap, need: x.need, spare: x.spare, growth: x.growth }));
+});
