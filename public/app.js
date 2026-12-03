@@ -1434,7 +1434,8 @@ function timeline(t) {
       const same = tr.samePlace || plainStop(l.arr.name) === plainStop(nx.dep.name), walk = moved && !same;
       rows.push(`<li class="ch-xfer x-${tr.status === "DONE" ? "OK" : tr.status}"><span></span><span class="ch-r dots"></span>
       <span class="ch-x">${ic("walk", "i-in")} Umstieg${walk ? ` zu ${esc(cleanStop(nx.dep.name))} (Fußweg)` : moved && tr.walk ? ` (kurzer Fußweg, ca. ${tr.walk} Min.)` : ""} · ${transferText(tr)}
-      ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}${walk && tr.status !== "DONE" ? rideSlot(l.arr, nx.dep) : ""}</span></li>`); }
+      ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}${walk && tr.status !== "DONE" && !nx.walkAlt && !l.walkAlt ? rideSlot(l.arr, nx.dep) : ""}
+      ${nx.walkAlt && tr.status !== "DONE" ? `<span class="ride-alt muted">${ic("walk", "i-in")}<span>Bis ${esc(cleanStop(nx.arr.name))} geht es auch zu Fuß: ca. ${nx.walkAlt} Min.</span></span>` : ""}</span></li>`); }
   });
   return `<ol class="chain">${rows.join("")}</ol>`;
 }
@@ -2357,7 +2358,7 @@ const gapTag = (g, own, at, sit, w = 0) => { const ownM = Math.max(+own || 0, 2)
   const ft = w ? `, davon ca. ${w} zu Fuß` : "";
   if (sit) return `<span class="ok-t">${where ? `In ${esc(cleanStop(at))}` : "Hier"} im selben Zug sitzen bleiben</span>`;
   if (g < 0) return `<span class="late">Umstieg${where} geht nicht</span>`;
-  if (g < ownM || (w && e < 1)) return `<span class="late">Umstieg${where} ${g} Min.${ft} – zu knapp${own > g ? ` (du brauchst ${own})` : ""}</span>`;
+  if (g < ownM || (w && e < 0)) return `<span class="late">Umstieg${where} ${g} Min.${ft} – zu knapp${own > g ? ` (du brauchst ${own})` : ""}</span>`;
   if (g < Math.max(ownM + 5, 8) || (w && e < Math.max(ownM + 3, 6))) return `<span class="warn-t">Umstieg${where} ${g} Min.${ft} – knapp</span>`;
   return `<span class="ok-t">Umstieg${where} ${dur(g)}${ft} – entspannt</span>`; };
 // „Einmal oder öfter?“ als kleine Auswahl unter der Verbindung (Standard: nur diesmal)
@@ -2904,6 +2905,7 @@ function renderWizard() {
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Nach dem Anlegen zeige ich dir Verbindungen, die etwas früher losfahren oder mehr Luft haben, und beobachte sie mit.</div>` : ""}
       <div class="card"><ol class="tl">${W.legs.map((l, i) => `${i ? `<li class="xfer-note small">${gapTag(Math.round((Date.parse(l.from.plan) - Date.parse(W.legs[i - 1].to.plan)) / MIN), W.editId ? W.minT : MINT, W.legs[i - 1].to.name, false, W.legs[i - 1].walk || 0)}</li>` : ""}<li><span class="dot"></span><div class="stop">${esc(l.from.name)} → ${esc(l.to.name)}</div>
         <div class="when"><span class="lbadge">${esc(l.label)}</span> ab ${hm(l.from.plan)}${l.from.platform ? ` · ${esc(platWord(l, l.from.platform))}` : ""} · an ${l.to.estimated ? "≈" : ""}${hm(l.to.plan)}${l.to.platform ? ` · ${esc(platWord(l, l.to.platform))}` : ""}</div>
+        ${l.walkAlt ? `<div class="small muted">${ic("walk", "i-in")} geht auch zu Fuß: ca. ${l.walkAlt} Min.</div>` : ""}
         ${l.kept ? `<div class="small"><b>wie bisher</b></div>` : l.jid || l.tid ? "" : `<div class="small muted">Live-Zeiten, soweit der Verkehrsbetrieb sie liefert</div>`}</li>`).join("")}</ol></div>
       ${repeatBlock()}${pushTick()}
       <button class="btn" id="done">${W.editId ? "Fahrt so ändern" : W.multi || (W.legs.some(isFVc) && !W.quick) ? "Weiter" : W.reg ? "Regelmäßig anlegen" : "Fahrt anlegen"}</button>
