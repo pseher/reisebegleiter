@@ -1056,10 +1056,16 @@ function tightest(legs) {   // aus Plan-B-Teilstrecken (MOTIS)
   return best;
 }
 function planBCard(t) {
-  const k = t.transfers.findIndex(x => x.status !== "DONE" && x.alt?.length);
+  // Der Umstieg mit dem größten Problem zählt (nicht einfach der erste mit Möglichkeiten) – sonst erklärt Plan B den falschen Umstieg
+  const SEVB = { LOST: 3, RISK: 2, WATCH: 1, OK: 0 };
+  const openT = t.transfers.map((x, i) => ({ x, i })).filter(o => o.x.status !== "DONE");
+  const worst = openT.reduce((w, o) => (!w || (SEVB[o.x.status] || 0) > (SEVB[w.x.status] || 0) ? o : w), null);
+  const withAlt = openT.filter(o => o.x.alt?.length).sort((a, b) => (SEVB[b.x.status] || 0) - (SEVB[a.x.status] || 0) || a.i - b.i)[0];
+  // Schlimmster Umstieg hat (noch) keine Möglichkeiten: dafür suchen, nicht die eines anderen, entspannten Umstiegs zeigen
+  const k = worst && (SEVB[worst.x.status] || 0) >= 2 && !worst.x.alt?.length ? -1 : withAlt ? withAlt.i : -1;
   const calm = k >= 0 && t.transfers[k].status === "OK";
   const open = t.transfers.find(x => (x.status === "RISK" || x.status === "LOST") && !x.alt?.length);
-  if (k < 0) return !open ? "" : `<section class="card"><div class="k">Möglichkeiten</div><p class="muted small">${open.altChecked
+  if (k < 0) return !open ? "" : `<section class="card"><div class="k">Umstieg in ${esc(cleanStop(open.at))}</div><p class="muted small">${open.altChecked
     ? (open.toMust ? `Ich finde keinen Weg, der dich rechtzeitig zu ${esc(open.toLabel)} bringt. Ich prüfe weiter.` : "Gerade keine bessere Möglichkeit. Ich prüfe weiter.")
     : "Ich suche Möglichkeiten …"}</p></section>`;
   const tr = t.transfers[k], lost = tr.status === "LOST", need = t.minT || 3, zbOn = t.ticket === "spar" && !t.zbLifted;
@@ -1112,14 +1118,16 @@ function planBCard(t) {
         <button class="link small" data-cmp="${id}" aria-expanded="${isOpen}">${isOpen ? "Züge ausblenden" : "Züge zeigen"}</button></div>
       ${isOpen ? stepsHtml(altSteps(a)) : ""}</div>`; }).join("")
     + (cand.length > 3 ? `<button class="link small pb-more" data-pball="${t.id}">${all ? "Weniger zeigen" : `${cand.length - 3} weitere Möglichkeit${cand.length - 3 > 1 ? "en" : ""}`}</button>` : "")
-    || `<p class="small" style="margin:0">Dein Plan ist gerade die beste Möglichkeit – keine andere Verbindung gibt dir mehr Zeit zum Umsteigen. Ich prüfe weiter und melde mich, wenn es nicht mehr reicht.</p>`;
+    || (calm ? `<p class="small" style="margin:0">Gerade ist keine davon besser als dein Plan. Ich prüfe weiter und melde mich, wenn es nicht mehr reicht.</p>`
+      : `<p class="small" style="margin:0">Dein Plan ist gerade die beste Möglichkeit – keine andere Verbindung gibt dir mehr Zeit zum Umsteigen. Ich prüfe weiter und melde mich, wenn es nicht mehr reicht.</p>`);
   const zb = zbOn && tr.alt.some(a => a.zb !== false) ? `<p class="small zb-warn tile-note"><b>Sparpreis:</b> Wo „Sparpreis gilt hier evtl. nicht“ steht, fährst du mit einem anderen Fernzug. Das ist erst erlaubt, wenn die Zugbindung aufgehoben ist. Bus, S-/U-Bahn und Regionalzüge darfst du immer frei wählen.</p>` : "";
   const here = `<button class="chip here-chip" data-here="${t.id}">${PIN} Ab meinem Standort suchen</button>`;
   if (calm) {
     // Plan ist knapp, aber gerade in Ordnung: ruhig zeigen, dass es Ausweichmöglichkeiten gibt
     const n = tr.alt.length, good = tr.alt.filter(a => a.watch?.ok && a.watch.live && !a.watch.legs.some(l => l.delay >= 3)).length, liveN = tr.alt.filter(a => a.watch?.live).length, open = openCmp === `calm:${t.id}`;
     const sum = tr.alt.some(a => a.watch) ? `${n} Ausweichmöglichkeit${n > 1 ? "en" : ""} im Blick – ${!liveN ? "noch ohne Live-Daten" : good === n ? (n > 1 ? "alle pünktlich" : "pünktlich") : `${good} davon pünktlich`}.` : `${n} Ausweichmöglichkeit${n > 1 ? "en" : ""} gefunden. Live prüfe ich sie, sobald es eng wird.`;
-    return `<section class="card calm"><div class="k">Falls es knapp wird</div><p class="small" style="margin:0">Dein Umstieg in ${esc(cleanStop(tr.at))} ist mit ${tr.planGap} Min. knapp geplant. ${esc(sum)}</p>
+    const nowGap = tr.gap != null && tr.gap !== tr.planGap ? ` – gerade sind es ${tr.gap} Min.` : "";
+    return `<section class="card calm"><div class="k">Falls es knapp wird</div><p class="small" style="margin:0">Dein Umstieg in ${esc(cleanStop(tr.at))} ist mit ${tr.planGap} Min. knapp geplant${nowGap}. ${esc(sum)}</p>
       <button class="btn sec mini" data-cmp="calm:${t.id}">${open ? "Möglichkeiten zuklappen" : "Möglichkeiten zeigen"}</button></section>${open ? `<div class="pb-list">${zb}${rows}</div>` : ""}`;
   }
   // im Rahmen wie Plan B, mit ✕ zum Ausblenden (kommt von selbst wieder, wenn es schlimmer wird)

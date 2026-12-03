@@ -176,7 +176,8 @@ function xferText(t, amount) {
   const other = t.depAt && cleanName(t.depAt) !== t.at && !t.samePlace;
   const a = platWord(t.fromLeg, t.arrPl), d = platWord(t.toLeg, t.depPl);
   const pl = a && d ? ` (${a} → ${d})` : d ? ` (weiter von ${d})` : "";
-  return other ? `Von ${t.at} zu ${cleanName(t.depAt)}: ${amount} für Fußweg und Umstieg${t.walk ? `, davon ca. ${mins(t.walk)} zu Fuß` : ""}${pl}.`
+  // Fußweg zu einer anderen Haltestelle: Zeit und Gehzeit getrennt nennen („nur 3 Min., zu Fuß ca. 4 Min.“) – nie „3 Min., davon 4 zu Fuß“
+  return other ? `Von ${t.at} zu ${cleanName(t.depAt)}: ${amount}${t.walk ? `, zu Fuß brauchst du ca. ${mins(t.walk)}` : " inklusive Fußweg"}${pl}.`
     : `In ${t.at} ${amount} zum Umsteigen${pl}.`;
 }
 const at = (s, ms, leg) => `${hm(ms)}${s.platform ? `, ${platWord(leg, s.platform)}` : ""}`;
@@ -201,7 +202,7 @@ export function headline(v, trip, now = Date.now()) {
   const end = x => (x.endsWith(".") ? x : x + ".");
   const short = t => { const x = xferText(t, `nur ${mins(t.gap)}`).replace(/\.$/, "");
     return x.startsWith("In ") ? ": " + end(x.replace(/^In .+? nur /, "nur ").replace(" zum Umsteigen", "") + ownNote(t)) : ". " + end(x + ownNote(t)); };
-  const sofar = later ? `Bis ${first.at} läuft alles nach Plan. ` : "";
+  const sofar = later ? `Der Umstieg in ${first.at} passt. ` : "";
   if (next?.status === "RISK") return { title: next.toMust ? `${vehicle(next.toLeg).fest} ${next.toLabel} gefährdet` : `Anschluss in ${next.at} gefährdet`,
     sub: `${sofar}Umstieg in ${next.at}${short(next)} Ich behalte das im Blick.` };
   if (next?.status === "WATCH") return { title: later ? "Noch läuft alles nach Plan" : `Umstieg in ${next.at} wird knapp`,
