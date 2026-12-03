@@ -56,7 +56,7 @@
       $m.innerHTML = `<div class="spinner"></div>`;
       const r = await fetch("/api/admin/stats", { headers: { "X-Admin-Key": key() } }).catch(() => null);
       if (!r || r.status === 403) { localStorage.removeItem("rb_admin"); return login(r ? "Schlüssel stimmt nicht." : "Keine Verbindung."); }
-      const { rows, ov, help, motis } = await r.json(), o = ov || {}, now = Date.now();
+      const { rows, ov, help, motis, fb: fbList } = await r.json(), o = ov || {}, now = Date.now();
       // ---- Zahlen aus den Stunden-Zeilen: Spalten (db, vbb …) und Ereignisse (ev)
       const val = (x, k) => (k in x ? +x[k] || 0 : +(x.ev?.[k]) || 0);
       const inDays = (a, b) => rows.filter(x => { const t = Date.parse(x.hour); return t > now - a * 864e5 && t <= now - b * 864e5; });
@@ -148,7 +148,7 @@
           <div><b>${esc(x.q)}</b></div>${x.note ? `<div class="small">Ergänzung: ${esc(x.note)}</div>` : ""}<details><summary class="small">Antwort der Hilfe</summary><p class="small" style="white-space:pre-wrap">${esc(x.a || "–")}</p></details></div>`).join("")}</div>` : `<p class="small muted">Noch nichts eingeschickt.</p>`}`;
 
       // ---- Rückmeldungen (letzte 90 Tage)
-      const fb = d.fb || [], fbT = fb.filter(x => x.kind === "trip"), fbTop = fb.filter(x => x.kind === "top"), fbTxt = fb.filter(x => x.text);
+      const fb = fbList || [], fbT = fb.filter(x => x.kind === "trip"), fbTop = fb.filter(x => x.kind === "top"), fbTxt = fb.filter(x => x.text);
       const TOPN = { warn: "Warnungen", planb: "Plan B", pakete: "Regelmäßige Fahrten/Pakete", teilen: "Live-Link teilen", ticket: "Ticket einlesen", other: "Etwas anderes" };
       const topRows = Object.entries(TOPN).map(([k, l]) => [l, fbTop.filter(x => x.value === k).length]).filter(r => r[1]).sort((a, b) => b[1] - a[1]);
       const fbSec = `<h2 class="sec">Rückmeldungen</h2><p class="sec-sub">Letzte 90 Tage: „Hat dir Umstiegsheld heute geholfen?“ nach Fahrten mit Warnung oder Plan B, „Was ist dir am wichtigsten?“ (einmal nach 2 Wochen) und freie Texte aus den Einstellungen.</p>
