@@ -926,3 +926,7 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .pb-nb .ic { color: var(--accent); }
 .pb-nb label { font-weight: 600; flex: 1; }
 .pb-nb input[type=time] { min-height: 40px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; padding: 0 8px; }
+/* Langer Fußweg: Bus/Bahn dazwischen als Hinweis */
+.ride-alt { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; font-size: 14px; line-height: 1.4; color: var(--ink); }
+.ride-alt:empty { display: none; }
+.ride-alt .ic { color: var(--accent); flex: 0 0 auto; margin-top: 2px; }

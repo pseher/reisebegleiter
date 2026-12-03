@@ -4,6 +4,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const hm = iso => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 // Eine Symbolfamilie (24er Raster, Strich 1,8) für alle Bedienelemente – Emojis nur dort, wo Nutzer sie selbst wählen (Meine Orte)
 const ICONS = {
+  bus: '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v3M16 18v3"/><circle cx="8" cy="14.5" r=".8"/><circle cx="16" cy="14.5" r=".8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   ticket: '<path d="M3 7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v3a2 2 0 0 0 0 4v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/>',
   locate: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
@@ -194,7 +195,7 @@ function bindMore() {
   if (MORE) setTimeout(() => document.addEventListener("click", ev => { if (!MORE) return; MORE = null;
     if (ev.target.closest(".act-menu")) document.querySelectorAll(".act-menu").forEach(m => m.remove()); else render(); }, { once: true }), 0);
 }   // Startseite: nur dort die ausführliche Fußzeile mit allen Links
-function render() { HOME = false; render0(); bindMore(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
+function render() { HOME = false; render0(); bindMore(); loadRides(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
 // Schutz vor Doppeltipp: Wechselt der Bildschirm, zählt ein Tipp in den ersten 350 ms nicht (sonst trifft der zweite Tipp den Knopf, der jetzt dort liegt)
 let SCREEN_AT = 0, SCREEN_SIG = "";
 function markScreen() { const sig = `${view}|${W?.step || ""}|${W?.preDone ? 2 : 1}|${openId || ""}|${sheetId || ""}`; if (sig !== SCREEN_SIG) { SCREEN_SIG = sig; SCREEN_AT = Date.now(); } }
@@ -1358,6 +1359,36 @@ function walkUrl(a, b, mode) {
   if (isIOS) return `https://maps.apple.com/?${orig ? `saddr=${encodeURIComponent(orig)}&` : ""}daddr=${encodeURIComponent(dest)}&dirflg=${car ? "d" : "w"}`;
   return `https://www.google.com/maps/dir/?api=1${orig ? `&origin=${encodeURIComponent(orig)}` : ""}&destination=${encodeURIComponent(dest)}&travelmode=${car ? "driving" : "walking"}`;
 }
+// Langer Fußweg beim Umstieg (z. B. Charlottenburg → Adenauerplatz): gibt es einen Bus/eine Bahn dazwischen?
+// Der Planer nimmt oft den Fußweg, weil er nicht länger dauert – angenehmer ist meist die Fahrt. Nur Hinweis, der Plan bleibt.
+const RIDES = new Map();
+const hasLL = x => x && x.lat != null && x.lon != null;
+function rideSlot(a, b) {
+  if (!hasLL(a) || !hasLL(b)) return "";
+  const km = Math.hypot((a.lat - b.lat) * 111.32, (a.lon - b.lon) * 111.32 * Math.cos(a.lat * Math.PI / 180));
+  if (km < 0.55) return "";   // unter ca. 8 Min. zu Fuß lohnt das Umsteigen nicht
+  const arr = a.rt || a.plan, dep = b.rt || b.plan, k = `${a.lat},${a.lon}|${b.lat},${b.lon}|${arr}|${dep}`, r = RIDES.get(k);
+  if (r === undefined) return `<span class="ride-alt" data-ride="${esc(k)}"></span>`;
+  if (!r) return "";
+  const l0 = r.legs[0], lz = r.legs[r.legs.length - 1];
+  return `<span class="ride-alt">${ic("bus", "i-in")}<span><b>Lieber fahren:</b> ${r.legs.map(x => `<b>${esc(x.label)}</b>`).join(" → ")} ab ${esc(cleanStop(l0.from.name))} ${hm(l0.from.plan)} → an ${hm(lz.to.plan)}${r.walkStart ? ` <span class="muted">(ca. ${r.walkStart} Min. zur Haltestelle)</span>` : ""}</span></span>`;
+}
+async function loadRides() {
+  const els = [...$app.querySelectorAll("[data-ride]")].filter(e => !RIDES.has(e.dataset.ride));
+  if (!els.length) return;
+  for (const e of els) RIDES.set(e.dataset.ride, null);
+  let any = false;
+  await Promise.all(els.map(async e => {
+    const [pa, pb, arr, dep] = e.dataset.ride.split("|"), arrMs = Date.parse(arr), depMs = Date.parse(dep);
+    try {
+      const cs = await api(`/api/connections?from=@${pa}&to=@${pb}&regional=1&time=${encodeURIComponent(new Date(arrMs + MIN).toISOString())}`);
+      const ok = (cs || []).filter(c => c.legs.length && c.legs.length <= 2 && Date.parse(c.legs[0].from.plan) >= arrMs + 2 * MIN && Date.parse(c.legs[c.legs.length - 1].to.plan) <= depMs - 2 * MIN)
+        .sort((x, y) => x.legs.length - y.legs.length || Date.parse(x.legs[x.legs.length - 1].to.plan) - Date.parse(y.legs[y.legs.length - 1].to.plan))[0];
+      if (ok) { RIDES.set(e.dataset.ride, ok); any = true; }
+    } catch {}
+  }));
+  if (any) render();
+}
 const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" target="_blank" rel="noopener">Weg zeigen ${ic("out", "i-in")}</a>`;
 
 // Verkehrsmittel vor reine Liniennummern schreiben (auch für ältere Reisen)
@@ -1403,7 +1434,7 @@ function timeline(t) {
       const same = tr.samePlace || plainStop(l.arr.name) === plainStop(nx.dep.name), walk = moved && !same;
       rows.push(`<li class="ch-xfer x-${tr.status === "DONE" ? "OK" : tr.status}"><span></span><span class="ch-r dots"></span>
       <span class="ch-x">${ic("walk", "i-in")} Umstieg${walk ? ` zu ${esc(cleanStop(nx.dep.name))} (Fußweg)` : moved && tr.walk ? ` (kurzer Fußweg, ca. ${tr.walk} Min.)` : ""} · ${transferText(tr)}
-      ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}</span></li>`); }
+      ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}${walk && tr.status !== "DONE" ? rideSlot(l.arr, nx.dep) : ""}</span></li>`); }
   });
   return `<ol class="chain">${rows.join("")}</ol>`;
 }
