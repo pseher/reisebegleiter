@@ -283,6 +283,14 @@ async function api(req, env, url) {
     return json(out);
   }
 
+  // Seitenaufruf zählen (ohne Konto, ohne Cookies, ohne IP): nur die Seite, je Stunde summiert
+  if (p === "/api/hit" && method === "POST") {
+    if (/bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|whatsapp|telegram/i.test(req.headers.get("User-Agent") || "")) return new Response(null, { status: 204 });
+    const path = (await req.text().catch(() => "")).slice(0, 200);
+    count("pv"); count(`pv_${hitKey(path)}`);
+    return new Response(null, { status: 204 });
+  }
+
   if (p === "/api/register" && method === "POST") {
     // Vorschau-Dienste, Suchmaschinen und Testautomaten legen keine Konten an
     if (/bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|whatsapp|telegram/i.test(req.headers.get("User-Agent") || "")) return fail(403, "Kein Konto für automatische Aufrufe");
@@ -1196,6 +1204,16 @@ async function adminStats(req, env) {
 
 // „Frühestens los“: die bei der Suche gewählte Abfahrtszeit – Plan B schlägt nichts vor, das früher losfährt
 // (höchstens 12 Std. vor und nicht nach der ersten Abfahrt; sonst ignoriert)
+// Seiten für die Zählung: feste Namen, Ratgeber zusammengefasst – nichts Freies speichern
+function hitKey(path) {
+  const p = String(path || "").toLowerCase().replace(/\.html$/, "").replace(/\/+$/, "") || "/";
+  if (p === "/" || p === "/index") return "start";
+  if (p === "/app") return "app";
+  if (p.startsWith("/ratgeber")) return p === "/ratgeber" ? "ratgeber" : "ratgeber_artikel";
+  const m = { "/info": "info", "/hilfe": "hilfe", "/ueber": "ueber", "/daten": "daten", "/datenschutz": "datenschutz", "/impressum": "impressum", "/live": "live" }[p];
+  return m || "andere";
+}
+
 function notBeforeOf(v, legs) {
   const ms = Date.parse(v || ""), d0 = Date.parse(legs?.[0]?.from?.plan || "");
   if (!Number.isFinite(ms) || !Number.isFinite(d0) || ms > d0 + 60e3 || ms < d0 - 12 * 3600e3) return {};

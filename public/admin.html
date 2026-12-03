@@ -95,6 +95,9 @@
           ${kpi("Echte Nutzer", num(o.used), `Konten, die mindestens eine Fahrt, einen Favoriten, einen Ort oder Mitteilungen angelegt haben. Davon in 7 Tagen aktiv: ${num(o.used_7d)}.`)}
           ${kpi("Konten insgesamt", num(o.accounts), "Jede neue Installation, jeder neue Browser und jeder gelöschte Speicher ergibt ein neues Konto – auch deine Tests. Ab 25.11. erst, wenn jemand wirklich sucht oder anlegt.")}
           ${kpi("Geräte", `${num(o.devices_used)} · ${num(o.devices)}`, `von echten Nutzern · insgesamt. ${num(o.multi)} ${o.multi === 1 ? "Konto nutzt" : "Konten nutzen"} mehrere Geräte.`)}
+          ${(() => { const P_N = { start: "App/Start", info: "So funktioniert's", ratgeber: "Ratgeber", ratgeber_artikel: "Ratgeber-Artikel", hilfe: "Hilfe", ueber: "Über", live: "Live-Link", daten: "Daten", datenschutz: "Datenschutz", impressum: "Impressum", andere: "andere" };
+            const top = Object.keys(P_N).map(k => [P_N[k], S(W, "pv_" + k)]).filter(r => r[1]).sort((a, b) => b[1] - a[1]).map(r => `${r[0]} ${num(r[1])}`).join(" · ");
+            return wk("Seitenaufrufe", ["pv"], `Heute: ${num(S(inDays(0.999, 0).filter(x => berlin(Date.parse(x.hour)) === today), "pv"))}. ${top || "Wird seit 03.12. gezählt."} – ohne Cookies, Suchmaschinen nicht mitgezählt.`); })()}
           ${kpi("Gerade aktiv", num(o.active_1h), "Geräte, die in der letzten Stunde geöffnet wurden.")}
           ${kpi("Aktiv heute / 7 / 30 Tage", `${num(o.active_24h)} · ${num(o.devices_7d)} · ${num(o.active_30d)}`, `Geräte. In 7 Tagen waren ${num(o.acc_active_7d)} Konten aktiv.`)}
           ${kpi("Neu", `${num(o.devices_new_7d)} · ${num(o.devices_new_30d)}`, "neue Geräte in 7 bzw. 30 Tagen")}
@@ -161,7 +164,7 @@
       // ---- 7. Technik (eingeklappt)
       const runs = S(W, "runs"), runMs = runs ? Math.round(S(W, "run_ms") / runs) : 0;
       const dayRows = days.slice().reverse().map(d => { const l = rows.filter(x => berlin(Date.parse(x.hour)) === d);
-        return `<tr><td>${dd(d)}</td><td>${num(S(l, "db"))}</td><td>${S(l, "db429") || ""}</td><td>${num(S(l, "motis"))}</td><td>${num(S(l, "vbb"))}</td><td>${S(l, "ai") || ""}</td><td>${S(l, "err_api", "err_db", "err_motis", "err_vbb") || ""}</td><td>${Math.max(0, ...l.map(x => x.trips_max || 0))}</td></tr>`; }).join("");
+        return `<tr><td>${dd(d)}</td><td>${S(l, "pv") || ""}</td><td>${num(S(l, "db"))}</td><td>${S(l, "db429") || ""}</td><td>${num(S(l, "motis"))}</td><td>${num(S(l, "vbb"))}</td><td>${S(l, "ai") || ""}</td><td>${S(l, "err_api", "err_db", "err_motis", "err_vbb") || ""}</td><td>${Math.max(0, ...l.map(x => x.trips_max || 0))}</td></tr>`; }).join("");
       const tech = `<details><summary>Technik und Datenquellen</summary>
         <div class="kpis" style="margin-top:10px">
           ${kpi("DB-Abrufe, 24 Std.", num(S(D1, "db")), `Spitze ${peak} je Minute · ${S(D1, "db429")}× „zu viele Anfragen“ (429)`)}
@@ -169,7 +172,7 @@
           ${kpi("Fehler je Quelle, 7 Tage", `${S(W, "err_db")} · ${S(W, "err_motis")} · ${S(W, "err_vbb")}`, `DB · Transitous · VBB – dazu ${S(W, "err_api")} Serverfehler${S(W, "err_vbb_429") + S(W, "err_vbb_5xx") + S(W, "err_vbb_4xx") + S(W, "err_vbb_net") ? `. VBB: ${S(W, "err_vbb_429")}× zu viele Anfragen · ${S(W, "err_vbb_5xx")}× Störung beim VBB · ${S(W, "err_vbb_4xx")}× abgelehnt · ${S(W, "err_vbb_net")}× nicht erreichbar${S(W, "vbb_pause") ? ` · ${S(W, "vbb_pause")}× Pause (VBB gestört, 10–60 Min.)` : ""}` : ""}`)}
           ${kpi("Prüflauf", runMs ? `${(runMs / 1000).toFixed(1).replace(".", ",")} s` : "–", `Ø Dauer eines Laufs · höchstens ${Math.max(0, ...W.map(x => x.trips_max || 0))} Fahrten gleichzeitig`)}
         </div>
-        <h3 class="sec-h">Je Tag (14 Tage)</h3><div class="card flat wrap"><table><tr><th>Tag</th><th>DB</th><th>429</th><th>Transitous</th><th>VBB</th><th>KI</th><th>Fehler</th><th>Fahrten max.</th></tr>${dayRows}</table></div>
+        <h3 class="sec-h">Je Tag (14 Tage)</h3><div class="card flat wrap"><table><tr><th>Tag</th><th>Aufrufe</th><th>DB</th><th>429</th><th>Transitous</th><th>VBB</th><th>KI</th><th>Fehler</th><th>Fahrten max.</th></tr>${dayRows}</table></div>
         <h3 class="sec-h">Gebremste Versuche (24 Std.)</h3><p class="sec-sub">Schutz gegen Durchprobieren: zu viele Versuche von einem Anschluss werden kurz gesperrt.</p>
         <div class="card flat wrap"><table><tr><th>Was</th><th>Versuche</th><th>Seit</th></tr>
           ${(o.guard || []).map(g => `<tr><td>${esc(String(g.key).startsWith("join-ip") ? "Gerät verbinden: Code von einem Anschluss" : g.key === "join-all" ? "Gerät verbinden: alle zusammen" : String(g.key).startsWith("reg-ip") ? "Neue Geräte von einem Anschluss" : String(g.key).startsWith("helpsend:") ? "Hilfe: an dich geschickt (ein Konto)" : String(g.key).startsWith("help:") ? "Hilfe-Fragen (ein Konto)" : g.key === "help-all" ? "Hilfe-Fragen: alle zusammen" : g.key)}</td><td>${g.n}</td><td>${hh(g.t)}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">Nichts Auffälliges</td></tr>`}</table></div>

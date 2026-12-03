@@ -3544,6 +3544,7 @@ if (shareCode) history.replaceState(null, "", "/");
 const linkCode = new URLSearchParams(location.search).get("link");
 if (linkCode) { history.replaceState(null, "", "/"); view = "settings"; DEV.join = true; DEV.input = linkCode; }
 // Sofort den letzten Stand zeigen (aus dem Gerät), dann im Hintergrund frisch laden
+try { navigator.sendBeacon("/api/hit", "/"); } catch {}   // App geöffnet (Aufrufzahl auf der Betriebsseite)
 try { const c = JSON.parse(localStorage.getItem("rb_trips_cache") || "null"); if (c?.trips?.length && Date.now() - c.at < 12 * 3600e3) { trips = c.trips; render(); } } catch {}
 loadTrips().then(() => { render(); schedule(); takeShared(); checkPush(); syncFavs().then(() => { if (view === "add") render(); }); syncPrefs().then(ch => { if (ch) render(); });
   if (linkCode) setTimeout(() => joinDevice(linkCode), 300);
