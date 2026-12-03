@@ -147,6 +147,17 @@
         ${hl.length ? `<div class="card flat">${hl.slice(0, 30).map(x => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="small muted">${hh(x.sent_at)}${x.mailed ? " · per Mail" : ""}</div>
           <div><b>${esc(x.q)}</b></div>${x.note ? `<div class="small">Ergänzung: ${esc(x.note)}</div>` : ""}<details><summary class="small">Antwort der Hilfe</summary><p class="small" style="white-space:pre-wrap">${esc(x.a || "–")}</p></details></div>`).join("")}</div>` : `<p class="small muted">Noch nichts eingeschickt.</p>`}`;
 
+      // ---- Rückmeldungen (letzte 90 Tage)
+      const fb = d.fb || [], fbT = fb.filter(x => x.kind === "trip"), fbTop = fb.filter(x => x.kind === "top"), fbTxt = fb.filter(x => x.text);
+      const TOPN = { warn: "Warnungen", planb: "Plan B", pakete: "Regelmäßige Fahrten/Pakete", teilen: "Live-Link teilen", ticket: "Ticket einlesen", other: "Etwas anderes" };
+      const topRows = Object.entries(TOPN).map(([k, l]) => [l, fbTop.filter(x => x.value === k).length]).filter(r => r[1]).sort((a, b) => b[1] - a[1]);
+      const fbSec = `<h2 class="sec">Rückmeldungen</h2><p class="sec-sub">Letzte 90 Tage: „Hat dir Umstiegsheld heute geholfen?“ nach Fahrten mit Warnung oder Plan B, „Was ist dir am wichtigsten?“ (einmal nach 2 Wochen) und freie Texte aus den Einstellungen.</p>
+        <div class="kpis">
+          ${kpi("Heute geholfen?", `${fbT.filter(x => x.value === "yes").length} · ${fbT.filter(x => x.value === "no").length}`, "Ja · Nicht wirklich")}
+          ${kpi("Am wichtigsten", topRows.length ? esc(topRows[0][0]) : "–", topRows.map(r => `${esc(r[0])} ${r[1]}`).join(" · ") || "noch keine Antworten")}
+        </div>
+        ${fbTxt.length ? `<div class="card flat">${fbTxt.slice(0, 40).map(x => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="small muted">${hh(x.created_at)} · ${x.kind === "top" ? "Am wichtigsten" : "Freier Text"}</div><div style="white-space:pre-wrap">${esc(x.text)}</div></div>`).join("")}</div>` : `<p class="small muted">Noch keine Texte.</p>`}`;
+
       // ---- 7. Technik (eingeklappt)
       const runs = S(W, "runs"), runMs = runs ? Math.round(S(W, "run_ms") / runs) : 0;
       const dayRows = days.slice().reverse().map(d => { const l = rows.filter(x => berlin(Date.parse(x.hour)) === d);
@@ -165,7 +176,7 @@
       </details>`;
 
       $m.innerHTML = `<h1>Betrieb</h1><p class="muted small">Stand ${hh(new Date().toISOString())} · nur Summen, keine Angaben zu einzelnen Personen, Strecken oder Orten. Neue Zähler (Nutzen, Import, Quellen) laufen seit 25.11.2026.</p>
-        ${lights}${users}${benefit}${imp}${helpSec}${tech}
+        ${lights}${users}${benefit}${fbSec}${imp}${helpSec}${tech}
         <button class="btn quiet" id="out" style="margin-top:18px">Schlüssel auf diesem Gerät vergessen</button>`;
       document.getElementById("out").onclick = () => { localStorage.removeItem("rb_admin"); login(); };
     }

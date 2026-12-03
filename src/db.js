@@ -1,7 +1,7 @@
 // Speicher: Supabase (PlanFlink-Projekt, Tabellen rb_devices / rb_trips) über REST mit dem Secret Key.
 // Mit MOCK=1 ein Speicher im Arbeitsspeicher (nur für lokale Tests).
 
-const MEM = { rb_devices: new Map(), rb_trips: new Map(), rb_accounts: new Map(), rb_routines: new Map(), rb_stats: new Map(), rb_guard: new Map(), rb_shares: new Map(), rb_help: new Map() };
+const MEM = { rb_devices: new Map(), rb_trips: new Map(), rb_accounts: new Map(), rb_routines: new Map(), rb_stats: new Map(), rb_guard: new Map(), rb_shares: new Map(), rb_help: new Map(), rb_feedback: new Map() };
 
 function hdr(env) {
   const k = env.SUPABASE_SERVICE_KEY;
@@ -97,6 +97,7 @@ export async function cleanup(env) {
   await rest(env, `rb_devices?last_seen=lt.${old}`, { method: "DELETE" });
   await rest(env, `rb_guard?t=lt.${day}`, { method: "DELETE" }).catch(() => {});
   await rest(env, `rb_shares?ends_at=lt.${day}`, { method: "DELETE" }).catch(() => {});
+  await rest(env, `rb_feedback?created_at=lt.${new Date(Date.now() - 365 * 864e5).toISOString()}`, { method: "DELETE" }).catch(() => {});   // Rückmeldungen nach einem Jahr weg
   await rest(env, `rb_help?created_at=lt.${new Date(Date.now() - 180 * 864e5).toISOString()}`, { method: "DELETE" }).catch(() => {});   // Hilfe-Fragen nach 180 Tagen weg   // geteilte Links nach der Fahrt weg   // Schutz-Zähler nach einem Tag weg
   // Konten ohne Geräte (alle entfernt oder lange unbenutzt) samt Reisen löschen
   // (zusätzlich hier prüfen, dass wirklich kein Gerät mehr dranhängt)
@@ -168,6 +169,13 @@ export async function overview(env) {
 export async function helpSent(env, limit = 50) {
   if (mem(env)) return [...MEM.rb_help.values()].filter(r => r.sent_at).sort((a, b) => (a.sent_at < b.sent_at ? 1 : -1)).slice(0, limit);
   return rest(env, `rb_help?sent_at=not.is.null&order=sent_at.desc&limit=${limit}&select=id,created_at,q,a,note,sent_at,mailed,helpful,ver`);
+}
+
+// Rückmeldungen der Nutzer (Betreiber-Seite): die letzten 90 Tage
+export async function feedbackRecent(env, limit = 300) {
+  const since = new Date(Date.now() - 90 * 864e5).toISOString();
+  if (mem(env)) return [...MEM.rb_feedback.values()].filter(r => r.created_at >= since).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, limit);
+  return rest(env, `rb_feedback?created_at=gte.${since}&order=created_at.desc&limit=${limit}&select=id,created_at,kind,value,text,ver`);
 }
 
 // Betriebszustand (z. B. eigener MOTIS-Server): ein JSON je Schlüssel

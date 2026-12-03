@@ -93,7 +93,7 @@ function view(trip, now = Date.now()) {
   const sosV = st.sos && now - st.sos.at < 45 * MIN ? { ...st.sos, list: (st.sos.list || []).map(a => ({ ...a, zb: hasFV && changesFV(trip.legs.slice((a.from ?? 0) + 1), a.legs || []) })) } : null;
   const win = st.win ? { from: st.win.from, to: st.win.to, picked: !!st.win.picked, prev: st.win.prev && Date.parse(st.win.prev.arr) > now ? { dep: st.win.prev.dep, label: st.win.prev.label } : null, list: (st.win.list || []).map(a => ({ ...a, zb: hasFV && changesFV(trip.legs, a.legs || []) })) } : null;
   const stuck = st.stuck && now - st.stuck.at < 3 * 3600e3 ? { home: st.stuck.home || [], at: iso(st.stuck.at) } : null;
-  return { id: trip.id, stuck, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, ticket: trip.ticket, plan: current, canUndo, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(v.legs[v.legs.length - 1].arr.plan), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
+  return { id: trip.id, stuck, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(v.legs[v.legs.length - 1].arr.plan), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
     status: v.status, phase: v.phase, title: v.title, sub: v.sub, next: v.next ? { ...v.next, at: iso(v.next.at), plan: iso(v.next.plan), depAt: iso(v.next.depAt), then: v.next.then ? { ...v.next.then, at: iso(v.next.then.at) } : null } : null, zbLifted: v.zbLifted, zbWhy: v.zbWhy, finalDelay: v.finalDelay, current: v.current,
     legs: v.legs.map(l => ({ ...l, dep: { ...l.dep, plan: iso(l.dep.plan), rt: iso(l.dep.rt) }, arr: { ...l.arr, plan: iso(l.arr.plan), rt: iso(l.arr.rt) } })),
     transfers: v.transfers.map((t, k) => ({ ...t, arrRt: iso(t.arrRt), depRt: iso(t.depRt), alt: (st.alt?.[k] || []).map(a => ({ ...a, zb: altZb(a, k) })), altChecked: !!st.altAt?.[k] })) };
@@ -329,6 +329,20 @@ async function api(req, env, url) {
   if (!dev) return fail(401, "Gerät unbekannt");
   // Wer etwas anlegt oder speichert, nutzt die App wirklich (für die Zahl „echte Nutzer“)
   if (method !== "GET" && /^\/api\/(trips|routines|favs|places|push|import|follow|recovery|devices\/join)/.test(p)) await db.markUsed(env, dev.account_id);
+
+  // Rückmeldung: „Hat dir Umstiegsheld heute geholfen?“ (trip), „Was ist dir am wichtigsten?“ (top), freier Text (free)
+  if (p === "/api/feedback" && method === "POST") {
+    const b = await req.json().catch(() => ({})), kind = String(b.kind || "");
+    const VALS = { trip: ["yes", "no"], top: ["warn", "planb", "pakete", "teilen", "ticket", "other"], free: [""] };
+    if (!VALS[kind]) return fail(400, "Unbekannte Rückmeldung");
+    const value = String(b.value || ""), text = String(b.text || "").replace(/[<>]/g, "").trim().slice(0, 1000);
+    if (kind !== "free" && !VALS[kind].includes(value)) return fail(400, "Unbekannte Antwort");
+    if (kind === "free" && text.length < 3) return fail(400, "Schreib bitte ein paar Worte.");
+    if (!(await db.guard(env, `fb:${dev.account_id}`, 86400, 20))) return fail(429, "Danke! Für heute ist genug angekommen.");
+    await db.insert(env, "rb_feedback", { account_id: dev.account_id, kind, value: value || null, text: text || null, ver: String(b.ver || "").slice(0, 20) });
+    count(`fb_${kind}${value ? "_" + value : ""}`);
+    return json({ ok: true });
+  }
 
   // Hilfe: Frage in eigenen Worten → Antwort aus dem Hilfetext; nicht geholfen → an Umstiegsheld schicken
   if (p === "/api/help/ask" && method === "POST") {
@@ -1175,8 +1189,8 @@ function keyOk(got, want) {
 async function adminStats(req, env) {
   if (!keyOk(req.headers.get("X-Admin-Key"), env.ADMIN_KEY)) { await new Promise(r => setTimeout(r, 400)); return fail(403, "Kein Zugriff"); }
   await flush(env).catch(() => {});
-  const [rows, ov, help, motis] = await Promise.all([db.statsSince(env, new Date(Date.now() - 28 * 864e5).toISOString()), db.overview(env).catch(() => null), db.helpSent(env).catch(() => []), opsState(env)]);
-  return new Response(JSON.stringify({ now: new Date().toISOString(), rows, ov, help, motis: { ...motis, configured: !!env.MOTIS_URL, mode: !env.MOTIS_URL ? "off" : env.MOTIS_MODE === "test" ? "test" : "on" } }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+  const [rows, ov, help, motis, fb] = await Promise.all([db.statsSince(env, new Date(Date.now() - 28 * 864e5).toISOString()), db.overview(env).catch(() => null), db.helpSent(env).catch(() => []), opsState(env), db.feedbackRecent(env).catch(() => [])]);
+  return new Response(JSON.stringify({ now: new Date().toISOString(), rows, ov, help, fb, motis: { ...motis, configured: !!env.MOTIS_URL, mode: !env.MOTIS_URL ? "off" : env.MOTIS_MODE === "test" ? "test" : "on" } }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 }
 
 

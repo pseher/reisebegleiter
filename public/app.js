@@ -195,7 +195,7 @@ function bindMore() {
   if (MORE) setTimeout(() => document.addEventListener("click", ev => { if (!MORE) return; MORE = null;
     if (ev.target.closest(".act-menu")) document.querySelectorAll(".act-menu").forEach(m => m.remove()); else render(); }, { once: true }), 0);
 }   // Startseite: nur dort die ausführliche Fußzeile mit allen Links
-function render() { HOME = false; render0(); bindMore(); loadRides(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
+function render() { HOME = false; render0(); bindMore(); loadRides(); bindFb(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
 // Schutz vor Doppeltipp: Wechselt der Bildschirm, zählt ein Tipp in den ersten 350 ms nicht (sonst trifft der zweite Tipp den Knopf, der jetzt dort liegt)
 let SCREEN_AT = 0, SCREEN_SIG = "";
 function markScreen() { const sig = `${view}|${W?.step || ""}|${W?.preDone ? 2 : 1}|${openId || ""}|${sheetId || ""}`; if (sig !== SCREEN_SIG) { SCREEN_SIG = sig; SCREEN_AT = Date.now(); } }
@@ -383,6 +383,8 @@ function renderList(active) {
     ${tiles(cur, nowShown)}
     ${fresh && isIOS ? iosFirst() : iosCard()}
     ${justDone.length ? `<div class="sec-row"><span>Gerade angekommen</span></div><ul class="trips compact">${justDone.map(row).join("")}</ul>` : ""}
+    ${justDone.map(x => fbTripCard(x.t)).find(Boolean) || ""}
+    ${!nowList.length && !justDone.some(x => x.t.helped) ? fbTopCard() : ""}
     ${soon.length ? `<div class="sec-row"><span>Demnächst</span></div><ul class="trips compact">${grouped(soon)}</ul>` : ""}
     ${later.length ? `<div class="sec-row"><span>Später · ${later.length} ${later.length === 1 ? "Fahrt" : "Fahrten"}</span>${later.length > 2 ? `<button class="link" data-later>${LATER_OPEN ? "Weniger" : `Alle ${later.length} zeigen ›`}</button>` : ""}</div>
       <ul class="trips compact">${grouped(LATER_OPEN ? later : later.slice(0, 2))}</ul>${LATER_OPEN || later.length <= 2 ? `<p class="small muted" style="margin:2px 2px 6px">Live geprüft wird ab ca. 3 Std. vor der Abfahrt.</p>` : ""}` : ""}
@@ -1370,6 +1372,64 @@ function walkUrl(a, b, mode) {
   if (isIOS) return `https://maps.apple.com/?${orig ? `saddr=${encodeURIComponent(orig)}&` : ""}daddr=${encodeURIComponent(dest)}&dirflg=${car ? "d" : "w"}`;
   return `https://www.google.com/maps/dir/?api=1${orig ? `&origin=${encodeURIComponent(orig)}` : ""}&destination=${encodeURIComponent(dest)}&travelmode=${car ? "driving" : "walking"}`;
 }
+// ---------- Rückmeldungen: kurz, im passenden Moment, nie mitten in einer Fahrt ----------
+// trip: nach der Ankunft, wenn Umstiegsheld gewarnt oder Plan B übernommen wurde · top: einmal nach 2 Wochen · free: Einstellungen
+const FB = { open: null, sent: {}, busy: false };   // open: Schlüssel mit offenem Textfeld
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } }, lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+(() => { if (!lsGet("rb_first")) lsSet("rb_first", String(Date.now())); })();
+const TOP_OPTS = [["warn", "Warnungen, wenn's knapp wird"], ["planb", "Plan B mit fertigen Möglichkeiten"], ["pakete", "Regelmäßige Fahrten und Pakete"], ["teilen", "Live-Link zum Teilen"], ["ticket", "Ticket einlesen"], ["other", "Etwas anderes"]];
+async function sendFb(kind, value, text) {
+  FB.busy = true; render();
+  try { await api("/api/feedback", { method: "POST", body: { kind, value, text: text || "", ver: "app" } }); return true; }
+  catch (e) { alert(e.message); return false; } finally { FB.busy = false; }
+}
+function fbTripCard(t) {
+  if (!t?.helped || t.phase !== "done" || t.follow === true) return "";
+  const key = `rb_fb_t_${t.id}`, done = lsGet(key), k = `t:${t.id}`;
+  if (done === "x") return "";
+  if (done && FB.open !== k) return `<section class="card fb-card"><p class="small" style="margin:0">${ic("check", "i-in")} Danke für deine Rückmeldung!</p></section>`;
+  if (FB.open === k) return `<section class="card fb-card"><div class="k">Magst du kurz sagen, warum?</div>
+    <textarea class="fb-text" id="fbText" rows="3" maxlength="1000" placeholder="${done === "yes" ? "Was war heute hilfreich?" : "Was hätte besser sein können?"}"></textarea>
+    <div class="row"><button class="btn small-btn" data-fbsend="trip|${done}|${t.id}"${FB.busy ? " disabled" : ""}>Senden</button><button class="link" data-fbclose="${t.id}">Fertig</button></div></section>`;
+  return `<section class="card fb-card"><div class="k">Kurze Frage</div><p style="margin:0 0 10px">Hat dir Umstiegsheld heute geholfen?</p>
+    <div class="row fb-row"><button class="btn sec small-btn" data-fbtrip="yes|${t.id}">${ic("thumb", "i-in")} Ja</button><button class="btn sec small-btn" data-fbtrip="no|${t.id}"><span class="flip">${ic("thumb", "i-in")}</span> Nicht wirklich</button>
+    <button class="link small" data-fbtrip="x|${t.id}">Nicht fragen</button></div></section>`;
+}
+function fbTopCard() {
+  if (!hasSomething() || lsGet("rb_fb_top") || Date.now() < (+lsGet("rb_later_fbtop") || 0)) return "";
+  if (Date.now() - (+lsGet("rb_first") || Date.now()) < 14 * 864e5) return "";
+  if (FB.open === "top") return `<section class="card fb-card"><div class="k">Was ist es für dich?</div>
+    <textarea class="fb-text" id="fbText" rows="3" maxlength="1000" placeholder="Was ist dir an Umstiegsheld am wichtigsten?"></textarea>
+    <div class="row"><button class="btn small-btn" data-fbsend="top|other|"${FB.busy ? " disabled" : ""}>Senden</button><button class="link" data-fbtopclose>Abbrechen</button></div></section>`;
+  return `<section class="card fb-card"><div class="k">Kurze Frage</div><p style="margin:0 0 10px">Was ist dir an Umstiegsheld am wichtigsten?</p>
+    <div class="fb-chips">${TOP_OPTS.map(([v, l]) => `<button class="chip" data-fbtop="${v}">${esc(l)}</button>`).join("")}</div>
+    <button class="link small" data-fbtoplater>Nicht jetzt</button></section>`;
+}
+function fbFreeCard() {
+  return FB.open === "free" ? `<div class="fb-free"><textarea class="fb-text" id="fbText" rows="4" maxlength="1000" placeholder="Was gefällt dir, was fehlt, was nervt? Alles hilft."></textarea>
+    <div class="row"><button class="btn small-btn" data-fbsend="free||"${FB.busy ? " disabled" : ""}>Senden</button><button class="link" data-fbfreeclose>Abbrechen</button></div></div>`
+    : FB.sent.free ? `<p class="small" style="margin:6px 0 0">${ic("check", "i-in")} Danke – ist angekommen.</p>` : `<button class="btn sec small-btn" data-fbfree>${ic("edit", "i-in")} Rückmeldung geben</button>`;
+}
+function bindFb() {
+  const on = (sel, fn) => $app.querySelectorAll(sel).forEach(b => b.addEventListener("click", () => fn(b)));
+  on("[data-fbtrip]", async b => { const [v, id] = b.dataset.fbtrip.split("|");
+    if (v === "x") { lsSet(`rb_fb_t_${id}`, "x"); return render(); }
+    if (await sendFb("trip", v)) { lsSet(`rb_fb_t_${id}`, v); FB.open = `t:${id}`; } render(); });
+  on("[data-fbclose]", () => { FB.open = null; render(); });
+  on("[data-fbtop]", async b => { const v = b.dataset.fbtop; if (v === "other") { FB.open = "top"; return render(); }
+    if (await sendFb("top", v)) { lsSet("rb_fb_top", v); flash = "Danke! Das hilft mir, die App besser zu machen."; } render(); });
+  on("[data-fbtoplater]", () => { lsSet("rb_later_fbtop", String(Date.now() + LATER_MS)); render(); });
+  on("[data-fbtopclose]", () => { FB.open = null; render(); });
+  on("[data-fbfree]", () => { FB.open = "free"; render(); $app.querySelector("#fbText")?.focus(); });
+  on("[data-fbfreeclose]", () => { FB.open = null; render(); });
+  on("[data-fbsend]", async b => { const [kind, value, id] = b.dataset.fbsend.split("|"), text = ($app.querySelector("#fbText")?.value || "").trim();
+    if (kind === "trip" && !text) { FB.open = null; return render(); }
+    if ((kind === "free" || kind === "top") && text.length < 3) return alert("Schreib bitte ein paar Worte.");
+    if (await sendFb(kind === "trip" ? "free" : kind, kind === "trip" ? "" : value, kind === "trip" ? `[Fahrt, ${value === "yes" ? "geholfen" : "nicht geholfen"}] ${text}` : text)) {
+      if (kind === "top") lsSet("rb_fb_top", "other"); if (kind === "free") FB.sent.free = true; FB.open = null;
+      flash = "Danke! Das hilft mir, die App besser zu machen."; }
+    render(); });
+}
 // Langer Fußweg beim Umstieg (z. B. Charlottenburg → Adenauerplatz): gibt es einen Bus/eine Bahn dazwischen?
 // Der Planer nimmt oft den Fußweg, weil er nicht länger dauert – angenehmer ist meist die Fahrt. Nur Hinweis, der Plan bleibt.
 const RIDES = new Map();
@@ -1506,6 +1566,7 @@ function renderTrip(t, many) {
     ${t.canUndo ? `<div class="banner info small row" style="align-items:center"><span style="flex:3">Du fährst jetzt mit ${esc(t.legs.map(l => nice(l)).join(" → "))}.${t.ticket === "spar" && !t.zbLifted && t.undoZb ? " Achtung: Dein Sparpreis gilt hier evtl. nicht, solange die Zugbindung nicht aufgehoben ist." : ""}</span><button class="chip" data-undo="${t.id}" style="flex:0 0 auto">Zurück zum alten Plan</button></div>` : ""}
     ${t.rnote ? `<div class="banner info small">${ic("repeat", "i-in")} ${esc(t.rnote)}</div>` : ""}
     ${t.follow === true || SK ? "" : nextCard(t.next, t)}
+    ${fbTripCard(t)}
     ${t.phase === "before" ? retCard(RET?.tripId === t.id) : ""}
     ${t.follow === true || SK ? "" : optionsBlock(t)}
     ${SK && STUCK_ORIG !== t.id ? "" : `<h3 class="sec-h">${SK ? "Ursprüngliche Fahrt" : "Fahrtverlauf"}</h3><div class="card flat chain-card">${timeline(t)}</div>`}
@@ -1644,6 +1705,7 @@ function renderSettings() {
     ${recoveryCard()}
     ${devicesCard()}
     ${appCard()}
+    <section class="card" id="fb"><div class="k">Rückmeldung</div><p class="small muted" style="margin:0 0 10px">Was gefällt dir, was fehlt? Ich lese alles – ohne Namen, nur mit deinem Text.</p>${fbFreeCard()}</section>
     <section class="card" id="about"><div class="k">Über &amp; Rechtliches</div>
       <ul class="list links">${[["/info", "So funktioniert’s"], ["/hilfe.html", "Hilfe"], ["/ratgeber/", "Ratgeber"], ["/ueber.html", "Über Umstiegsheld"], ["/daten.html", "Daten &amp; Quellen"], ["/datenschutz.html#ki", "KI-Hinweis"], ["/datenschutz.html", "Datenschutz"], ["/impressum.html", "Impressum"]].map(([u, l]) => `<li><a href="${u}">${l}</a></li>`).join("")}</ul></section>
 `;

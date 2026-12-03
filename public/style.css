@@ -930,3 +930,8 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .ride-alt { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; font-size: 14px; line-height: 1.4; color: var(--ink); }
 .ride-alt:empty { display: none; }
 .ride-alt .ic { color: var(--accent); flex: 0 0 auto; margin-top: 2px; }
+/* Rückmeldungen */
+.fb-card .fb-row { flex-wrap: wrap; gap: 8px; align-items: center; }
+.fb-card .flip .ic { transform: scaleY(-1); }
+.fb-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.fb-text { width: 100%; box-sizing: border-box; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; background: var(--card); color: var(--ink); margin: 0 0 10px; resize: vertical; }

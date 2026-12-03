@@ -256,7 +256,7 @@ export const destName = legs => { const l = [...legs].reverse().find(x => !LOCAL
 // ---------- Meldungen: Unterschied zwischen letztem bestätigtem Zustand und jetzt ----------
 // state (gespeichert): { tr: [{ conf, pend, pn, sent }], legC: {i: true}, pl: {key: platform}, start: delay, rem: {i: true}, zb, alt: {i: [...]} }
 export function diff(trip, v, prev = {}, now = Date.now()) {
-  const st = { tr: [], legC: { ...(prev.legC || {}) }, pl: { ...(prev.pl || {}) }, start: prev.start ?? null, rem: { ...(prev.rem || {}) }, zb: !!prev.zb, alt: prev.alt || {} };
+  const st = { tr: [], legC: { ...(prev.legC || {}) }, pl: { ...(prev.pl || {}) }, start: prev.start ?? null, rem: { ...(prev.rem || {}) }, zb: !!prev.zb, alt: prev.alt || {}, warned: !!prev.warned };
   const msgs = [], tag = k => `${trip.id}-${k}`;
   const ref = v.legs[v.legs.length - 1].arr.rt, spar = trip.ticket === "spar" && !v.zbLifted;
   // Zugbindung höchstens einmal erwähnen – zusammen mit dem Grund
@@ -266,7 +266,7 @@ export function diff(trip, v, prev = {}, now = Date.now()) {
   // Ausfall einer Teilstrecke – sofort
   v.legs.forEach(l => {
     if ((l.dep.cancelled || l.arr.cancelled) && !st.legC[l.i] && l.arr.rt > now - 5 * MIN) {
-      st.legC[l.i] = true;
+      st.legC[l.i] = true; st.warned = true;
       const alt = altText(st.alt[l.i] || st.alt[l.i - 1], ref, spar, v.legs[Math.max(0, v.current)]?.label);
       const none = " Ich suche dir die nächsten Möglichkeiten – tippe hier, um sie zu sehen.";
       msgs.push({ title: `❌ ${l.label} fällt aus`, body: `${l.dep.name} → ${l.arr.name}.${alt || none}${zbNote()}`, tag: tag(`c${l.i}`), urgent: true });
@@ -293,7 +293,7 @@ export function diff(trip, v, prev = {}, now = Date.now()) {
           : { title: p.sent === "LOST" ? `↩️ Anschluss in ${t.at} vielleicht doch noch möglich` : t.gap < 0 ? `⚠️ Anschluss in ${t.at} klappt wohl nicht` : t.toMust ? `⚠️ ${vehicle(t.toLeg).fest} ${t.toLabel} gefährdet` : `⚠️ Anschluss in ${t.at} gefährdet`,
             body: `${t.gap >= 0 ? `Nur noch ${mins(t.gap)} zum Umsteigen` : `Nach der aktuellen Verspätung ca. ${mins(-t.gap)} zu spät – das kann sich noch ändern`}${t.arrPl && t.depPl ? ` (${platWord(t.fromLeg, t.arrPl)} → ${platWord(t.toLeg, t.depPl)})` : ""}.${alt || " Ich behalte das im Blick."}`, tag: tag(`t${k}`), urgent: true });
         if (!p.sent) msgs[msgs.length - 1].lead = Math.round(((t.arrRt ?? t.depRt) - now) / MIN);   // erste Warnung: so viele Min. vor dem Umstieg (Statistik)
-        s.sent = s.conf;
+        s.sent = s.conf; st.warned = true;   // für „Hat dir Umstiegsheld heute geholfen?“ nach der Ankunft
       } else if ((s.conf === "OK" || s.conf === "WATCH") && (p.sent === "RISK" || p.sent === "LOST")) {
         msgs.push({ title: `✅ Anschluss in ${t.at} klappt wieder`, body: `${mins(t.gap)} zum Umsteigen: weiter mit ${t.toLabel} um ${hm(t.depRt)}${t.depPl ? ` von ${platWord(t.toLeg, t.depPl)}` : ""}. Du musst nichts tun.`, tag: tag(`t${k}`) });
         s.sent = null;
