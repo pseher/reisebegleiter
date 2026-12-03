@@ -116,7 +116,10 @@ export function evaluate(trip, now = Date.now()) {
   if (missed != null && phase !== "done") status = "LOST";
   const bookedArr = Date.parse(trip.state?.origArr || "") || last.arr.plan;   // nach „Übernehmen“: ursprünglich gebuchte Ankunft
   const finalDelay = lostTransfer || legCancel ? null : Math.round((last.arr.rt - bookedArr) / MIN);
-  if (status === "OK" && phase !== "done" && ((finalDelay ?? 0) >= 10 || (phase === "before" && first.dep.delay >= 10))) status = "WATCH";   // deutlich später: nicht grün
+  // Deutlich später: nicht grün. Nach „Übernehmen“ zählt der neue Plan – die Verspätung gegenüber der alten Buchung hast du bewusst gewählt
+  const planDelay = lostTransfer || legCancel ? null : Math.round((last.arr.rt - last.arr.plan) / MIN);
+  const lateRef = trip.state?.origArr && planDelay != null && finalDelay != null ? Math.min(planDelay, finalDelay) : finalDelay;
+  if (status === "OK" && phase !== "done" && ((lateRef ?? 0) >= 10 || (phase === "before" && first.dep.delay >= 10))) status = "WATCH";
   // Zugbindung aufgehoben nur durch echte Störungen: Ausfall, verpasster Anschluss oder ≥ 20 Min. Verspätung der Züge selbst.
   // Ein freiwillig gewählter späterer Plan zählt nicht (Verspätung gegen den eigenen Fahrplan messen, nicht gegen die gebuchte Ankunft).
   // War die Bindung beim Wechsel schon aufgehoben, bleibt das so.
@@ -125,7 +128,7 @@ export function evaluate(trip, now = Date.now()) {
   const absehbar = openTransfers.some(t => t.gap < 0);
   const zbLifted = trip.ticket === "spar" && (!!trip.state?.zbAt || (legs.some(isFV) && (!!lostTransfer || absehbar || !!legCancel || realDelay >= 20)));
   const zbWhy = !zbLifted ? null : trip.state?.zbAt ? trip.state.zbWhy || null : legCancel ? "Zugausfall" : lostTransfer || absehbar ? "absehbar verpasster Anschluss" : "Verspätung ab 20 Min.";
-  const v = { zbWhy, status, phase: missed != null && phase === "done" ? "enroute" : phase, legs, transfers, current, finalDelay: missed != null ? null : finalDelay, bookedArr, zbLifted, legCancel: legCancel ? legCancel.i : null, missed };
+  const v = { zbWhy, status, phase: missed != null && phase === "done" ? "enroute" : phase, legs, transfers, current, finalDelay: missed != null ? null : finalDelay, planDelay: missed != null ? null : planDelay, adopted: !!trip.state?.origArr, bookedArr, zbLifted, legCancel: legCancel ? legCancel.i : null, missed };
   Object.assign(v, headline(v, trip, now));
   v.next = missed != null ? { kind: "missed", label: legs[missed].label, station: legs[missed].dep.name, at: legs[missed].dep.rt, i: missed } : nextStep(v, now);
   return v;
@@ -211,6 +214,11 @@ export function headline(v, trip, now = Date.now()) {
   const d = v.finalDelay ?? 0;
   // Vor der Abfahrt zählt zuerst, wann es losgeht: „Abfahrt 22 Min. später“ – nie „nach Plan“, wenn der erste Zug spät ist
   const f0 = legs[0].dep, depLate = phase === "before" && f0.delay >= 3 ? f0.delay : 0;
+  // Neuer Plan übernommen und der läuft: so sagen – die spätere Ankunft gegenüber der alten Buchung nur als Info
+  if (v.adopted && Math.abs(v.planDelay ?? 0) < 3 && !depLate) {
+    const info = d >= 3 ? `Ankunft ${last.arr.name} ca. ${hm(last.arr.rt)} – ${mins(d)} später als ursprünglich gebucht (${hm(v.bookedArr)}).` : `Ankunft ${last.arr.name} ca. ${hm(last.arr.rt)}.`;
+    return { title: "Neuer Plan läuft", sub: `${info}${next ? ` Dein Umstieg in ${next.at} klappt, ${mins(next.gap)} Zeit.` : ""}` };
+  }
   const title = depLate && depLate >= d ? `Abfahrt ${depLate} Min. später` : d >= 10 ? `Ca. ${d} Min. später am Ziel` : d >= 3 ? (phase === "before" ? `Ankunft ca. ${d} Min. später` : `Läuft – ca. ${d} Min. später`) : d <= -3 ? (phase === "before" ? `Ankunft ca. ${-d} Min. früher` : `Läuft – ca. ${-d} Min. früher am Ziel`) : "Alles läuft nach Plan";
   const late = d >= 3 || d <= -3 ? `Ankunft ${last.arr.name} ca. ${hm(last.arr.rt)} statt ${hm(v.bookedArr)}.` : "";
   if (phase === "before") { const f = legs[0].dep; return { title, sub: `Abfahrt ${f.name} ${at(f, f.rt, legs[0])}${f.delay >= 3 ? ` statt ${hm(f.plan)}` : ""}. ${next ? `Umstieg in ${next.at} mit ${mins(next.gap)} Zeit.` : ""} ${late || (depLate ? `Am Ziel ca. ${hm(last.arr.rt)}${d >= 3 ? ` (${d} Min. später als geplant)` : " – wie geplant"}.` : "")}`.replace(/\s+/g, " ").trim() }; }

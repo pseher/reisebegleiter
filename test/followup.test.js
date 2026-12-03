@@ -250,3 +250,14 @@ test("Plan B hält „frühestens los“ ein (z. B. bis dahin arbeiten)", async 
   assert.ok(alts.length > 0);
   for (const a of alts) assert.ok(Date.parse(a.depPlan) >= H - 10 * MIN, `${a.label} ab ${a.depPlan}`);
 });
+
+test("nach „Übernehmen“: spätere Ankunft als gebucht, neuer Plan pünktlich → grün, „Neuer Plan läuft“", async () => {
+  const { headline } = await import("../src/engine.js");
+  const t = { id: "a", ticket: "flex", legs: [{ ...trip().legs[0], to: { eva: "8000261", name: "München Hbf", plan: iso(281), platform: "18" } }],
+    obs: [], state: { origArr: iso(271) } };
+  const v = evaluate(t, T0 + 100 * MIN);
+  assert.equal(v.finalDelay, 10); assert.equal(v.planDelay, 0); assert.equal(v.status, "OK");
+  const h = headline(v, t, T0 + 100 * MIN);
+  assert.equal(h.title, "Neuer Plan läuft");
+  assert.match(h.sub, /10 Min\. später als ursprünglich gebucht/);
+});
