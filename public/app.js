@@ -353,7 +353,9 @@ function renderList(active) {
   // Angekommen: kurz noch oben zeigen (15 Min.), danach eingeklappt unter „Erledigt“
   const arrOf = t => Date.parse(t.legs[t.legs.length - 1].arr.rt), gone = t => t.phase === "done" && arrOf(t) < now - 15 * MIN;
   const doneL = rest.filter(gone).map(t => ({ t, at: depOf(t) })).sort((a, b) => b.at - a.at);
-  const items = [...rest.filter(t => !gone(t)).map(t => ({ t, at: depOf(t) })), ...pend].sort((a, b) => a.at - b.at);
+  // Gerade angekommen gehört nicht unter „Demnächst“: eigene kleine Zeile, nach 15 Min. unter „Erledigt“
+  const justDone = rest.filter(t => t.phase === "done" && !gone(t)).map(t => ({ t, at: depOf(t) }));
+  const items = [...rest.filter(t => t.phase !== "done").map(t => ({ t, at: depOf(t) })), ...pend].sort((a, b) => a.at - b.at);
   // Sichtbar nur, was bald ansteht (≤ 3 Std.), schon Live-Daten hat oder ein Problem – alles andere eingeklappt
   const soonT = t => depOf(t) - now <= 3 * 3600e3 || !planOnly(t) || t.status !== "OK";
   let soon = items.filter(x => !x.pend && soonT(x.t)), later = items.filter(x => !x.pend && !soonT(x.t)), pendL = items.filter(x => x.pend);
@@ -380,6 +382,7 @@ function renderList(active) {
     ${nowList.length > 3 ? `<button class="link small now-more" data-nowmore>${NOW_MORE ? "Weniger zeigen" : `+ ${nowList.length - 3} weitere jetzt`}</button>` : ""}
     ${tiles(cur, nowShown)}
     ${fresh && isIOS ? iosFirst() : iosCard()}
+    ${justDone.length ? `<div class="sec-row"><span>Gerade angekommen</span></div><ul class="trips compact">${justDone.map(row).join("")}</ul>` : ""}
     ${soon.length ? `<div class="sec-row"><span>Demnächst</span></div><ul class="trips compact">${grouped(soon)}</ul>` : ""}
     ${later.length ? `<div class="sec-row"><span>Später · ${later.length} ${later.length === 1 ? "Fahrt" : "Fahrten"}</span>${later.length > 2 ? `<button class="link" data-later>${LATER_OPEN ? "Weniger" : `Alle ${later.length} zeigen ›`}</button>` : ""}</div>
       <ul class="trips compact">${grouped(LATER_OPEN ? later : later.slice(0, 2))}</ul>${LATER_OPEN || later.length <= 2 ? `<p class="small muted" style="margin:2px 2px 6px">Live geprüft wird ab ca. 3 Std. vor der Abfahrt.</p>` : ""}` : ""}
@@ -471,13 +474,13 @@ function followHero(t) {
   const cls = planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status;
   return `<section class="hero s-${cls}"><div class="k">${t.phase === "before" ? `Abfahrt ${wd(Date.parse(a.rt))} ${hm(a.rt)} ab ${esc(cleanStop(a.name))}` : t.phase === "done" ? "Angekommen" : "Unterwegs"}</div>
     <h2>Ankunft ${esc(dest)}: ${hm(z.rt)}</h2>
-    <p><b>${wd(Date.parse(z.rt))}${z.platform ? ` · Gleis ${esc(z.platform)}` : ""}</b></p><p>${state}</p>
+    <p><b>${wd(Date.parse(z.rt))}${z.platform ? ` · ${esc(platWord(t.legs[t.legs.length - 1], z.platform))}` : ""}</b></p><p>${state}</p>
     ${t.phase !== "done" && t.status !== "LOST" ? accessBox(t, true) : ""}</section>`;
 }
 function jetztCard(t, slim = false) {
   if (t.follow === true) { const z = t.legs[t.legs.length - 1].arr;   // mitverfolgt: Ankunft statt eigener Schritte
     return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}"><div class="jk"><span>${ic("eye", "i-in")} Mitverfolgt · ${esc(cleanStop(t.legs[0].dep.name))} → ${esc(cleanStop(z.name))}</span><span>${esc(listState(t))}</span></div>
-      <div class="jt"><b>${hm(z.rt)}</b> <span>Ankunft${z.platform ? ` · Gleis ${esc(z.platform)}` : ""}</span></div></button>`; }
+      <div class="jt"><b>${hm(z.rt)}</b> <span>Ankunft${z.platform ? ` · ${esc(platWord(t.legs[t.legs.length - 1], z.platform))}` : ""}</span></div></button>`; }
   const n = t.next, lbl = n ? (/^\d/.test(n.label) && n.mode && MODE[n.mode] ? `${MODE[n.mode][0]} ${n.label}` : n.label) : "";
   const when = t.phase === "enroute" ? "unterwegs" : inMin(t.legs[0].dep.rt);
   const what = !n ? "" : n.cancelled ? `<span class="late">${esc(lbl)} fällt aus</span>` : `${esc(lbl)}${n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}`;
@@ -1009,8 +1012,8 @@ function thenBox(n, t) {
     <div class="tb-main"><b>${name}</b>${nl?.arr?.name ? ` <span class="muted">→ ${esc(cleanStop(nl.arr.name))}</span>` : ""}</div>
     <div class="tb-row"><span class="tb-t">${hm(th.at)}</span>${toPl ? gl(toPl, th) : ""}<span class="muted small">${inMin(th.at)}</span></div>
     ${late >= 1 ? `<div class="small"><span class="${dCls(late)}">+${late} Min.</span> <span class="muted">· geplant ${hm(nl.dep.plan)}</span></div>` : ""}
-    ${th.platformChanged ? `<div class="small"><span class="dly">Gleiswechsel (statt Gleis ${esc(th.platformPlan)})</span></div>` : ""}
-    <div class="tb-gap ${cls}">${ic("walk", "i-in")} ${th.gap >= 0 ? `${dur(th.gap)} zum Umsteigen` : `voraussichtlich ${-th.gap} Min. zu spät`}${fromPl && toPl ? (String(fromPl).trim() === String(toPl).trim() ? ` · am selben Gleis` : ` · Gleis ${esc(fromPl)} → Gleis ${esc(toPl)}`) : ""}</div>
+    ${th.platformChanged ? `<div class="small"><span class="dly">${isStreet(nl) ? "Steigwechsel" : "Gleiswechsel"} (statt ${esc(platWord(nl || {}, th.platformPlan))})</span></div>` : ""}
+    <div class="tb-gap ${cls}">${ic("walk", "i-in")} ${th.gap >= 0 ? `${dur(th.gap)} zum Umsteigen` : `voraussichtlich ${-th.gap} Min. zu spät`}${fromPl && toPl ? (String(fromPl).trim() === String(toPl).trim() && !isStreet(nl) && !isStreet(t?.legs?.[n.i]) ? ` · am selben Gleis` : ` · ${esc(platWord(t?.legs?.[n.i] || {}, fromPl))} → ${esc(platWord(nl || {}, toPl))}`) : ""}</div>
   </div>`;
 }
 function nextCard(n, t) {
@@ -1025,7 +1028,7 @@ function nextCard(n, t) {
   if (n.kind === "lost") return `<section class="card next"><div class="k">${n.cancelled ? "Anschluss fällt aus" : "Anschluss verpasst"}</div>
       <div><b>${esc(n.label)}</b> ${n.cancelled ? "fällt aus" : "ist schon weg"}. Bleib in <b>${esc(n.station)}</b>. Deine Möglichkeiten stehen oben und unter „Plan B“.</div></section>`;
   const head = { board: "Einsteigen", change: "Umsteigen", "ride-change": n.then?.lost ? "Nächster Halt" : "Nächster Halt: umsteigen", "ride-arrive": "Ankunft" }[n.kind];
-  const pc = n.platformChanged ? `<span class="dly">Gleiswechsel${n.platformPlan ? ` (statt Gleis ${esc(n.platformPlan)})` : ""}</span>` : "";
+  const pc = n.platformChanged ? `<span class="dly">${isStreet(leg) ? "Steigwechsel" : "Gleiswechsel"}${n.platformPlan ? ` (statt ${esc(platWord(leg || {}, n.platformPlan))})` : ""}</span>` : "";
   let body;
   if ((n.kind === "board" || n.kind === "change") && n.cancelled) body = `<div class="big"><s>${hm(n.at)}</s> <span class="late">fällt aus</span></div>
       <div><b>${esc(n.label)}</b> ab ${esc(n.station)} fährt nicht. Nimm eine der Möglichkeiten darunter.</div>`;
@@ -3330,8 +3333,8 @@ function statusText(t) {
   const changed = t.canUndo ? " Neue Verbindung:" + L.filter((l, i) => i >= Math.max(0, t.current)).map(l => ` ${l.label} ${hm(l.dep.rt)}`).join(",") + "." : "";
   const dayTxt = ms => { const d = new Date(ms).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }); const w = dateWord(d); return /^(heute|morgen)$/.test(w) ? w : `am ${w}`; };
   const arrDay = sameDay(Date.parse(z.arr.rt), Date.parse(a.dep.rt)) ? "" : ` (${new Date(z.arr.rt).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric", timeZone: "Europe/Berlin" })})`;
-  if (t.phase === "before") return `Ich fahre ${dayTxt(Date.parse(a.dep.rt))} um ${hm(a.dep.rt)} in ${cleanStop(a.dep.name)} los und bin ca. ${eta}${arrDay} in ${dest}${z.arr.platform ? `, Gleis ${z.arr.platform}` : ""}.${warn}`;
-  return `Bin unterwegs nach ${dest}, Ankunft ca. ${eta}${arrDay}${z.arr.platform ? `, Gleis ${z.arr.platform}` : ""}.${changed}${warn}`;
+  if (t.phase === "before") return `Ich fahre ${dayTxt(Date.parse(a.dep.rt))} um ${hm(a.dep.rt)} in ${cleanStop(a.dep.name)} los und bin ca. ${eta}${arrDay} in ${dest}${z.arr.platform ? `, ${platWord(z, z.arr.platform)}` : ""}.${warn}`;
+  return `Bin unterwegs nach ${dest}, Ankunft ca. ${eta}${arrDay}${z.arr.platform ? `, ${platWord(z, z.arr.platform)}` : ""}.${changed}${warn}`;
 }
 async function shareTrip(t, btn) {
   const pick = await ask(`Was möchtest du schicken?\n\nAnkunft & Live-Link: Kurze Nachricht mit deiner Ankunftszeit. Über den Link sieht man jederzeit den aktuellen Stand – gut fürs Abholen.\n\nVerbindung: Andere können genau diese Fahrt in ihr Umstiegsheld übernehmen.`, { ok: "Ankunft & Live-Link", alt: "Verbindung zum Übernehmen", cancel: "Abbrechen" });
