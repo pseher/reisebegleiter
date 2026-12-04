@@ -248,7 +248,7 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
   const last = trip.legs[trip.legs.length - 1], own = +trip.legs[0]?.minT || 0;
   const ci = Math.max(0, v.current), waiting = mode === "next" && now < v.legs[ci].dep.rt;   // am Umstieg wartend: ab diesem Bahnhof, sofort
   const nb = Date.parse(trip.state?.notBefore || "") || 0;
-  const from0 = mode === "morning" ? opts.at : mode === "cancel" ? Math.max(now, v.legs[missedIdx].dep.plan - 60 * MIN) : mode === "now" || mode === "missed" || waiting ? now : mode === "next" ? Math.max(now, v.legs[ci].arr.rt) : Math.max(now, v.legs[0].dep.plan - (mode === "start" ? 60 : 75) * MIN);
+  const from0 = mode === "morning" ? opts.at : mode === "cancel" ? Math.max(now, v.legs[missedIdx].dep.plan - 60 * MIN) : mode === "missed" ? now - 10 * MIN : mode === "now" || waiting ? now : mode === "next" ? Math.max(now, v.legs[ci].arr.rt) : Math.max(now, v.legs[0].dep.plan - (mode === "start" ? 60 : 75) * MIN);
   const from = ["trip", "start"].includes(mode) ? Math.max(from0, nb) : from0;
   const to = placeOf(last.to) || nearestEvaByName(last.to.name);
   if (!to) return [];
@@ -279,13 +279,19 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
   for (const c of [...stays, ...normal, ...roomy]) {
     const key = c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
     if (seen.has(key) || c.legs.some(l => l.cancelled)) continue;
+    // verpasst: auch Busse von kurz vorher (evtl. verspätet) – aber nur, was laut Live-Stand noch nicht weg ist
+    if (mode === "missed" && Date.parse(c.legs[0].from.rt || c.legs[0].from.plan) - (c.walkStart || 0) * MIN < now - MIN) continue;
     // nach „verpasst“: den verpassten Zug selbst nicht wieder anbieten
     if (mode === "missed" || mode === "cancel") { const m = trip.legs[missedIdx];
       if (c.legs.some(l => l.label.replace(/\s/g, "") === m.label.replace(/\s/g, "") && Math.abs(Date.parse(l.from.plan) - Date.parse(m.from.plan)) < 3 * MIN)) continue; }
     seen.add(key); all.push(c);
   }
   const toName = (last.to.name || "").replace(/\s*\(tief\)$/i, "");
-  const out = all.sort((a, b) => rtOf(a.legs[a.legs.length - 1].to) - rtOf(b.legs[b.legs.length - 1].to)).slice(0, 3).map(c => ({
+  // verpasst: lieber gleich losfahren – nach Abfahrt sortieren (unter den Verbindungen, die nicht viel später ankommen)
+  const byArr = all.sort((a, b) => rtOf(a.legs[a.legs.length - 1].to) - rtOf(b.legs[b.legs.length - 1].to));
+  const best = byArr.length ? rtOf(byArr[0].legs[byArr[0].legs.length - 1].to) : 0;
+  const pick = mode === "missed" ? byArr.filter(c => rtOf(c.legs[c.legs.length - 1].to) <= best + 30 * MIN).sort((a, b) => rtOf(a.legs[0].from) - rtOf(b.legs[0].from)).slice(0, 3) : byArr.slice(0, 3);
+  const out = pick.map(c => ({
     kind: fromIdx ? "here" : sig(c.legs) === planSig ? "asplanned" : !changesFV(rest, c.legs) && rest.some(isFVLeg) ? "samefv" : "here",
     // unterwegs: ab dem nächsten Halt ersetzen; fährt der eigene Zug weiter, ist es „Sitzen bleiben“
     from: mode === "next" ? (waiting ? (ci > 0 ? ci - 1 : "start") : ci) : fromIdx && missedIdx > 0 ? missedIdx - 1 : "start", stay: mode === "next" && !waiting && c.legs[0]?.label.replace(/\s/g, "") === trip.legs[ci].label.replace(/\s/g, ""), at: mode === "next" ? trip.legs[ci].to.name : mode === "morning" ? trip.legs[missedIdx - 1].to.name : "deinem Standort",
@@ -293,8 +299,41 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
     dep: new Date(rtOf(c.legs[0].from)).toISOString(), depPlan: c.legs[0].from.plan, depPl: c.legs[0].from.track || "", firstStop: c.legs[0].from.name,
     arr: new Date(rtOf(c.legs[c.legs.length - 1].to)).toISOString(), arrPlan: c.legs[c.legs.length - 1].to.plan, minGap: Number.isFinite(minGapOf(c.legs)) ? minGapOf(c.legs) : null,
     toName, legs: c.legs }));
+  // verpasst: wie komme ich zu meinem nächsten geplanten Umstieg? (andere Busse/Bahnen bis dorthin, danach wie geplant)
+  if (mode === "missed") {
+    const rj = await missedRejoins(env, trip, v, here, now, missedIdx, own).catch(e => { console.log("Zum Umstieg:", e.message); return []; });
+    const keyOf = legs => legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
+    const have = new Set(out.map(a => keyOf(a.legs)));
+    out.unshift(...rj.filter(a => !have.has(keyOf(a.legs))).slice(0, 3));
+  }
   for (const a of out) a.zb = changesFV(rest, a.legs);
   await watchAlts(env, out, now, own).catch(e => console.log("Standort beobachten:", e.message));
+  return out;
+}
+
+// Nach „Doch nicht eingestiegen“: Busse/Bahnen von hier zum nächsten Umsteigehalt deines Plans, rechtzeitig für den Anschluss
+async function missedRejoins(env, trip, v, here, now, mi, own) {
+  const out = [], n = trip.legs.length, need = Math.max(own, 2) * MIN, m = trip.legs[mi];
+  for (let r = mi + 1; r < n && out.length < 3; r++) {
+    const L = trip.legs[r], vr = v.legs[r];
+    if (vr.dep.cancelled || v.legs.slice(r).some(x => x.dep.cancelled || x.arr.cancelled)) continue;
+    const to = placeOf(L.from); if (!to) continue;
+    const cs = await connections(env, here, to, now - 10 * MIN, own).catch(() => []);
+    const ok = cs.filter(c => c.legs.length && !c.legs.some(l => l.cancelled)
+        && Date.parse(c.legs[0].from.rt || c.legs[0].from.plan) - (c.walkStart || 0) * MIN >= now - MIN
+        && rtOf(c.legs[c.legs.length - 1].to) + need <= vr.dep.rt
+        && !c.legs.some(l => l.label.replace(/\s/g, "") === m.label.replace(/\s/g, "") && Math.abs(Date.parse(l.from.plan) - Date.parse(m.from.plan)) < 3 * MIN))
+      .sort((a, b) => rtOf(a.legs[0].from) - rtOf(b.legs[0].from));
+    for (const c of ok.slice(0, 3 - out.length)) {
+      const gap = Math.round((vr.dep.rt - rtOf(c.legs[c.legs.length - 1].to)) / MIN), stopName = String(L.from.name || "").replace(/\s*\(tief\)$/i, "");
+      out.push({ kind: "rejoin", from: mi > 0 ? mi - 1 : "start", until: r, joinLabel: L.label,
+        reach: `Zu deinem ${L.label} in ${stopName} (${gap} Min. Zeit) – ab da wie geplant`,
+        label: [...c.legs.map(l => l.label), L.label].join(" → "), transfers: c.transfers + 1, walkStart: c.walkStart || 0,
+        dep: new Date(rtOf(c.legs[0].from)).toISOString(), depPlan: c.legs[0].from.plan, depPl: c.legs[0].from.track || "", firstStop: c.legs[0].from.name,
+        arr: new Date(v.legs[n - 1].arr.rt).toISOString(), arrPlan: trip.legs[n - 1].to.plan, minGap: Math.min(gap, Number.isFinite(minGapOf(c.legs)) ? minGapOf(c.legs) : gap),
+        toName: (trip.legs[n - 1].to.name || "").replace(/\s*\(tief\)$/i, ""), legs: c.legs });
+    }
+  }
   return out;
 }
 
