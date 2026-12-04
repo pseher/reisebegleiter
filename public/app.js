@@ -195,7 +195,7 @@ function bindMore() {
   if (MORE) setTimeout(() => document.addEventListener("click", ev => { if (!MORE) return; MORE = null;
     if (ev.target.closest(".act-menu")) document.querySelectorAll(".act-menu").forEach(m => m.remove()); else render(); }, { once: true }), 0);
 }   // Startseite: nur dort die ausführliche Fußzeile mit allen Links
-function render() { HOME = false; render0(); bindMore(); loadRides(); bindFb(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
+function render() { HOME = false; render0(); bindMore(); loadRides(); bindFb(); bindPlEdit(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
 // Schutz vor Doppeltipp: Wechselt der Bildschirm, zählt ein Tipp in den ersten 350 ms nicht (sonst trifft der zweite Tipp den Knopf, der jetzt dort liegt)
 let SCREEN_AT = 0, SCREEN_SIG = "";
 function markScreen() { const sig = `${view}|${W?.step || ""}|${W?.preDone ? 2 : 1}|${openId || ""}|${sheetId || ""}`; if (sig !== SCREEN_SIG) { SCREEN_SIG = sig; SCREEN_AT = Date.now(); } }
@@ -2291,7 +2291,13 @@ function pickField(key, label, val, ph = "Bahnhof, Haltestelle oder Ort", other 
 }
 // Schnellreihe: wenige Abkürzungen in einer Zeile (seitlich wischbar), überall gleich aussehend
 const qChip = (attr, inner) => `<button type="button" class="qchip" ${attr}>${inner}</button>`;
-const quickPlaces = (key, n, skipKey, attr = `data-qpl="${key}`) => topPlaces(n, skipKey).map(({ pl, i }) => qChip(`${attr}|${i}"`, `<span class="qi">${esc(pl.icon)}</span>${esc(pl.name)}`)).join("");
+const quickPlaces = (key, n, skipKey, attr = `data-qpl="${key}`) => topPlaces(n, skipKey).map(({ pl, i }) => qChip(`${attr}|${i}"`, `<span class="qi">${esc(pl.icon)}</span>${esc(pl.name)}`)).join("")
+  + (PLACES.length ? `<button type="button" class="qchip qedit" data-qpledit aria-label="Meine Orte bearbeiten" title="Meine Orte bearbeiten">${ic("edit")}</button>` : "");
+// Stift neben den Orten: Meine Orte direkt hier ändern, anlegen oder löschen
+function bindPlEdit() {
+  $app.querySelectorAll("[data-qpledit]").forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation();
+    await openPicker({ title: "Meine Orte", placesOnly: true, allowNew: true }); render(); });
+}
 // Auswahlseite (Vollbild): Suche, Mein Standort, Meine Orte, Zuletzt genutzt
 function openPicker({ title, here = false, placesOnly = false, skipKey = "", allowNew = true, startNear = false }) {
   return new Promise(done => {
@@ -2301,21 +2307,71 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
       <div class="pk-body" id="pkBody"></div>`;
     const prevOv = document.body.style.overflow; document.body.style.overflow = "hidden"; document.body.appendChild(ov);
     const body = ov.querySelector("#pkBody"), q = ov.querySelector("#pkQ");
-    const close = v => { ov.remove(); document.body.style.overflow = prevOv; document.removeEventListener("keydown", esck); done(v); };
+    const close = v => { ov.remove(); document.body.style.overflow = prevOv; document.removeEventListener("keydown", esck); if (changed && !v) render(); done(v); };
     const esck = e => { if (e.key === "Escape") close(null); }; document.addEventListener("keydown", esck);
     ov.querySelector("[data-pclose]").onclick = () => close(null);
     const row = (attr, icon, t, sub, dis = false) => `<li><button class="pk-row" ${attr} ${dis ? "disabled" : ""}><span class="pk-ic">${icon}</span><span class="pk-tx"><b>${esc(t)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button></li>`;
     const home = () => {
       const rec = placesOnly ? [] : recentStops().slice(0, 5);
       body.innerHTML = `${here ? `<ul class="pl-list">${row("data-phere", ic("locate"), "Mein Standort", "Haltestellen in deiner Nähe")}</ul>` : ""}
-        <p class="pk-h">Meine Orte</p><ul class="pl-list">${PLACES.map((pl, i) => pl.place ? row(`data-ppl="${i}"`, `<span class="emo">${esc(pl.icon)}</span>`, pl.name, pl.place.name + (pl.place.area ? `, ${pl.place.area}` : ""), pkPlaceKey(placeObj(pl)) === skipKey) : "").join("")}
+        <p class="pk-h">Meine Orte</p><ul class="pl-list">${PLACES.map((pl, i) => pl.place ? row(`data-ppl="${i}"`, `<span class="emo">${esc(pl.icon)}</span>`, pl.name, pl.place.name + (pl.place.area ? `, ${pl.place.area}` : ""), pkPlaceKey(placeObj(pl)) === skipKey)
+            .replace("</li>", `<button class="pk-ed" data-pedit="${i}" aria-label="${esc(pl.name)} bearbeiten">${ic("edit")}</button></li>`) : "").join("")}
           ${allowNew ? row("data-pnew", ic("plus"), PLACES.length ? "Ort anlegen" : "Zuhause, Arbeit … anlegen", "Adresse oder Haltestelle unter einem Namen speichern") : ""}</ul>
         ${!PLACES.length && placesOnly ? `<p class="small muted" style="margin:6px 4px">Ein Paket verbindet deine Orte – leg zuerst einen an.</p>` : ""}
         ${rec.length ? `<p class="pk-h">Zuletzt genutzt</p><ul class="pl-list">${rec.map((st, i) => row(`data-prec="${i}"`, ic("clock"), st.name, st.stop ? `Haltestelle${st.area ? ` · ${st.area}` : ""}` : "")).join("")}</ul>` : ""}`;
       body.querySelector("[data-phere]")?.addEventListener("click", near);
       body.querySelectorAll("[data-ppl]").forEach(b => b.onclick = () => { const pl = PLACES[+b.dataset.ppl]; countPlace(pl); close({ kind: "place", i: +b.dataset.ppl, st: placeObj(pl) }); });
-      body.querySelector("[data-pnew]")?.addEventListener("click", () => close("new"));
+      body.querySelector("[data-pnew]")?.addEventListener("click", () => edit(null));
+      body.querySelectorAll("[data-pedit]").forEach(b => b.onclick = () => edit(+b.dataset.pedit));
       body.querySelectorAll("[data-prec]").forEach(b => b.onclick = () => { const st = rec[+b.dataset.prec]; rememberStop(st); close({ kind: "stop", st }); });
+    };
+    // Ort direkt hier anlegen oder ändern – ohne Umweg über die Einstellungen
+    let changed = false;
+    const edit = i => {
+      const P = i != null ? { ...PLACES[i], place: PLACES[i].place ? { ...PLACES[i].place } : null }
+        : { id: `p${Date.now().toString(36)}`, icon: PLACES.some(x => x.name === "Zuhause") ? "📍" : "🏠", name: PLACES.some(x => x.name === "Zuhause") ? "" : "Zuhause", place: null };
+      let res = [], msg = "";
+      const draw = () => {
+        body.innerHTML = `<p class="pk-h">${i != null ? "Ort ändern" : "Neuer Ort"}</p>
+          <div class="rchips">${PL_PRESETS.map(([c, nm]) => `<button class="rchip" data-eplp="${c}|${nm}" aria-pressed="${P.name === nm}">${c} ${nm}</button>`).join("")}</div>
+          <div class="row" style="margin-top:8px;align-items:center"><input class="txt" id="eIcon" maxlength="4" value="${esc(P.icon)}" style="flex:0 0 3.2em;text-align:center" aria-label="Symbol"><input class="txt" id="eName" maxlength="30" placeholder="Name, z. B. Oma" value="${esc(P.name)}"></div>
+          <p class="pk-h">Wo?</p>
+          ${P.place ? `<div class="pe-where"><span><b>${esc(P.place.name)}</b>${P.place.area ? `<small>${esc(P.place.area)}</small>` : ""}</span><button class="chip" data-eclr>Ändern</button></div>`
+            : `<div class="pk-search">${ic("search")}<input type="search" id="eQ" placeholder="Adresse, Haltestelle oder Ort" autocomplete="off"></div>
+              <ul class="pl-list" id="eRes">${res.map((x, k) => row(`data-eres="${k}"`, ic(x.stop ? "pin" : "pin"), x.name, `${x.stop ? "Haltestelle" : "Adresse/Ort"}${x.area ? ` · ${x.area}` : ""}`)).join("")}</ul>
+              <ul class="pl-list">${row("data-ehere", ic("locate"), "Hier, wo ich gerade bin", "aktuellen Standort speichern")}</ul>`}
+          ${msg ? `<p class="err">${esc(msg)}</p>` : ""}
+          <div class="pe-acts"><button class="btn" data-esave>Speichern</button>${i != null ? `<button class="btn danger" data-edel>Löschen</button>` : ""}<button class="link" data-eback>Abbrechen</button></div>`;
+        const keep = () => { P.icon = body.querySelector("#eIcon").value.trim() || "📍"; P.name = body.querySelector("#eName").value.trim(); };
+        body.querySelectorAll("[data-eplp]").forEach(b => b.onclick = () => { keep(); [P.icon, P.name] = b.dataset.eplp.split("|"); draw(); });
+        body.querySelector("[data-eclr]")?.addEventListener("click", () => { keep(); P.place = null; res = []; draw(); setTimeout(() => body.querySelector("#eQ")?.focus(), 30); });
+        body.querySelectorAll("[data-eres]").forEach(b => b.onclick = () => { keep(); P.place = res[+b.dataset.eres]; msg = ""; draw(); });
+        body.querySelector("[data-ehere]")?.addEventListener("click", () => { keep();
+          if (!navigator.geolocation) return alert("Dein Gerät gibt keinen Standort heraus.");
+          navigator.geolocation.getCurrentPosition(pos => { P.place = { eva: "", name: "Gespeicherter Standort", area: `vom ${day(new Date().toISOString())}`, lat: +pos.coords.latitude.toFixed(5), lon: +pos.coords.longitude.toFixed(5) }; draw(); },
+            err => alert(err.code === 1 ? "Ohne Erlaubnis für den Standort geht das nicht." : "Standort gerade nicht verfügbar."), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }); });
+        const eq = body.querySelector("#eQ"); let tm2;
+        if (eq) eq.oninput = () => { clearTimeout(tm2); tm2 = setTimeout(async () => { const v = eq.value.trim(); const ul = body.querySelector("#eRes"); if (!ul) return;
+          if (v.length < 3) { ul.innerHTML = ""; return; }
+          try { res = await api(`/api/places/search?q=${encodeURIComponent(v)}`);
+            ul.innerHTML = res.length ? res.map((x, k) => row(`data-eres="${k}"`, ic("pin"), x.name, `${x.stop ? "Haltestelle" : "Adresse/Ort"}${x.area ? ` · ${x.area}` : ""}`)).join("") : `<li class="muted small" style="padding:8px 4px">Nichts gefunden.</li>`;
+            ul.querySelectorAll("[data-eres]").forEach(b => b.onclick = () => { keep(); P.place = res[+b.dataset.eres]; msg = ""; draw(); });
+          } catch (e) { ul.innerHTML = `<li class="err">${esc(e.message)}</li>`; } }, 300); };
+        body.querySelector("[data-eback]").onclick = () => home();
+        body.querySelector("[data-edel]")?.addEventListener("click", async () => {
+          if (!(await ask(`„${PLACES[i].name}“ löschen?`, { ok: "Löschen" }))) return;
+          await savePlaces(PLACES.filter((_, k) => k !== i)); changed = true; home(); });
+        body.querySelector("[data-esave]").onclick = async () => { keep();
+          if (!P.name) { msg = "Bitte einen Namen wählen."; return draw(); }
+          if (!P.place) { msg = "Bitte noch wählen, wo der Ort ist."; return draw(); }
+          if (PLACES.some((x, k) => k !== i && x.name.toLowerCase() === P.name.toLowerCase())) { msg = `„${P.name}“ gibt es schon.`; return draw(); }
+          const listN = i != null ? PLACES.map((x, k) => (k === i ? P : x)) : [...PLACES, P];
+          await savePlaces(listN); changed = true;
+          if (i == null) { const k = PLACES.findIndex(x => x.id === P.id); if (k >= 0) { countPlace(PLACES[k]); return close({ kind: "place", i: k, st: placeObj(PLACES[k]) }); } }
+          home(); };
+        if (!P.place && P.name) setTimeout(() => body.querySelector("#eQ")?.focus(), 30); else if (!P.name) setTimeout(() => body.querySelector("#eName")?.focus(), 30);
+      };
+      draw();
     };
     const list = (arr, sub) => { body.innerHTML = `<ul class="pl-list">${arr.map((st, i) => row(`data-pres="${i}"`, ic(st.here ? "locate" : "pin"), st.name, sub(st))).join("")}</ul>`;
       body.querySelectorAll("[data-pres]").forEach(b => b.onclick = () => { const st = arr[+b.dataset.pres]; rememberStop(st); close({ kind: "stop", st }); }); };
