@@ -172,7 +172,7 @@ export async function bridgeWalks(env, list, minT = 0) {
 // Bahn-Teilstrecke → OpenBoards-Fahrt (journeyId) an Abfahrts- und Ankunftsbahnhof
 export async function resolveLeg(env, l, cache = new Map()) {
   // tid/stopId: Fahrt und Halte bei Transitous – damit auch Bus/Tram/U-Bahn mit Echtzeit überwacht werden können
-  const base = { jid: "", tid: l.tripId || "", label: l.label, mode: l.mode, walk: l.walk || 0, ...(l.walkAlt ? { walkAlt: l.walkAlt } : {}),
+  const base = { jid: "", tid: l.tripId || "", label: l.label, mode: l.mode, walk: l.walk || 0, ...(l.walkAlt ? { walkAlt: l.walkAlt } : {}), ...(l.headsign ? { dir: String(l.headsign).slice(0, 80) } : {}),
     from: { eva: "", name: l.from.name, plan: l.from.plan, platform: l.from.track || "", lat: l.from.lat, lon: l.from.lon, stopId: l.from.stopId || "" },
     to: { eva: "", name: l.to.name, plan: l.to.plan, platform: l.to.track || "", lat: l.to.lat, lon: l.to.lon, stopId: l.to.stopId || "" } };
   if (!l.rail) return base;

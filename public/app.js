@@ -325,6 +325,8 @@ const lateTag = d => dTag(d);
 // Im großen „nächster Schritt“: neue Zeit groß, darunter in Worten „13 Min. später, geplant 22:10“
 const lateLine = (d, plan) => (d >= 1 ? `<div class="small"><span class="${dCls(d)}">+${d} Min.</span> <span class="muted">· geplant ${hm(plan)}</span></div>` : "");
 // Bus/Tram/Fähre halten an Steigen, Züge an Gleisen
+// Richtung (Endhaltestelle) – wichtig bei Bus und Tram, um nicht in die Gegenrichtung zu steigen
+const dirLine = (l, cls = "dirl") => l?.dir ? `<div class="${cls}">${ic("arrow", "i-in")}Richtung ${esc(cleanStop(l.dir))}</div>` : "";
 const isStreet = l => /BUS|TRAM|COACH|FERRY/i.test(l?.mode || "") || /^(Bus|Tram|STR|Fähre|ALT|AST)\b/i.test(String(l?.label || "").trim());
 const platWord = (l, p) => (!p ? "" : isStreet(l) ? `Steig ${String(p).replace(/^(Pos\.?|Position|Steig|Bstg\.?)\s*/i, "")}` : `Gleis ${p}`);
 const gl = (p, l) => (p ? `<span class="gl">${esc(platWord(l, p))}</span>` : "");
@@ -1012,6 +1014,7 @@ function thenBox(n, t) {
   return `<div class="then-box">
     <div class="tb-k">Weiter mit</div>
     <div class="tb-main"><b>${name}</b>${nl?.arr?.name ? ` <span class="muted">→ ${esc(cleanStop(nl.arr.name))}</span>` : ""}</div>
+    ${dirLine(nl)}
     <div class="tb-row"><span class="tb-t">${hm(th.at)}</span>${toPl ? gl(toPl, th) : ""}<span class="muted small">${inMin(th.at)}</span></div>
     ${late >= 1 ? `<div class="small"><span class="${dCls(late)}">+${late} Min.</span> <span class="muted">· geplant ${hm(nl.dep.plan)}</span></div>` : ""}
     ${th.platformChanged ? `<div class="small"><span class="dly">${isStreet(nl) ? "Steigwechsel" : "Gleiswechsel"} (statt ${esc(platWord(nl || {}, th.platformPlan))})</span></div>` : ""}
@@ -1036,6 +1039,7 @@ function nextCard(n, t) {
       <div><b>${esc(n.label)}</b> ab ${esc(n.station)} fährt nicht. Nimm eine der Möglichkeiten darunter.</div>`;
   else if (n.kind === "board" || n.kind === "change") body = `<div class="big">${hm(n.at)} ${gl(n.platform, n)}</div>${pc ? `<div class="small">${pc}</div>` : ""}${lateLine(n.delay, n.plan)}
       <div><b>${esc(/^\d/.test(n.label) && n.mode && MODE[n.mode] ? `${MODE[n.mode][0]} ${n.label}` : n.label)}</b> ab ${esc(n.station)}${n.dest ? ` <span class="muted">→ ${esc(n.dest)}</span>` : ""}</div>
+      ${dirLine(t?.legs?.[n.i])}
       <div class="muted small">${n.cancelled ? `<span class="late">fällt aus</span>` : inMin(n.at)}</div>
       ${t && n.kind === "board" && t.phase === "before" && (Date.parse(t.legs[0].dep.rt) - Date.now() < 2 * 3600e3 || accOf(t)?.min) ? accessBox(t) : ""}
       ${n.from && !sameStation(n.from.name, n.station) ? `<div class="walk-box">Zu Fuß von ${esc(cleanStop(n.from.name))} zu ${esc(cleanStop(n.station))} ${walkBtn(n.from, { name: n.station, lat: n.lat, lon: n.lon })}</div>` : ""}`;
@@ -1486,7 +1490,7 @@ function timeline(t) {
     rows.push(`<li class="ch-leg${past ? " past" : ""}"><ol class="ch">
       ${stop(l, l.dep, l.dep.name, "first", l.dep.cancelled)}
       <li class="ch-ride"><span></span><span class="ch-r line"></span><button class="ch-b" data-leg="${t.id}:${i}" aria-expanded="${open}">
-        <span class="lbadge">${esc(nice(l))}</span>${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">fällt aus</span>` : ""}${l.live ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}
+        <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">Richtung ${esc(cleanStop(l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">fällt aus</span>` : ""}${l.live ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}
         <svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></li>
       ${open ? `<li class="ch-detail"><span></span><span class="ch-r line"></span><div class="detail small">
         <div>Ab ${esc(l.dep.name)}: plan ${hm(l.dep.plan)}${l.dep.delay ? `, jetzt ${hm(l.dep.rt)}` : ""}${l.dep.platform ? `, ${esc(platWord(l, l.dep.platform))}` : ""}${!isStreet(l) && l.dep.platformPlan && l.dep.platform !== l.dep.platformPlan ? ` (statt ${esc(l.dep.platformPlan)})` : ""}</div>
@@ -3034,6 +3038,7 @@ function renderWizard() {
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Nach dem Anlegen zeige ich dir Verbindungen, die etwas früher losfahren oder mehr Luft haben, und beobachte sie mit.</div>` : ""}
       <div class="card"><ol class="tl">${W.legs.map((l, i) => `${i ? `<li class="xfer-note small">${gapTag(Math.round((Date.parse(l.from.plan) - Date.parse(W.legs[i - 1].to.plan)) / MIN), W.editId ? W.minT : MINT, W.legs[i - 1].to.name, false, W.legs[i - 1].walk || 0)}</li>` : ""}<li><span class="dot"></span><div class="stop">${esc(l.from.name)} → ${esc(l.to.name)}</div>
         <div class="when"><span class="lbadge">${esc(l.label)}</span> ab ${hm(l.from.plan)}${l.from.platform ? ` · ${esc(platWord(l, l.from.platform))}` : ""} · an ${l.to.estimated ? "≈" : ""}${hm(l.to.plan)}${l.to.platform ? ` · ${esc(platWord(l, l.to.platform))}` : ""}</div>
+        ${dirLine(l)}
         ${l.walkAlt ? `<div class="small muted">${ic("walk", "i-in")} geht auch zu Fuß: ca. ${l.walkAlt} Min.</div>` : ""}
         ${l.kept ? `<div class="small"><b>wie bisher</b></div>` : l.jid || l.tid ? "" : `<div class="small muted">Live-Zeiten, soweit der Verkehrsbetrieb sie liefert</div>`}</li>`).join("")}</ol></div>
       ${repeatBlock()}${pushTick()}
