@@ -137,6 +137,12 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-go]"
 let ROUTINES = [], OFFLINE = null;
 try { ROUTINES = JSON.parse(localStorage.getItem("rb_routines_cache") || "[]") || []; } catch {}   // Anzahl stimmt auch im Funkloch
 const offlineBox = () => (OFFLINE ? `<div class="banner info small"><b>Keine Verbindung.</b> Du siehst den Stand von ${hm(new Date(OFFLINE).toISOString())} Uhr – Zeiten können sich geändert haben.</div>` : "");
+// Suche dauert länger als die Wartezeit der App: der Server rechnet weiter und speichert das Ergebnis – dann einfach nachladen statt Fehler
+async function searchSlow(id, e) {
+  if (!/zu lange/.test(e?.message || "")) return alert(e.message);
+  for (let k = 0; k < 3; k++) { await loadTrips().catch(() => {}); if (trips.find(x => x.id === id)?.here?.list) return render(); await new Promise(r => setTimeout(r, 8000)); }
+  alert("Die Suche dauert gerade länger als sonst. Tipp gleich noch einmal auf „Aktualisieren“.");
+}
 async function loadTrips() {
   api("/api/routines").then(r => { const ch = JSON.stringify(r) !== JSON.stringify(ROUTINES); ROUTINES = r; try { localStorage.setItem("rb_routines_cache", JSON.stringify(r)); } catch {} if (ch && view === "home" && !openId) render(); }).catch(() => {});
   try {
@@ -1646,7 +1652,7 @@ function renderTrip(t, many) {
   const setNb = async (id, iso) => {
     hereBusy = id; render();
     try { await api(`/api/trips/${id}`, { method: "PATCH", body: { notBefore: iso } }); await api(`/api/trips/${id}/here`, { method: "DELETE" }).catch(() => {});
-      const v = await api(`/api/trips/${id}/here`, { method: "POST", body: { mode: "start" } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { alert(e.message); }
+      const v = await api(`/api/trips/${id}/here`, { method: "POST", body: { mode: "start" } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { await searchSlow(id, e); }
     hereBusy = null; render(); };
   $app.querySelectorAll("[data-nb]").forEach(inp => inp.onchange = () => { if (!inp.value) return setNb(inp.dataset.nb, null);
     const d = new Date(t.legs[0].dep.plan), [h, m] = inp.value.split(":").map(Number); d.setHours(h, m, 0, 0);
@@ -2018,7 +2024,7 @@ function bindCommon() {
     const [id, i] = b.dataset.missed.split("|");
     if (!b.closest(".seg-info") && !(await ask("Nicht eingestiegen?\n\nIch suche dir sofort die nächsten Verbindungen ab deiner Einstiegs-Haltestelle.", { ok: "Neu suchen" }))) return;
     hereBusy = id; render();
-    try { const v = await api(`/api/trips/${id}/missed`, { method: "POST", body: { i: +i } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { alert(e.message); }
+    try { const v = await api(`/api/trips/${id}/missed`, { method: "POST", body: { i: +i } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { await searchSlow(id, e); }
     hereBusy = null; render(); scrollTo(0, 0);
   });
   $app.querySelectorAll("[data-caught]").forEach(b => b.onclick = async () => {
@@ -2058,14 +2064,14 @@ function bindCommon() {
     const id = b.dataset.here;
     if (b.dataset.mode === "start" || b.dataset.mode === "next") {     // ab dem Start der Reise – ohne Standort
       hereBusy = id; render();
-      try { const v = await api(`/api/trips/${id}/here`, { method: "POST", body: { mode: b.dataset.mode } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { alert(e.message); }
+      try { const v = await api(`/api/trips/${id}/here`, { method: "POST", body: { mode: b.dataset.mode } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { await searchSlow(id, e); }
       hereBusy = null; return render();
     }
     if (!navigator.geolocation) return alert("Dein Gerät gibt keinen Standort heraus.");
     hereBusy = id; render();
     navigator.geolocation.getCurrentPosition(async pos => {
       try { const v = await api(`/api/trips/${id}/here`, { method: "POST", body: { lat: pos.coords.latitude, lon: pos.coords.longitude, mode: b.dataset.mode || "trip" } }); trips = trips.map(x => (x.id === id ? v : x)); }
-      catch (e) { alert(e.message); }
+      catch (e) { await searchSlow(id, e); }
       hereBusy = null; render();
     }, err => { hereBusy = null; render(); alert(err.code === 1 ? "Ohne Erlaubnis für den Standort kann ich nicht ab hier suchen. Du kannst sie in den Browser-Einstellungen erteilen." : "Standort gerade nicht verfügbar. Bitte gleich noch einmal versuchen."); },
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });

@@ -205,8 +205,9 @@ export async function planB(env, trip, v, k, now) {
 // Alternativen gleichzeitig beobachten: jede Teilstrecke den DB-Echtzeitdaten zuordnen (ab 3 Std. vor Abfahrt)
 // und festhalten, ob sie pünktlich ist und ob ihre Umstiege mit Echtzeit noch klappen.
 export async function watchAlts(env, alts, now, own = 0, cache = new Map()) {
-  for (const a of alts) {
-    if (!a.legs?.length || Date.parse(a.depPlan || a.dep) - now > 3 * 3600e3) { a.watch = null; continue; }
+  // alle Möglichkeiten gleichzeitig prüfen (nacheinander dauert es bei mehreren Bussen schnell eine halbe Minute)
+  await Promise.all(alts.map(async a => {
+    if (!a.legs?.length || Date.parse(a.depPlan || a.dep) - now > 3 * 3600e3) { a.watch = null; return; }
     const legs = [];
     for (const l of a.legs) {
       const dPlan = Date.parse(l.from.plan), aPlan = Date.parse(l.to.plan);
@@ -237,7 +238,7 @@ export async function watchAlts(env, alts, now, own = 0, cache = new Map()) {
     const lastL = legs[legs.length - 1], prevArr = Date.parse(a.arr) || 0;
     a.arr = new Date(lastL.liveArr ? lastL.arr : Math.max(lastL.arr, prevArr)).toISOString();
     a.depPl = legs[0].pl || a.depPl;
-  }
+  }));
   return alts;
 }
 const rtOf = s => Math.max(Date.parse(s.rt || s.plan) || 0, Date.parse(s.plan) || 0) || Date.parse(s.plan);
@@ -252,13 +253,16 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
   const from = ["trip", "start"].includes(mode) ? Math.max(from0, nb) : from0;
   const to = placeOf(last.to) || nearestEvaByName(last.to.name);
   if (!to) return [];
+  // verpasst: zählt jede Sekunde – Wege zum nächsten Umstieg gleich mitsuchen, keine Zusatzsuchen hintereinander
+  const urgent = mode === "missed";
+  const rjP = urgent ? missedRejoins(env, trip, v, here, now, missedIdx, own).catch(e => { console.log("Zum Umstieg:", e.message); return []; }) : null;
   const [normal, roomy, stayList] = await Promise.all([
     connections(env, here, to, from, own).catch(() => []),
-    connections(env, here, to, from, Math.max(own, 5) + 7).catch(() => []),
+    urgent ? [] : connections(env, here, to, from, Math.max(own, 5) + 7).catch(() => []),
     // unterwegs: fährt dein Zug selbst weiter? (Suche ab seiner geplanten Ankunft, sonst wäre er schon „weg“)
     mode === "next" && !waiting ? connections(env, here, to, v.legs[ci].arr.plan - MIN, 0).catch(() => []) : [],
   ]);
-  if (normal.length && normal.length < 4) {   // wenige Treffer: im nächsten Zeitfenster weitersuchen
+  if (!urgent && normal.length && normal.length < 4) {   // wenige Treffer: im nächsten Zeitfenster weitersuchen
     const lastDep = Math.max(...normal.map(c => Date.parse(c.legs[0].from.plan)));
     normal.push(...await connections(env, here, to, lastDep + MIN, own).catch(() => []));
   }
@@ -301,7 +305,7 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
     toName, legs: c.legs }));
   // verpasst: wie komme ich zu meinem nächsten geplanten Umstieg? (andere Busse/Bahnen bis dorthin, danach wie geplant)
   if (mode === "missed") {
-    const rj = await missedRejoins(env, trip, v, here, now, missedIdx, own).catch(e => { console.log("Zum Umstieg:", e.message); return []; });
+    const rj = await rjP;
     const keyOf = legs => legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
     const have = new Set(out.map(a => keyOf(a.legs)));
     out.unshift(...rj.filter(a => !have.has(keyOf(a.legs))).slice(0, 3));
@@ -314,11 +318,13 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
 // Nach „Doch nicht eingestiegen“: Busse/Bahnen von hier zum nächsten Umsteigehalt deines Plans, rechtzeitig für den Anschluss
 async function missedRejoins(env, trip, v, here, now, mi, own) {
   const out = [], n = trip.legs.length, need = Math.max(own, 2) * MIN, m = trip.legs[mi];
-  for (let r = mi + 1; r < n && out.length < 3; r++) {
+  const rs = []; for (let r = mi + 1; r < n && rs.length < 2; r++) rs.push(r);   // die nächsten zwei Umsteigehalte, gleichzeitig gesucht
+  const found = await Promise.all(rs.map(r => { const to = placeOf(trip.legs[r].from); return to ? connections(env, here, to, now - 10 * MIN, own).catch(() => []) : []; }));
+  for (const [k, r] of rs.entries()) {
+    if (out.length >= 3) break;
     const L = trip.legs[r], vr = v.legs[r];
     if (vr.dep.cancelled || v.legs.slice(r).some(x => x.dep.cancelled || x.arr.cancelled)) continue;
-    const to = placeOf(L.from); if (!to) continue;
-    const cs = await connections(env, here, to, now - 10 * MIN, own).catch(() => []);
+    const cs = found[k];
     const ok = cs.filter(c => c.legs.length && !c.legs.some(l => l.cancelled)
         && Date.parse(c.legs[0].from.rt || c.legs[0].from.plan) - (c.walkStart || 0) * MIN >= now - MIN
         && rtOf(c.legs[c.legs.length - 1].to) + need <= vr.dep.rt

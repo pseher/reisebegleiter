@@ -119,6 +119,11 @@ const distM = (a, b) => (a?.lat == null || b?.lat == null ? Infinity : Math.hypo
 const plainStopName = n => String(n || "").replace(/\s*\([^)]*\)\s*$/, "").replace(/^(S\+U|S|U)\s+/i, "").replace(/[^a-zäöüß0-9]/gi, "").toLowerCase();
 export async function rideOn(env, list, minT = 0) {
   const cache = new Map();
+  // Fahrtverläufe vorab gleichzeitig holen
+  const ids = new Map();
+  for (const c of list.slice(0, 6)) for (let i = 0; i < c.legs.length - 1; i++) { const l = c.legs[i], nx = c.legs[i + 1];
+    if (l.tripId && l.walk >= 2 && distM(l.to, nx.from) >= 120 && !ids.has(l.tripId)) ids.set(l.tripId, Date.parse(l.to.plan)); }
+  await Promise.all([...ids].map(async ([id, t]) => cache.set(id, await tripStops(env, id, t).catch(() => []))));
   for (const c of list.slice(0, 6)) for (let i = 0; i < c.legs.length - 1; i++) {
     const l = c.legs[i], nx = c.legs[i + 1];
     if (!l.tripId || !l.walk || l.walk < 2 || distM(l.to, nx.from) < 120) continue;
@@ -142,30 +147,33 @@ export async function rideOn(env, list, minT = 0) {
 // Der Fußweg bleibt als Hinweis erhalten (walkAlt = Minuten zu Fuß).
 export const LONG_WALK = 8;
 export async function bridgeWalks(env, list, minT = 0) {
+  // erst alle langen Fußwege sammeln, dann gleichzeitig nach Bus/Bahn fragen (sonst wartet die Suche Schritt für Schritt)
+  const spots = [];
+  for (const c of list.slice(0, 8)) for (let i = 0; i < c.legs.length - 1; i++) {
+    const l = c.legs[i], nx = c.legs[i + 1];
+    if (!(l.walk >= LONG_WALK) || l.rideOn || distM(l.to, nx.from) < 500 || l.to.lat == null || nx.from.lat == null) continue;
+    spots.push({ c, l, nx, arr: Date.parse(l.to.rt || l.to.plan), dep: Date.parse(nx.from.rt || nx.from.plan) });
+  }
+  if (!spots.length) return;
   const cache = new Map();
-  for (const c of list.slice(0, 8)) {
-    for (let i = 0; i < c.legs.length - 1; i++) {
-      const l = c.legs[i], nx = c.legs[i + 1];
-      if (!(l.walk >= LONG_WALK) || l.rideOn || distM(l.to, nx.from) < 500 || l.to.lat == null || nx.from.lat == null) continue;
-      const arr = Date.parse(l.to.rt || l.to.plan), dep = Date.parse(nx.from.rt || nx.from.plan);
-      const key = `${l.to.lat},${l.to.lon}|${nx.from.lat},${nx.from.lon}|${Math.floor(arr / 6e4)}`;
-      if (!cache.has(key)) cache.set(key, await motis(env, { fromPlace: `${l.to.lat},${l.to.lon}`, toPlace: `${nx.from.lat},${nx.from.lon}`, time: new Date(arr + MIN).toISOString(),
-        numItineraries: "5", searchWindow: "1500", maxTransfers: "1", directModes: "", transitModes: "BUS,TRAM,SUBWAY,SUBURBAN,REGIONAL_RAIL,FERRY",
-        minTransferTime: "0", detailedTransfers: "false", language: "de" }).then(simplify).catch(() => []));
-      const need = Math.max(2, Math.min(minT || 0, 5)) * MIN;
-      const b = cache.get(key).filter(x => x.legs.length && Date.parse(x.legs[0].from.plan) >= arr + Math.max(2, x.walkStart || 0) * MIN
-          && Date.parse(x.legs[x.legs.length - 1].to.plan) + (x.legs[x.legs.length - 1].walk || 0) * MIN + need <= dep
-          && (x.walkStart || 0) + x.legs.reduce((m, y) => m + (y.walk || 0), 0) < l.walk - 3)   // spürbar weniger laufen
-        .sort((x, y) => x.legs.length - y.legs.length || (x.walkStart || 0) - (y.walkStart || 0) || Date.parse(y.legs[0].from.plan) - Date.parse(x.legs[0].from.plan))[0];
-      if (!b) continue;
-      const walkAlt = l.walk;
-      const bl = b.legs.map(x => ({ ...x }));
-      bl[bl.length - 1].walk = bl[bl.length - 1].walk || (distM(bl[bl.length - 1].to, nx.from) < 120 ? 0 : Math.max(1, Math.round(distM(bl[bl.length - 1].to, nx.from) * 1.1 / 75)));
-      bl[0].walkAlt = walkAlt;   // „zu Fuß ca. X Min.“ – am Bus, der den Fußweg ersetzt
-      c.legs.splice(i, 1, { ...l, walk: b.walkStart || 0 }, ...bl);
-      c.transfers = c.legs.length - 1;
-      i += bl.length;
-    }
+  for (const sp of spots) { const key = `${sp.l.to.lat},${sp.l.to.lon}|${sp.nx.from.lat},${sp.nx.from.lon}|${Math.floor(sp.arr / 6e4)}`; sp.key = key;
+    if (!cache.has(key)) cache.set(key, motis(env, { fromPlace: `${sp.l.to.lat},${sp.l.to.lon}`, toPlace: `${sp.nx.from.lat},${sp.nx.from.lon}`, time: new Date(sp.arr + MIN).toISOString(),
+      numItineraries: "5", searchWindow: "1500", maxTransfers: "1", directModes: "", transitModes: "BUS,TRAM,SUBWAY,SUBURBAN,REGIONAL_RAIL,FERRY",
+      minTransferTime: "0", detailedTransfers: "false", language: "de" }).then(simplify).catch(() => [])); }
+  const need = Math.max(2, Math.min(minT || 0, 5)) * MIN;
+  for (const sp of spots) {
+    const { c, l, nx, arr, dep } = sp, i = c.legs.indexOf(l);
+    if (i < 0) continue;
+    const b = (await cache.get(sp.key)).filter(x => x.legs.length && Date.parse(x.legs[0].from.plan) >= arr + Math.max(2, x.walkStart || 0) * MIN
+        && Date.parse(x.legs[x.legs.length - 1].to.plan) + (x.legs[x.legs.length - 1].walk || 0) * MIN + need <= dep
+        && (x.walkStart || 0) + x.legs.reduce((m, y) => m + (y.walk || 0), 0) < l.walk - 3)
+      .sort((x, y) => x.legs.length - y.legs.length || (x.walkStart || 0) - (y.walkStart || 0) || Date.parse(y.legs[0].from.plan) - Date.parse(x.legs[0].from.plan))[0];
+    if (!b) continue;
+    const bl = b.legs.map(x => ({ ...x }));
+    bl[bl.length - 1].walk = bl[bl.length - 1].walk || (distM(bl[bl.length - 1].to, nx.from) < 120 ? 0 : Math.max(1, Math.round(distM(bl[bl.length - 1].to, nx.from) * 1.1 / 75)));
+    bl[0].walkAlt = l.walk;   // „zu Fuß ca. X Min.“ – am Bus, der den Fußweg ersetzt
+    c.legs.splice(i, 1, { ...l, walk: b.walkStart || 0 }, ...bl);
+    c.transfers = c.legs.length - 1;
   }
 }
 
