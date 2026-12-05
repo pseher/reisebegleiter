@@ -950,3 +950,5 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .dirl { display: flex; align-items: center; gap: 4px; font-size: 14px; color: var(--muted); margin: 2px 0; }
 .dirl .ic { color: var(--accent); }
 .ldir { font-size: 13px; color: var(--muted); margin-left: 6px; }
+.stop-pin:empty { display: none; }
+.stop-pin { margin: 6px 0 2px; }
