@@ -26,16 +26,29 @@ const fail = now => { ERR = ERR.filter(t => t > now - 5 * MIN); ERR.push(now); i
 export const hafasReset = () => { PAUSE = 0; ERR = []; };
 const STOPS = new Map();
 
+// letzte Auffälligkeit für den Selbsttest (ohne Schlüssel)
+let LAST = null;
+const tidy = (t, key) => String(t || "").split(key || "\u0000").join("…").replace(/\s+/g, " ").slice(0, 160);
 export async function hafasGet(env, service, params) {
-  const base = env.VBB_HAFAS_URL || HAFAS_DEMO;
-  const q = new URLSearchParams({ ...params, accessId: env.VBB_ACCESS_ID, format: "json", lang: "de" });
-  count("vbbh");
-  const r = await fetch(`${base}/${service}?${q}`, { headers: { Accept: "application/json", "User-Agent": "Umstiegsheld/1.0 (+https://umstiegsheld.de)" }, signal: AbortSignal.timeout(4000) }).catch(() => null);
-  if (!r || !r.ok) { count("err_vbbh"); count(r ? `err_vbbh_${r.status === 429 ? "429" : r.status >= 500 ? "5xx" : "4xx"}` : "err_vbbh_net"); if (!r || r.status >= 500 || r.status === 429) fail(Date.now()); return null; }
-  const d = await r.json().catch(() => null);
-  if (d?.errorCode) { count("err_vbbh"); count("err_vbbh_api"); return null; }
+  const base = String(env.VBB_HAFAS_URL || HAFAS_DEMO).trim().replace(/\/+$/, ""), key = String(env.VBB_ACCESS_ID || "").trim();
+  const q = new URLSearchParams({ ...params, accessId: key, format: "json", lang: "de" });
+  count("vbbh"); LAST = null;
+  let r = null, netErr = "";
+  try { r = await fetch(`${base}/${service}?${q}`, { headers: { Accept: "application/json", "User-Agent": "Umstiegsheld/1.0 (+https://umstiegsheld.de)" }, signal: AbortSignal.timeout(4000) }); }
+  catch (e) { netErr = e?.name === "TimeoutError" ? "Zeitüberschreitung (4 s)" : e?.message || "Netzfehler"; }
+  const body = r ? await r.text().catch(() => "") : "";
+  let d = null; try { d = JSON.parse(body); } catch {}
+  // Fehler kommen als JSON oder als XML <Error errorCode=… errorText=…/>
+  const code = d?.errorCode || body.match(/errorCode="([^"]+)"/)?.[1] || "", text = d?.errorText || body.match(/errorText="([^"]+)"/)?.[1] || "";
+  if (!r || !r.ok || code || !d) {
+    LAST = { service, status: r?.status || 0, type: r?.headers.get("content-type") || "", code, text: tidy(text, key), body: code ? "" : tidy(body, key), net: netErr };
+    count("err_vbbh"); count(!r ? "err_vbbh_net" : r.status === 429 ? "err_vbbh_429" : r.status >= 500 ? "err_vbbh_5xx" : r.ok ? "err_vbbh_api" : "err_vbbh_4xx");
+    if (!r || r.status >= 500 || r.status === 429) fail(Date.now());
+    return null;
+  }
   return d;
 }
+export const hafasLast = () => LAST;
 const arr = x => (Array.isArray(x) ? x : x ? [x] : []);
 
 export async function nearbyStops(env, lat, lon) {
@@ -77,9 +90,15 @@ export async function hafasOne(env, s, label, kind, cache) {
 // Selbsttest für die Betriebsseite: Haltestellen am Zoo, Abfahrten der nächsten 30 Min. (ohne Schlüssel in der Antwort)
 export async function hafasSelfTest(env) {
   if (!env.VBB_ACCESS_ID) return { ok: false, why: "VBB_ACCESS_ID fehlt (Cloudflare → Variablen und Geheimnisse)" };
-  const t0 = Date.now(), base = env.VBB_HAFAS_URL || HAFAS_DEMO;
+  const t0 = Date.now(), base = String(env.VBB_HAFAS_URL || HAFAS_DEMO).trim();
   const near = await nearbyStops(env, 52.5068, 13.3325).catch(e => ({ err: e.message }));
-  if (!Array.isArray(near) || !near.length) return { ok: false, base, why: "Haltestellensuche ohne Ergebnis", ms: Date.now() - t0 };
+  if (!Array.isArray(near) || !near.length) {
+    const L = LAST, why = !L ? "Haltestellensuche ohne Treffer (Antwort leer)"
+      : L.status === 401 || L.code === "API_AUTH" ? "Schlüssel abgelehnt (401) – Access-ID in Cloudflare prüfen (vollständig, ohne Leerzeichen)"
+      : L.net ? `nicht erreichbar: ${L.net}`
+      : `HTTP ${L.status}${L.code ? ` · ${L.code}` : ""}${L.text ? ` · ${L.text}` : ""}`;
+    return { ok: false, base, why, detail: L, keyLen: String(env.VBB_ACCESS_ID).trim().length, ms: Date.now() - t0 };
+  }
   const list = await board(env, near[0].id, "dep", Date.now(), 30).catch(() => []);
   return { ok: list.length > 0, base, ms: Date.now() - t0, stop: near[0].name, stops: near.length, departures: list.length,
     live: list.filter(x => x.rt != null).length, sample: list.slice(0, 5).map(x => ({ line: x.line || x.name, dir: x.dir, plan: new Date(x.plan).toISOString(), rt: x.rt ? new Date(x.rt).toISOString() : null, track: x.track })) };

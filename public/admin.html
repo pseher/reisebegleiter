@@ -193,9 +193,10 @@ document.addEventListener("click", async e => {
   const out = document.getElementById("vbbOut"); out.textContent = " … prüfe";
   const r = await fetch("/api/admin/vbbtest", { headers: { "X-Admin-Key": key() } }).catch(() => null);
   const d = r && r.ok ? await r.json().catch(() => null) : null;
+  const D = d?.detail;
   out.innerHTML = !d ? " – Test fehlgeschlagen" : d.ok
-    ? ` – <b>läuft</b> (${d.ms} ms, ${d.stop}: ${d.departures} Abfahrten, ${d.live} mit Echtzeit)<br>${(d.sample || []).map(x => `${x.line} → ${x.dir} ${hm2(x.plan)}${x.rt && x.rt !== x.plan ? ` (live ${hm2(x.rt)})` : ""}`).join("<br>")}`
-    : ` – <b>Problem:</b> ${d.why || "keine Abfahrten"}`;
+    ? ` – <strong>läuft</strong> (${d.ms} ms, ${esc(d.stop)}: ${d.departures} Abfahrten, ${d.live} mit Echtzeit)<br>${(d.sample || []).map(x => `${esc(x.line)} → ${esc(x.dir)} ${hm2(x.plan)}${x.rt && x.rt !== x.plan ? ` (live ${hm2(x.rt)})` : ""}`).join("<br>")}`
+    : ` – <strong>Problem:</strong> ${esc(d.why || "keine Abfahrten")}${D ? `<br><small>Dienst ${esc(D.service)} · HTTP ${D.status || "–"} · ${esc(D.type || "ohne Typ")}${D.body ? ` · Antwort: ${esc(D.body)}` : ""}${d.keyLen != null ? ` · Schlüssellänge ${d.keyLen}` : ""}</small>` : ""}`;
 });
 </script>
 </body>

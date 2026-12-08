@@ -1203,6 +1203,7 @@ function keyOk(got, want) {
 async function adminVbbTest(req, env) {
   if (!keyOk(req.headers.get("X-Admin-Key"), env.ADMIN_KEY)) { await new Promise(r => setTimeout(r, 400)); return fail(403, "Kein Zugriff"); }
   const r = await hafasSelfTest(env).catch(e => ({ ok: false, why: e.message }));
+  await flush(env).catch(() => {});
   return new Response(JSON.stringify(r), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 }
 
