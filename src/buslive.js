@@ -1,9 +1,11 @@
 import { count } from "./stats.js";
 // Echtzeit für Bus, Tram, U-Bahn (Teilstrecken ohne DB-Fahrtkennung).
 // 1. Transitous/MOTIS: Fahrt per tripId abrufen (dort fließen GTFS-RT-Feeds ein, z. B. VBB).
-// 2. Rückfall Berlin/Brandenburg: VBB-Auskunft über v6.vbb.transport.rest (Gemeinschaftsdienst, ohne Garantie).
+// 2. Berlin/Brandenburg: offizielle VBB-Schnittstelle (HAFAS, src/vbbhafas.js), sofern VBB_ACCESS_ID gesetzt ist.
+// 3. Rückfall: VBB-Auskunft über v6.vbb.transport.rest (Gemeinschaftsdienst, ohne Garantie).
 import { motisGet, stopsNear, stopDepartures } from "./routing.js";
 import { byEva } from "./stations.js";
+import { hafasOne } from "./vbbhafas.js";
 
 const MIN = 60e3;
 const fold = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]/g, "");
@@ -76,6 +78,9 @@ export async function busLive(env, leg, now, cache = new Map()) {
   const out = {};
   for (const [side, s] of [["dep", leg.from], ["arr", leg.to]]) {
     let x = m?.[side] && m.live ? { ...m[side], live: true, src: "transitous" } : null;
+    // offizielle VBB-Schnittstelle (wenn freigeschaltet), sonst der Gemeinschaftsdienst
+    // (für echte Fahrten erst mit VBB_HAFAS_LIVE=1 – solange nur das Testsystem freigeschaltet ist, läuft nur der Selbsttest)
+    if (!x && env.VBB_ACCESS_ID && env.VBB_HAFAS_LIVE === "1") { const v = await hafasOne(env, s, leg.label, side, cache).catch(() => null); if (v) x = { ...v, src: "vbb_api" }; }
     if (!x) { const v = await vbbOne(env, s, leg.label, side, cache).catch(() => null); if (v) x = { ...v, src: "vbb" }; }
     if (!x && m?.[side]) x = { ...m[side], live: false, src: "transitous" };
     if (x) out[side] = { rt: x.rt, c: !!x.cancelled, live: !!x.live, t: now, src: x.src, ...(x.track ? { pl: x.track } : {}) };

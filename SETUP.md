@@ -51,3 +51,19 @@ Cloudflare → Workers & Pages → reisebegleiter → Einstellungen → Variable
 Werte (mehrere mit Komma): `registrierung`, `hilfe` (KI-Fragen und Mails), `teilen` (Links erstellen und öffnen), `koppeln` (Geräte verbinden, Wiederherstellen), `import` (Screenshot/Text), `suche` (Verbindungs- und Haltestellensuche), `ueberwachung` (Cron-Lauf – dann keine Mitteilungen!), `alles` (Wartung; nur /api/config und /api/health laufen weiter).
 
 Wieder einschalten: Wert leeren oder Variable löschen → Bereitstellen. Nutzer sehen eine freundliche Meldung (HTTP 503). Gesperrte Aufrufe zählen in rb_stats als `off_<bereich>`.
+
+
+## Offizielle VBB-Schnittstelle (HAFAS ReST)
+
+Zugang vom VBB (api@VBB.de). Doku: https://opendatavbb.github.io/hafas-api-doku/
+
+Im Cloudflare-Dashboard → Worker „reisebegleiter“ → Einstellungen → Variablen und Geheimnisse:
+
+| Name | Art | Wert |
+|---|---|---|
+| `VBB_ACCESS_ID` | **Geheimnis** | die Access-ID aus der VBB-Mail (nie ins Repo, nie in den Chat) |
+| `VBB_HAFAS_URL` | Text (optional) | leer = Testsystem `https://vbb.demo.hafas.cloud/api/fahrinfo/latest`; nach Freischaltung `https://vbb.hafas.cloud/api/fahrinfo/latest` |
+| `VBB_HAFAS_LIVE` | Text | erst `1` setzen, wenn der Produktivzugang freigeschaltet ist – dann nutzen echte Fahrten die Schnittstelle (vor dem Gemeinschaftsdienst) |
+
+Prüfen: Betriebsseite → Technik → Kachel „VBB offiziell“ → „Jetzt testen“ (fragt Haltestellen am Zoo und deren Abfahrten ab).
+Für den Produktivzugang müssen die Nutzungsbedingungen akzeptiert werden: https://www.vbb.de/vbb-services/api-open-data/api/zugang-produktivsystem/

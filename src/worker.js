@@ -1,3 +1,4 @@
+import { hafasSelfTest } from "./vbbhafas.js";
 import { flush, count } from "./stats.js";
 // Reisebegleiter – Worker: Schnittstelle für die App (/api/*) und Überwachung per Cron
 import * as db from "./db.js";
@@ -1198,6 +1199,13 @@ function keyOk(got, want) {
   for (let i = 0; i < w.length; i++) diff |= w.charCodeAt(i) ^ (k.charCodeAt(i) || 0);
   return w.length >= 16 && !diff;
 }
+// Betriebsseite: offizielle VBB-Schnittstelle prüfen (Schlüssel bleibt auf dem Server)
+async function adminVbbTest(req, env) {
+  if (!keyOk(req.headers.get("X-Admin-Key"), env.ADMIN_KEY)) { await new Promise(r => setTimeout(r, 400)); return fail(403, "Kein Zugriff"); }
+  const r = await hafasSelfTest(env).catch(e => ({ ok: false, why: e.message }));
+  return new Response(JSON.stringify(r), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+}
+
 async function adminStats(req, env) {
   if (!keyOk(req.headers.get("X-Admin-Key"), env.ADMIN_KEY)) { await new Promise(r => setTimeout(r, 400)); return fail(403, "Kein Zugriff"); }
   await flush(env).catch(() => {});
@@ -1228,6 +1236,7 @@ export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (url.pathname === "/api/admin/stats") return adminStats(req, env);
+    if (url.pathname === "/api/admin/vbbtest") return adminVbbTest(req, env);
     if (url.pathname === "/api/ops/motis" && req.method === "POST") return opsImport(req, env);
     if (url.pathname.startsWith("/api/")) {
       try { return await api(req, env, url); }
