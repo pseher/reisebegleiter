@@ -144,7 +144,11 @@ export async function planB(env, trip, v, k, now) {
     connections(env, fromEva, finalEva, fromMs, Math.max(own, 5) + 7).catch(() => []),
     before || !curLeg ? [] : connections(env, fromEva, finalEva, curV.arr.plan - MIN, 0).catch(() => []),
   ]);
-  const sameTrain = l => { const n = s => String(s || "").replace(/\D/g, ""); return (n(l.num) && n(l.num) === n(curLeg.label)) || l.label.replace(/\s/g, "") === curLeg.label.replace(/\s/g, ""); };
+  // derselbe Zug/Bus: bei bekannter Fahrt-ID nur genau diese Fahrt (nicht die nächste derselben Linie), sonst Zugnummer bzw. Linie + gleiche Ankunftszeit
+  const sameTrain = l => { const n = s => String(s || "").replace(/\D/g, "");
+    if (l.tripId && curLeg.tid) return l.tripId === curLeg.tid;
+    if (n(l.num) && n(l.num) === n(curLeg.label)) return true;
+    return l.label.replace(/\s/g, "") === curLeg.label.replace(/\s/g, "") && Math.abs(Date.parse(l.from.plan) - curV.arr.plan) <= 3 * MIN; };
   // Teilstrecken: nur bis zu einem späteren Zug deines Plans anders fahren und dort wieder einsteigen
   // (z. B. einen Zug früher zum Umsteigebahnhof oder den knappen Umstieg mit einem Regionalzug umgehen)
   const rejoins = await rejoinAlts(env, trip, v, fromEva, fromMs, before ? 1 : k + 2, own, before).catch(e => { console.log("Teilstrecken:", e.message); return []; });
@@ -159,16 +163,18 @@ export async function planB(env, trip, v, k, now) {
     const key = c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
     if (key === current || seen.has(key) || c.legs.some(l => l.cancelled)) continue;
     if (stay && sameTrain(c.legs[0])) continue;
-    seen.add(key); all.push({ c, arr: rtOf(c.legs[c.legs.length - 1].to), minGap: minGapOf(c.legs) });
+    seen.add(key); all.push({ c, arr: rtOf(c.legs[c.legs.length - 1].to) + (c.walkEnd || 0) * MIN, minGap: minGapOf(c.legs) });
   }
   // Gleicher Zug fährt auch direkt durch? Dann ist die Teilstrecke nur beim Sparpreis interessant (dein gebuchter Fernzug bleibt)
-  for (const x of rejoins) { const key = x.c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|"); if (key === current) continue;
+  // „ab da wie geplant“ nur, wenn dein restlicher Plan danach auch klappt (kein späterer Umstieg gefährdet/verpasst)
+  const tailBad = x => v.transfers.some(t => t.i >= x.until && t.status !== "DONE" && SEV2[t.status] >= 2);
+  for (const x of rejoins.filter(x => !tailBad(x))) { const key = x.c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|"); if (key === current) continue;
     if (!seen.has(key) || trip.ticket === "spar") { seen.add(key); all.push(x); } }
   // Zeiten mit Echtzeit (falls bekannt), damit der Vergleich mit „Dein Plan“ fair ist
   const mk = (x, kind) => ({ kind, from: before ? "start" : k, at: before ? v.legs[0].dep.name : t.at, label: x.c.legs.map(l => l.label).join(" → ") + (x.until != null ? ` → ${x.joinLabel}` : ""), transfers: x.c.transfers,
     dep: new Date(rtOf(x.c.legs[0].from)).toISOString(), depPlan: x.c.legs[0].from.plan, depPl: x.c.legs[0].from.track || "",
     arr: new Date(x.arr).toISOString(), arrPlan: x.arrPlan || x.c.legs[x.c.legs.length - 1].to.plan, minGap: Number.isFinite(x.minGap) ? x.minGap : null,
-    toName: (last.to.name || "").replace(/\s*\(tief\)$/i, ""), legs: x.c.legs, ...(x.reach ? { reach: x.reach, until: x.until, joinLabel: x.joinLabel } : {}) });
+    toName: (last.to.name || "").replace(/\s*\(tief\)$/i, ""), legs: x.c.legs, ...(x.c.walkEnd ? { walkEnd: x.c.walkEnd } : {}), ...(x.reach ? { reach: x.reach, until: x.until, joinLabel: x.joinLabel } : {}) });
   const out = [];
   // Sitzen bleiben: Ankunft mindestens mit der aktuellen Verspätung des eigenen Zugs
   if (stay) {
@@ -240,11 +246,13 @@ export async function watchAlts(env, alts, now, own = 0, cache = new Map()) {
     a.dep = new Date(legs[0].dep).toISOString();
     // Ohne echte Prognose fürs Ziel die bisherige (ggf. höhere) Schätzung nicht unterbieten
     const lastL = legs[legs.length - 1], prevArr = Date.parse(a.arr) || 0;
-    a.arr = new Date(lastL.liveArr ? lastL.arr : Math.max(lastL.arr, prevArr)).toISOString();
+    // Teilstrecke (zurück in deinen Plan): a.arr ist die Ankunft am Ziel über deinen restlichen Plan – nicht die am Wiedereinstieg
+    if (a.until == null) a.arr = new Date((lastL.liveArr ? lastL.arr : Math.max(lastL.arr - (a.walkEnd || 0) * MIN, prevArr - (a.walkEnd || 0) * MIN)) + (a.walkEnd || 0) * MIN).toISOString();
     a.depPl = legs[0].pl || a.depPl;
   }));
   return alts;
 }
+const SEV2 = { OK: 0, WATCH: 1, RISK: 2, LOST: 3 };
 const rtOf = s => Math.max(Date.parse(s.rt || s.plan) || 0, Date.parse(s.plan) || 0) || Date.parse(s.plan);
 
 // Alternativen ab dem aktuellen Standort (auf Wunsch aus der App): bis zu 3 Verbindungen zum Ziel, live mitgeprüft
@@ -592,7 +600,11 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   // ursprünglich gebuchte Ankunft merken – nur bei einer Störung; wer freiwillig wechselt, hat danach einfach einen neuen Plan
   const disturbed = ev0.status === "RISK" || ev0.status === "LOST" || (ev0.finalDelay ?? 0) >= 10;
   const origArr = st0.origArr || (disturbed ? trip.legs[trip.legs.length - 1].to.plan : null);
+  if (a.dep && Date.parse(a.dep) < Date.now() - MIN && !a.cut && a.kind !== "stay" && !a.stay) throw Object.assign(new Error("Diese Verbindung ist schon abgefahren. Bitte eine andere wählen."), { user: true, code: 409 });
   const fresh = (a.legs?.length ? await resolveConnection(env, a.legs) : []).map(({ live, ...l }) => ({ ...l, minT: +trip.legs[0]?.minT || 0 }));
+  // endet die Möglichkeit vor deinem Ziel (danach zu Fuß): Fußweg und Ziel an der letzten Teilstrecke merken
+  if (a.walkEnd && fresh.length && a.until == null) { const z = fresh[fresh.length - 1], dest = trip.legs[trip.legs.length - 1];
+    fresh[fresh.length - 1] = { ...z, walk: a.walkEnd, walkTo: { name: dest.walkTo?.name || dest.to.name } }; }
   let keep = a.from === "start" ? 0 : k + 1;
   // Live-Stand der Möglichkeit mitnehmen: eine bekannte Verspätung bleibt sichtbar, bis die nächste Prüfung läuft
   const w = a.watch, seed = (a.legs || []).map((_, j) => { const x = w?.legs?.[j];

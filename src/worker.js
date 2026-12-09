@@ -140,7 +140,7 @@ const sid = s => (s.stopId ? { stopId: String(s.stopId).slice(0, 120) } : {});
 const cleanLeg = l => ({ jid: l.jid, ...(l.tid ? { tid: String(l.tid).slice(0, 200) } : {}), label: l.label.slice(0, 40), mode: String(l.mode || "").slice(0, 20), walk: Math.min(60, Math.max(0, +l.walk || 0)), minT: Math.min(30, Math.max(0, +l.minT || 0)),
   ...(l.dir ? { dir: String(l.dir).slice(0, 80) } : {}), ...(+l.walkAlt > 0 ? { walkAlt: Math.min(60, Math.round(+l.walkAlt)) } : {}),
   from: { eva: String(l.from.eva || ""), name: l.from.name.slice(0, 80), plan: l.from.plan, platform: String(l.from.platform || "").slice(0, 8), ...coord(l.from), ...sid(l.from) },
-  to: { eva: String(l.to.eva || ""), name: l.to.name.slice(0, 80), plan: l.to.plan, platform: String(l.to.platform || "").slice(0, 8), ...coord(l.to), ...sid(l.to), ...(l.to.estimated ? { estimated: true } : {}), ...(l.to.abroad ? { abroad: true } : {}) }, ...(l.must ? { must: true } : {}) });
+  to: { eva: String(l.to.eva || ""), name: l.to.name.slice(0, 80), plan: l.to.plan, platform: String(l.to.platform || "").slice(0, 8), ...coord(l.to), ...sid(l.to), ...(l.to.estimated ? { estimated: true } : {}), ...(l.to.abroad ? { abroad: true } : {}) }, ...(l.must ? { must: true } : {}), ...(l.walkTo?.name ? { walkTo: { name: String(l.walkTo.name).slice(0, 80) } } : {}) });
 
 // Prüfung neuer Teilstrecken (Anlegen und Ändern)
 function tidyLegs(legs) {
@@ -705,9 +705,10 @@ async function api(req, env, url) {
     const t = await ownTrip(env, dev, ma[1]);
     if (!t) return fail(404, "Reise nicht gefunden");
     const b = await req.json().catch(() => ({}));
-    const nat = x => x == null || (Number.isInteger(+x) && +x >= 0 && +x < 50);
-    if (ma[2] === "adopt" && (!nat(b.idx) || !nat(b.k))) return fail(400, "Ungültige Auswahl");
+    const nat = x => x != null && x !== "" && Number.isInteger(+x) && +x >= 0 && +x < 50;
+    if (ma[2] === "adopt" && (!nat(b.idx) || (!(b.here || b.sos || b.win) && !nat(b.k)))) return fail(400, "Ungültige Auswahl");
     count(ma[2] === "undo" ? "pb_undo" : b.win ? "pb_win" : "pb_adopt");
+    try {
     if (ma[2] === "undo") undoAdopt(t);
     else if (b.win) {
       // Zeitfenster: diese Fahrt nehmen → ab jetzt normal überwachen (mit Meldungen)
@@ -721,6 +722,7 @@ async function api(req, env, url) {
       // gewählt: die Liste „Andere Verbindungen“ ist erledigt (sie passte zum alten Plan)
       if (ma[2] === "adopt" && b.here) t.state = { ...t.state, here: null };
     }
+    } catch (e) { if (e.user) return fail(e.code || 409, e.message); throw e; }
     const now = Date.now(), cache = new Map();
     await observe(env, dueChecks(t, now, true).slice(0, 8), now, cache);
     await assess(env, t, now, cache);

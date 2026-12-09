@@ -336,7 +336,7 @@ const dirLine = (l, cls = "dirl") => l?.dir ? `<div class="${cls}">${ic("arrow",
 const isStreet = l => /BUS|TRAM|COACH|FERRY/i.test(l?.mode || "") || /^(Bus|Tram|STR|Fähre|ALT|AST)\b/i.test(String(l?.label || "").trim());
 const platWord = (l, p) => (!p ? "" : isStreet(l) ? `Steig ${String(p).replace(/^(Pos\.?|Position|Steig|Bstg\.?)\s*/i, "")}` : `Gleis ${p}`);
 const gl = (p, l) => (p ? `<span class="gl">${esc(platWord(l, p))}</span>` : "");
-const route = t => `${esc(t.legs[0].dep.name)} → ${esc(t.legs[t.legs.length - 1].arr.name)}`;
+const route = t => `${esc(t.legs[0].dep.name)} → ${esc(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name)}`;
 
 // Liste bei mehreren Reisen
 function renderList(active) {
@@ -1117,7 +1117,7 @@ function planBCard(t) {
   // Warum diese Möglichkeit eher klappt als dein Plan – höchstens drei kurze Gründe
   const whyOf = a => { const out = [], n = Math.max(0, (a.legs?.length || 1) - 1), g = gapOf(a), w = a.watch;
     if (a.reach) out.push({ ok: 1, t: esc(a.reach) });
-    if (!n) out.push({ ok: 1, t: lost ? "Ohne Umstieg – direkt ans Ziel" : "Ohne Umstieg – kein Anschluss, der platzen kann" });
+    if (!n && !a.reach) out.push({ ok: 1, t: a.walkEnd ? `Ohne Umstieg – danach ${a.walkEnd} Min. zu Fuß` : lost ? "Ohne Umstieg – direkt ans Ziel" : "Ohne Umstieg – kein Anschluss, der platzen kann" });
     else if (g != null) out.push(g < Math.max(need, 3) ? { bad: 1, t: `Umstieg auch knapp: ${g} Min.` }
       : { ok: 1, t: `${g} Min. zum Umsteigen${!lost && pg != null && g > pg ? ` statt ${pg < 0 ? "zu spät" : `nur ${pg} Min.`}` : ""}` });
     if (w?.cancelled) out.push({ bad: 1, t: "Fällt aus" });
@@ -1132,10 +1132,11 @@ function planBCard(t) {
     return Math.abs(d) < 2 ? "gleich am Ziel" : d < 0 ? `<b class="ok-t">${fmtSpan(-d)} früher am Ziel</b>` : `${fmtSpan(d)} später${lost ? " als geplant" : ""}`; };
   const rows = top.map(({ a, ai }) => { const id = `${t.id}:${k}:${ai}`, isOpen = openCmp === id, r = ai === rec;
     return `<div class="pb-alt${r ? " is-rec" : ""}"><div class="pa-h"><b>${tag(a)}</b>${recTag(r)}</div>
-      <div class="pa-t">ab <b>${hm(a.dep)}</b>${a.from === "start" ? "" : ` ${esc(cleanStop(a.at))}`} → an <b>${esc(dayPre(a.arr || a.dep))}${hm(a.arr || a.dep)}</b> <span class="muted">· ${arrNote(a)}</span></div>
+      <div class="pa-lines">${altLines(a)}</div>
+      <div class="pa-t">ab <b>${hm(a.dep)}</b>${a.from === "start" ? "" : ` ${esc(cleanStop(a.at))}`}${a.depPl ? ` <span class="muted">(${esc(platWord(a.legs?.[0] || {}, a.depPl))})</span>` : ""} → an <b>${esc(dayPre(a.arr || a.dep))}${hm(a.arr || a.dep)}</b> <span class="muted">· ${arrNote(a)}</span></div>
       <ul class="pa-why">${whyOf(a).map(w => `<li class="${w.bad ? "bad" : w.muted ? "mut" : "ok"}">${w.t}</li>`).join("")}</ul>
       <div class="pa-act"><button class="btn ${r ? "small-btn" : "sec mini"}" data-adopt="${t.id}|${k}|${ai}" data-zb="${a.zb !== false && a.zb ? "1" : ""}" data-adopt-text="${esc(`${tag(a)}: ab ${hm(a.dep)}, an ${hm(a.arr || a.dep)}\n${a.label}`)}">Diese nehmen</button>
-        <button class="link small" data-cmp="${id}" aria-expanded="${isOpen}">${isOpen ? "Züge ausblenden" : "Züge zeigen"}</button></div>
+        <button class="link small" data-cmp="${id}" aria-expanded="${isOpen}">${isOpen ? "Details ausblenden" : "Details zeigen"}</button></div>
       ${isOpen ? stepsHtml(altSteps(a)) : ""}</div>`; }).join("")
     + (cand.length > 3 ? `<button class="link small pb-more" data-pball="${t.id}">${all ? "Weniger zeigen" : `${cand.length - 3} weitere Möglichkeit${cand.length - 3 > 1 ? "en" : ""}`}</button>` : "")
     || (calm ? `<p class="small" style="margin:0">Gerade ist keine davon besser als dein Plan. Ich prüfe weiter und melde mich, wenn es nicht mehr reicht.</p>`
@@ -1217,7 +1218,8 @@ const searchMin = () => { const base = W?.editId ? +W.minT || 0 : MINT; return W
 // Fahrrad, Rollstuhl & Co. sind (noch) nicht berücksichtigt – dezent darauf hinweisen
 const SPECIAL = `<p class="small muted special-note">${ic("info", "i-in")} Fahrrad, Rollstuhl, Kinderwagen oder großes Gepäck? Das berücksichtige ich noch nicht – bitte bei der Bahn bzw. deinem Verkehrsverbund prüfen. <a href="/hilfe.html">Mehr</a></p>`;
 // Knopf „Diese Verbindung nehmen“: nur die empfohlene Möglichkeit gefüllt, nicht machbare ohne Knopf
-const infeasible = a => !!(a.watch && (a.watch.cancelled || !a.watch.ok));
+const gone = a => !!a?.dep && a.kind !== "stay" && !a.stay && !a.cut && Date.parse(a.dep) < Date.now() - 30e3;   // schon abgefahren
+const infeasible = a => gone(a) || !!(a.watch && (a.watch.cancelled || !a.watch.ok));
 // Empfehlung: früheste Ankunft – aber möglichst ohne Umstieg, der rot (zu knapp) angezeigt wird
 const gapOf = a => a.watch?.minGap ?? a.minGap;
 // Sitzenbleiben/Durchfahren bekommt 5 Min. Vorsprung (kein Umsteigen, kein Rennen); viel früher losfahren zählt als Nachteil.
@@ -1231,7 +1233,7 @@ const bestIdx = (list, refDep) => {
     if (v < best) { best = v; b = i; } }); return b; };
   const s = pick(true); return s >= 0 ? s : pick(false); };
 function takeBtn(data, a, rec, text) {
-  if (infeasible(a)) return `<div class="small late" style="margin-top:6px">Geht so nicht mehr – nicht wählbar</div>`;
+  if (infeasible(a)) return `<div class="small late" style="margin-top:6px">${gone(a) ? "Schon abgefahren" : "Geht so nicht mehr"} – nicht wählbar</div>`;
   return `<div class="row cmp-act"><button class="btn ${rec ? "" : "sec"} small-btn" data-adopt="${data}" data-zb="${a.zb ? "1" : ""}" data-adopt-text="${esc(text)}">Diese Verbindung nehmen</button></div>`;
 }
 const recTag = rec => (rec ? ` <span class="rec">empfohlen</span>` : "");
@@ -1532,6 +1534,8 @@ const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" t
 
 // Verkehrsmittel vor reine Liniennummern schreiben (auch für ältere Reisen)
 const MODE = { BUS: ["Bus", "Bus"], COACH: ["Bus", "Bus"], TRAM: ["Tram", "Tram"], FERRY: ["Fähre", "Fähre"], SUBWAY: ["U", "U-Bahn"], METRO: ["U", "U-Bahn"] };
+// Linien einer Möglichkeit in einer Zeile: „Bus 249 → U 7 → 9 Min. zu Fuß“ bzw. „… → dann wie geplant (Bus 248)“
+const altLines = a => [...(a.legs || []).map(l => `<span class="lbadge">${esc(nice(l))}</span>`), ...(a.walkEnd ? [`<span class="muted">${a.walkEnd} Min. zu Fuß</span>`] : []), ...(a.reach ? [`<span class="muted">dann wie geplant</span>`] : [])].join(" → ");
 const nice = l => { const m = MODE[l.mode]; return m && /^\d/.test(l.label) ? `${m[0]} ${l.label}` : l.label; };
 // Richtiges Wort fürs Verkehrsmittel (wie im Server): Zug, Bus, Tram, U-Bahn, Fähre
 const isTrain = l => /RAIL/.test(String(l?.mode || "")) || /^(ICE|IC|EC|ECE|RJX?|NJ|EN|IRE|RE|RB|S|FLX|D|TGV|ES|EST|MEX|ALX|ODEG|HEX)\s*\d/i.test(String(l?.label || "").trim());
@@ -1637,9 +1641,9 @@ function renderTrip(t, many) {
     ${t.follow === true || SK ? "" : nextCard(t.next, t)}
     ${SK ? "" : himCard(t)}
     ${fbTripCard(t)}
-    ${t.phase === "before" ? retCard(RET?.tripId === t.id) : ""}
+    ${t.phase === "before" && !["RISK", "LOST"].includes(t.status) ? retCard(RET?.tripId === t.id) : ""}
     ${t.follow === true || SK ? "" : optionsBlock(t)}
-    ${SK && STUCK_ORIG !== t.id ? "" : `<h3 class="sec-h">${SK ? "Ursprüngliche Fahrt" : "Fahrtverlauf"}</h3><div class="card flat chain-card">${timeline(t)}</div>`}
+    ${SK && STUCK_ORIG !== t.id ? "" : `<h3 class="sec-h">${SK ? "Ursprüngliche Fahrt" : "Fahrtverlauf"}</h3><div class="card flat chain-card">${timeline(t)}${(() => { const z = t.legs[t.legs.length - 1]; return z.walkTo ? `<p class="small tl-walk">${ic("walk", "i-in")} Danach ${z.walkEnd || ""} Min. zu Fuß zu <b>${esc(cleanStop(z.walkTo.name))}</b></p>` : ""; })()}</div>`}
     <p class="foot">${fresh ? `Zuletzt geprüft ${hm(fresh)}` : "Noch nicht geprüft"}${noLive ? " · nur Fahrplan" : ""}</p>
     <button class="btn sec mini center" data-sheet="${t.id}">${sheet ? "Einstellungen schließen" : "Einstellungen dieser Fahrt"}</button>
     ${sheet ? `<section class="card" id="sheet">

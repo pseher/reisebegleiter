@@ -146,7 +146,7 @@ export function simplifyTrips(d) {
     }
     if (!legs.length) return null;
     const a = legs[0], z = legs[legs.length - 1];
-    return { dep: a.from.rt || a.from.plan, arr: z.to.rt || z.to.plan, minutes: Math.round((Date.parse(z.to.plan) - Date.parse(a.from.plan)) / MIN), transfers: legs.length - 1, walkStart: lead, legs, src: "vbb" };
+    return { dep: a.from.rt || a.from.plan, arr: z.to.rt || z.to.plan, minutes: Math.round((Date.parse(z.to.plan) - Date.parse(a.from.plan)) / MIN), transfers: legs.length - 1, walkStart: lead, ...(walk ? { walkEnd: walk } : {}), legs, src: "vbb" };
   }).filter(Boolean);
 }
 export async function hafasTrips(env, a, b, timeMs, minT = 0, arriveBy = false) {

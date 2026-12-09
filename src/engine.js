@@ -59,7 +59,7 @@ export function evaluate(trip, now = Date.now()) {
   const legs = trip.legs.map((l, i) => {
     const dep = stop(l, trip.obs?.[i], "from");
     const ob = trip.obs?.[i] || {};
-    return { i, label: l.label, jid: l.jid, mode: l.mode || "", ...(l.walkAlt ? { walkAlt: l.walkAlt } : {}), ...(l.dir ? { dir: l.dir } : {}), live: !!l.jid || !!ob.dep?.live || !!ob.arr?.live, must: !!l.must, ...(ob.pos && now - ob.pos.t < 6 * MIN && !ob.pos.done ? { pos: ob.pos } : {}), abroad: !!l.to.abroad, abroadLive: !!(l.to.abroad && ob.arr?.live), dep, arr: carryDelay(dep, stop(l, trip.obs?.[i], "to")) };
+    return { i, label: l.label, jid: l.jid, mode: l.mode || "", ...(l.walkAlt ? { walkAlt: l.walkAlt } : {}), ...(l.dir ? { dir: l.dir } : {}), live: !!l.jid || !!ob.dep?.live || !!ob.arr?.live, must: !!l.must, ...(l.walkTo?.name && i === trip.legs.length - 1 ? { walkTo: l.walkTo, walkEnd: +l.walk || 0 } : {}), ...(ob.pos && now - ob.pos.t < 6 * MIN && !ob.pos.done ? { pos: ob.pos } : {}), abroad: !!l.to.abroad, abroadLive: !!(l.to.abroad && ob.arr?.live), dep, arr: carryDelay(dep, stop(l, trip.obs?.[i], "to")) };
   });
   const n = legs.length, first = legs[0], last = legs[n - 1];
   const transfers = [];
@@ -80,7 +80,9 @@ export function evaluate(trip, now = Date.now()) {
     const usual = walk ? Math.max(walk + (fv ? 4 : 2), 4) : Math.max(transferMinutes(a.eva, a.platform, d.eva, d.platform), fv ? 5 : 0);
     const need = Math.max(2, own, Math.min(usual, planGap));
     const tightPlan = own > 0 ? planGap < own : planGap < usual + 3;   // schon im Fahrplan knapp → Ausweichmöglichkeiten bereithalten (mit eigener Umstiegszeit: erst darunter)
-    const until = Math.max(0, Math.round((a.rt - now) / MIN)), growth = growthBuffer(until, a.delay), spare = gap - need;
+    // Stadtverkehr (Bus, Tram, U-Bahn): kurze Wege, dichter Takt – kein Zusatzpuffer für „wachsende“ Verspätungen (sonst wird ein passender Umstieg rot)
+    const local = [legs[i], legs[i + 1]].every(l => /^(BUS|TRAM|SUBWAY|FERRY|TROLLEYBUS|CABLE_CAR)$/i.test(String(l.mode || "")));
+    const until = Math.max(0, Math.round((a.rt - now) / MIN)), growth = local ? 0 : growthBuffer(until, a.delay), spare = gap - need;
     let status, reason = "";
     const cancel = a.cancelled || d.cancelled || legs[i].dep.cancelled;
     if (d.rt < now - MIN && !cancel && gap >= 0) status = "DONE";                 // geschafft (oder zumindest rechtzeitig angekommen)
@@ -118,8 +120,9 @@ export function evaluate(trip, now = Date.now()) {
   const lostTransfer = openTransfers.find(t => t.status === "LOST");
   const missed = trip.state?.missed && legs[trip.state.missed.i] ? trip.state.missed.i : null;   // vom Reisenden gemeldet: Zug verpasst
   if (missed != null && phase !== "done") status = "LOST";
-  const bookedArr = Date.parse(trip.state?.origArr || "") || last.arr.plan;   // nach „Übernehmen“: ursprünglich gebuchte Ankunft
-  const finalDelay = lostTransfer || legCancel ? null : Math.round((last.arr.rt - bookedArr) / MIN);
+  const bookedArr = Date.parse(trip.state?.origArr || "") || last.arr.plan + (last.walkEnd || 0) * MIN;   // nach „Übernehmen“: ursprünglich gebuchte Ankunft
+  // endet die Fahrt vor dem eigentlichen Ziel (danach zu Fuß): Fußweg zur Ankunft dazurechnen
+  const finalDelay = lostTransfer || legCancel ? null : Math.round((last.arr.rt + (last.walkEnd || 0) * MIN - bookedArr) / MIN);
   // Deutlich später: nicht grün. Nach „Übernehmen“ zählt der neue Plan – die Verspätung gegenüber der alten Buchung hast du bewusst gewählt
   const planDelay = lostTransfer || legCancel ? null : Math.round((last.arr.rt - last.arr.plan) / MIN);
   const lateRef = trip.state?.origArr && planDelay != null && finalDelay != null ? Math.min(planDelay, finalDelay) : finalDelay;
@@ -193,7 +196,7 @@ export function headline(v, trip, now = Date.now()) {
   const { legs, transfers, phase } = v, last = legs[legs.length - 1];
   const open = transfers.filter(t => t.status !== "DONE"), first = open[0];
   // Die Überschrift erklärt immer die Farbe: zählt der schlimmste offene Umstieg, nicht nur der nächste
-  const next = open.reduce((w, t) => (SEV[t.status] > SEV[w.status] ? t : w), first);
+  const next = open.reduce((w, t) => (SEV[t.status] > SEV[w.status] || (SEV[t.status] === SEV[w.status] && SEV[t.status] >= SEV.RISK && t.gap < w.gap) ? t : w), first);
   const later = !!next && next !== first;   // das Problem liegt erst bei einem späteren Umstieg
   const arrive = v.finalDelay == null ? "" : `Ankunft ${last.arr.name} ca. ${hm(last.arr.rt)}${v.finalDelay >= 3 ? ` (${v.finalDelay} Min. später)` : ""}.`;
   if (v.missed != null) { const l = legs[v.missed]; return { title: `${l.label} verpasst`, sub: `Ab ${cleanName(l.dep.name)}. Deine Möglichkeiten stehen unter „So kommst du jetzt weiter“.` }; }

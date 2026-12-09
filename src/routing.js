@@ -68,7 +68,9 @@ export function simplify(data) {
     }
     const lead = (it.legs || []).findIndex(l => !["WALK", "BIKE", "CAR"].includes(l.mode));
     const walkStart = Math.round((it.legs || []).slice(0, Math.max(0, lead)).reduce((m, l) => m + (l.duration || 0), 0) / 60);
-    return { dep: it.startTime, arr: it.endTime, minutes: Math.round((it.duration || 0) / 60), transfers: Math.max(0, legs.length - 1), walkStart, legs };
+    // Fußweg nach der letzten Fahrt (z. B. von der U-Bahn zur Zieladresse/-haltestelle): mitzählen, nicht verschlucken
+    const walkEnd = legs.length ? walk : 0;
+    return { dep: it.startTime, arr: it.endTime, minutes: Math.round((it.duration || 0) / 60), transfers: Math.max(0, legs.length - 1), walkStart, ...(walkEnd ? { walkEnd } : {}), legs };
   }).filter(c => c.legs.length);
 }
 
