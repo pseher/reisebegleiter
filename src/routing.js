@@ -5,6 +5,7 @@ import { transitFetch, PUBLIC } from "./transit.js";
 import { board, findJourney, isoBerlin, trainLabel } from "./openboards.js";
 import { nearest, byEva } from "./stations.js";
 import { mockPlan } from "./mock.js";
+import { isBerlinTest, nearStop, berlinPlan, berlinSearch, berlinTripStops, berlinDepartures } from "./mockberlin.js";
 import { hafasTrips } from "./vbbhafas.js";
 
 const MIN = 60e3;
@@ -14,7 +15,13 @@ const key = s => String(s || "").toUpperCase().replace(/[\s\-]/g, "");
 const spaced = s => String(s || "").replace(/^([A-Za-z]+)(\d.*)$/, "$1 $2");
 
 async function motis(env, params) {
-  if (env.MOCK === "1") return mockPlan(params);
+  if (env.MOCK === "1") {
+    if (isBerlinTest()) {   // Berliner Testnetz (RB_MOCK_BERLIN=1 oder RB_MOCK_DELAY gesetzt)
+      const [a, b] = [params.fromPlace, params.toPlace].map(x => String(x || "").split(",").map(Number)), f = nearStop(a[0], a[1]), t = nearStop(b[0], b[1]);
+      if (f && t && f !== t) return berlinPlan(f, t, Date.parse(params.time), params.arriveBy === "true", +params.minTransferTime || 2);
+    }
+    return mockPlan(params);
+  }
 
   const { fromEva, toEva, ...rest } = params;
   const qs = new URLSearchParams(rest).toString();
@@ -247,6 +254,7 @@ async function geoFetch(env, pathQs) {
 // Haltestellen (Bus, Tram, U-Bahn …) per Name suchen – für Start/Ziel ohne DB-Bahnhof
 export async function searchStops(env, q, limit = 6) {
   if (!q || q.trim().length < 3) return [];
+  if (env.MOCK === "1" && isBerlinTest() && berlinSearch(q).length) return berlinSearch(q);
   if (env.MOCK === "1") return /halt|platz|str/i.test(q) ? [{ eva: "", id: "mock_mommsen", name: "Mommsenstraße", area: "Berlin", lat: 52.5045, lon: 13.3066, stop: true }] : [];
 
   const qs = new URLSearchParams({ text: q.trim(), type: "STOP", numResults: String(limit + 4), language: "de" });
@@ -293,6 +301,7 @@ export async function stopsNear(env, lat, lon) {
 }
 // Abfahrten an einer Haltestelle (gleiches Format wie die DB-Abfahrtstafel, soweit nötig)
 export async function stopDepartures(env, stop, fromMs) {
+  if (env.MOCK === "1" && String(stop?.id || "").startsWith("mock:")) return berlinDepartures(stop.id.slice(5), fromMs);
   if (env.MOCK === "1") return [0, 7, 14].map(m => { const t = new Date(fromMs + (m + 3) * 60e3).toISOString();
     return { tripId: `mock_trip_${m}`, label: "Bus M19", mode: "BUS", plan: t, rt: t, platform: "", cancelled: false, direction: [{ name: "Grunewald" }], via: [], realtime: false }; });
   const d = await motisGet(env, "stoptimes", { stopId: stop.id, time: new Date(fromMs).toISOString(), n: "24", arriveBy: "false" });
@@ -305,6 +314,7 @@ export async function stopDepartures(env, stop, fromMs) {
 // Halte einer Fahrt nach der Abfahrt an der Haltestelle (für „Wo steigst du aus?“)
 export { motisGet };
 export async function tripStops(env, tripId, afterMs) {
+  if (env.MOCK === "1" && String(tripId).startsWith("mb|")) return (berlinTripStops(tripId) || []).filter(x => Date.parse(x.plan) > afterMs);
   if (env.MOCK === "1") { const t0 = afterMs; return [["Adenauerplatz", 4, 52.4999, 13.3074], ["Wilmersdorfer Str.", 8, 52.5066, 13.3069], ["Berlin Hbf", 22, 52.52559, 13.36955]]
     .map(([name, m, lat, lon]) => ({ name, plan: new Date(t0 + m * 60e3).toISOString(), rt: new Date(t0 + m * 60e3).toISOString(), lat, lon, eva: name === "Berlin Hbf" ? "8011160" : "" })); }
   const d = await motisGet(env, "trip", { tripId });
@@ -347,6 +357,7 @@ export async function accessTime(env, from, to, mode) {
 // Adressen und Orte (für „Meine Orte“: Zuhause, Arbeit, Arzt …) – Haltestellen inklusive
 export async function searchPlaces(env, q, limit = 8) {
   if (!q || q.trim().length < 3) return [];
+  if (env.MOCK === "1" && isBerlinTest() && berlinSearch(q).length) return berlinSearch(q);
   if (env.MOCK === "1") return [{ eva: "", name: `${q.trim()} 12`, area: "Berlin", lat: 52.4876, lon: 13.2851, addr: true }];
 
   const qs = new URLSearchParams({ text: q.trim(), numResults: String(limit + 4), language: "de" });

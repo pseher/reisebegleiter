@@ -311,6 +311,8 @@ async function api(req, env, url) {
 
   // Nur lokal: Cron sofort auslösen
   // plus=N verschiebt auch die Testdaten (Verspätungen/Ausfälle gelten dann für diese Uhrzeit)
+  // Testserver: Verspätungen im Berliner Testnetz setzen, z. B. /api/mock/delay?set=Bus%20115:4,U%207:3 (leer = keine)
+  if (p === "/api/mock/delay" && env.MOCK === "1") { if (url.searchParams.has("set")) globalThis.RB_MOCK_DELAY = url.searchParams.get("set"); return json({ delay: globalThis.RB_MOCK_DELAY ?? process?.env?.RB_MOCK_DELAY ?? "" }); }
   if (p === "/api/mock/tick" && env.MOCK === "1") { const sh = (+url.searchParams.get("plus") || 0) * MIN; globalThis.RB_MOCK_SHIFT = sh; return json(await runMonitor(env, Date.now() + sh)); }
 
   // Live-Link für Abholer: aktueller Stand einer Reise zum Ansehen – ohne Konto, ohne Namen, nur Fahrtdaten
