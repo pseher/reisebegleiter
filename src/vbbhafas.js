@@ -153,10 +153,14 @@ export async function hafasTrips(env, a, b, timeMs, minT = 0, arriveBy = false) 
   if (!env.VBB_ACCESS_ID || env.VBB_HAFAS_LIVE !== "1" || !inVBB(a) || !inVBB(b) || Date.now() < PAUSE) return null;
   const { date, time } = berlinParts(timeMs);
   const d = await hafasGet(env, "trip", { originCoordLat: a.lat, originCoordLong: a.lon, destCoordLat: b.lat, destCoordLong: b.lon, date, time,
-    ...(arriveBy ? { searchForArrival: 1 } : {}), numF: arriveBy ? 0 : 6, numB: arriveBy ? 6 : 0, ...(minT > 0 ? { minChangeTime: Math.min(30, minT | 0) } : {}) });
+    ...(arriveBy ? { searchForArrival: 1 } : {}), numF: arriveBy ? 0 : 6, numB: arriveBy ? 6 : 0 });
   if (!d) return null;
   count("vbbh_trip");
-  return simplifyTrips(d);
+  // Eigene Umstiegszeit selbst prüfen (der VBB-Parameter minChangeTime liefert im Test unsinnige Umwege):
+  // Umstieg mindestens minT Minuten, nach Abzug des Fußwegs noch mindestens 2 Min. (bzw. minT, wenn kleiner)
+  const m = Math.max(0, minT | 0);
+  return simplifyTrips(d).filter(c => c.legs.slice(1).every((x, i) => { const g = Math.round((Date.parse(x.from.rt) - Date.parse(c.legs[i].to.rt)) / MIN);
+    return g >= m && g - (c.legs[i].walk || 0) >= Math.min(m, 2); }));
 }
 
 // Sonde für die Entwicklung: echte Beispielantworten (gekürzt, ohne Schlüssel) in rb_ops „vbbprobe“ ablegen.
