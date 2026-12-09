@@ -125,16 +125,17 @@ export async function planB(env, trip, v, k, now) {
   const mi = trip.legs.findIndex(l => l.must);
   if (mi > k && trip.legs[mi].from.eva) return planToMust(env, trip, v, k, mi, now, own);
   // Start/Ziel als Ort: DB-Bahnhof oder – z. B. bei Bus-Haltestellen ohne DB-Nummer – über die Koordinaten
-  const finalEva = placeOf(last.to) || nearestEvaByName(last.to.name);
+  // Tür zu Tür: Ziel ist die Haustür (Zieladresse), vor der Abfahrt startet die Suche an der Startadresse
+  const finalEva = (last.walkTo?.lat != null ? placeOf(last.walkTo) : null) || placeOf(last.to) || nearestEvaByName(last.to.name);
   if (!finalEva) return [];
-  const before = now < v.legs[0].dep.rt - MIN;
-  const fromEva = before ? placeOf(trip.legs[0].from) : placeOf(trip.legs[k].to);
+  const before = now < v.legs[0].dep.rt - MIN, home = trip.legs[0].walkFrom;
+  const fromEva = before ? (home?.lat != null ? placeOf(home) : placeOf(trip.legs[0].from)) : placeOf(trip.legs[k].to);
   if (!fromEva) return [];
   // Vor der Abfahrt auch frühere Abfahrten zulassen (bis 75 Min. vor Plan) – „ein paar Minuten eher los“
   const nb = Date.parse(trip.state?.notBefore || "") || 0;   // frühestens los (deine Suchzeit)
   const fromMs = before ? Math.max(now + 2 * MIN, v.legs[0].dep.plan - 75 * MIN, nb) : Math.max(now, t.arrRt + Math.max(own, 3) * MIN);
   const current = trip.legs.slice(before ? 0 : k + 1).map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
-  const curArr = v.legs[v.legs.length - 1].arr.rt;
+  const curArr = v.legs[v.legs.length - 1].arr.rt + (last.walkTo ? (+last.walk || 0) * MIN : 0);   // an der Haustür
   const curMin = v.transfers.filter(x => x.status !== "DONE").reduce((m, x) => Math.min(m, x.gap), Infinity);
   // Zwei Anfragen: normal und „mit mehr Luft“ – der Planer liefert sonst bei gleicher Ankunft nur die späteste (knappste) Abfahrt
   // Unterwegs zusätzlich: fährt der eigene Zug selbst weiter Richtung Ziel? („Sitzen bleiben“)
@@ -163,6 +164,7 @@ export async function planB(env, trip, v, k, now) {
     const key = c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
     if (key === current || seen.has(key) || c.legs.some(l => l.cancelled)) continue;
     if (stay && sameTrain(c.legs[0])) continue;
+    if (before && rtOf(c.legs[0].from) - (c.walkStart || 0) * MIN < now) continue;   // zu Fuß zur Haltestelle nicht mehr zu schaffen
     seen.add(key); all.push({ c, arr: rtOf(c.legs[c.legs.length - 1].to) + (c.walkEnd || 0) * MIN, minGap: minGapOf(c.legs) });
   }
   // Gleicher Zug fährt auch direkt durch? Dann ist die Teilstrecke nur beim Sparpreis interessant (dein gebuchter Fernzug bleibt)
@@ -174,7 +176,7 @@ export async function planB(env, trip, v, k, now) {
   const mk = (x, kind) => ({ kind, from: before ? "start" : k, at: before ? v.legs[0].dep.name : t.at, label: x.c.legs.map(l => l.label).join(" → ") + (x.until != null ? ` → ${x.joinLabel}` : ""), transfers: x.c.transfers,
     dep: new Date(rtOf(x.c.legs[0].from)).toISOString(), depPlan: x.c.legs[0].from.plan, depPl: x.c.legs[0].from.track || "",
     arr: new Date(x.arr).toISOString(), arrPlan: x.arrPlan || x.c.legs[x.c.legs.length - 1].to.plan, minGap: Number.isFinite(x.minGap) ? x.minGap : null,
-    toName: (last.to.name || "").replace(/\s*\(tief\)$/i, ""), legs: x.c.legs, ...(x.c.walkEnd ? { walkEnd: x.c.walkEnd } : {}), ...(x.reach ? { reach: x.reach, until: x.until, joinLabel: x.joinLabel } : {}) });
+    toName: (last.to.name || "").replace(/\s*\(tief\)$/i, ""), legs: x.c.legs, ...(x.c.walkEnd ? { walkEnd: x.c.walkEnd } : {}), ...(x.c.walkStart && before ? { walkStart: x.c.walkStart } : {}), ...(x.reach ? { reach: x.reach, until: x.until, joinLabel: x.joinLabel } : {}) });
   const out = [];
   // Sitzen bleiben: Ankunft mindestens mit der aktuellen Verspätung des eigenen Zugs
   if (stay) {
@@ -603,8 +605,11 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   if (a.dep && Date.parse(a.dep) < Date.now() - MIN && !a.cut && a.kind !== "stay" && !a.stay) throw Object.assign(new Error("Diese Verbindung ist schon abgefahren. Bitte eine andere wählen."), { user: true, code: 409 });
   const fresh = (a.legs?.length ? await resolveConnection(env, a.legs) : []).map(({ live, ...l }) => ({ ...l, minT: +trip.legs[0]?.minT || 0 }));
   // endet die Möglichkeit vor deinem Ziel (danach zu Fuß): Fußweg und Ziel an der letzten Teilstrecke merken
-  if (a.walkEnd && fresh.length && a.until == null) { const z = fresh[fresh.length - 1], dest = trip.legs[trip.legs.length - 1];
-    fresh[fresh.length - 1] = { ...z, walk: a.walkEnd, walkTo: { name: dest.walkTo?.name || dest.to.name } }; }
+  if (a.walkEnd && fresh.length && a.until == null) { const z = fresh[fresh.length - 1], dest = trip.legs[trip.legs.length - 1], d = dest.walkTo || dest.to;
+    fresh[fresh.length - 1] = { ...z, walk: a.walkEnd, walkTo: { name: d.name, ...(d.lat != null ? { lat: d.lat, lon: d.lon } : {}), min: a.walkEnd } }; }
+  // ab dem Start neu (Tür zu Tür): Fußweg von der Startadresse zur neuen ersten Haltestelle
+  const home = trip.legs[0].walkFrom || (trip.state?.win?.from0?.lat != null ? trip.state.win.from0 : null);
+  if (a.from === "start" && fresh.length && home && (a.walkStart || 0) >= 1 && !a.cut) fresh[0] = { ...fresh[0], walkFrom: { name: home.name, lat: home.lat, lon: home.lon, min: Math.round(a.walkStart) } };
   let keep = a.from === "start" ? 0 : k + 1;
   // Live-Stand der Möglichkeit mitnehmen: eine bekannte Verspätung bleibt sichtbar, bis die nächste Prüfung läuft
   const w = a.watch, seed = (a.legs || []).map((_, j) => { const x = w?.legs?.[j];

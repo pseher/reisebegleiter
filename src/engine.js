@@ -59,7 +59,7 @@ export function evaluate(trip, now = Date.now()) {
   const legs = trip.legs.map((l, i) => {
     const dep = stop(l, trip.obs?.[i], "from");
     const ob = trip.obs?.[i] || {};
-    return { i, label: l.label, jid: l.jid, mode: l.mode || "", ...(l.walkAlt ? { walkAlt: l.walkAlt } : {}), ...(l.dir ? { dir: l.dir } : {}), live: !!l.jid || !!ob.dep?.live || !!ob.arr?.live, must: !!l.must, ...(l.walkTo?.name && i === trip.legs.length - 1 ? { walkTo: l.walkTo, walkEnd: +l.walk || 0 } : {}), ...(ob.pos && now - ob.pos.t < 6 * MIN && !ob.pos.done ? { pos: ob.pos } : {}), abroad: !!l.to.abroad, abroadLive: !!(l.to.abroad && ob.arr?.live), dep, arr: carryDelay(dep, stop(l, trip.obs?.[i], "to")) };
+    return { i, label: l.label, jid: l.jid, mode: l.mode || "", ...(l.walkAlt ? { walkAlt: l.walkAlt } : {}), ...(l.dir ? { dir: l.dir } : {}), live: !!l.jid || !!ob.dep?.live || !!ob.arr?.live, must: !!l.must, ...(l.walkTo?.name && i === trip.legs.length - 1 ? { walkTo: l.walkTo, walkEnd: +l.walk || +l.walkTo.min || 0 } : {}), ...(l.walkFrom?.name && i === 0 ? { walkFrom: l.walkFrom } : {}), ...(ob.pos && now - ob.pos.t < 6 * MIN && !ob.pos.done ? { pos: ob.pos } : {}), abroad: !!l.to.abroad, abroadLive: !!(l.to.abroad && ob.arr?.live), dep, arr: carryDelay(dep, stop(l, trip.obs?.[i], "to")) };
   });
   const n = legs.length, first = legs[0], last = legs[n - 1];
   const transfers = [];
@@ -154,7 +154,7 @@ export function nextStep(v, now = Date.now()) {
       return { kind: "lost", at: before.arrRt, station: before.at, label: before.toLabel, cancelled: before.reason === "cancel", lat: legs[i - 1].arr.lat, lon: legs[i - 1].arr.lon };
     }
     if (now < l.dep.rt - MIN / 2) {                       // noch nicht eingestiegen
-      return { i, kind: i === 0 ? "board" : "change", mode: l.mode, at: l.dep.rt, plan: l.dep.plan, delay: l.dep.delay, label: l.label, station: l.dep.name,
+      return { i, kind: i === 0 ? "board" : "change", ...(i === 0 && l.walkFrom?.min ? { leave: l.dep.rt - l.walkFrom.min * MIN, walkFrom: l.walkFrom } : {}), mode: l.mode, at: l.dep.rt, plan: l.dep.plan, delay: l.dep.delay, label: l.label, station: l.dep.name,
         platform: l.dep.platform, platformChanged: !isStreet(l) && !!(l.dep.platformPlan && l.dep.platform && l.dep.platformPlan !== l.dep.platform), platformPlan: l.dep.platformPlan,
         cancelled: l.dep.cancelled, from: i > 0 ? { platform: legs[i - 1].arr.platform, gap: transfers[i - 1]?.gap, name: legs[i - 1].arr.name, lat: legs[i - 1].arr.lat, lon: legs[i - 1].arr.lon } : null,
         dest: l.arr.name, lat: l.dep.lat, lon: l.dep.lon, ...(l.pos?.away != null ? { pos: l.pos } : {}), ...(l.dep.sp ? { sp: l.dep.sp } : {}), ...(l.dep.occ ? { occ: l.dep.occ } : {}), ...(l.dep.nx ? { nx: l.dep.nx } : {}) };
@@ -361,7 +361,7 @@ function nightMsg(t, v, tg) {
 // nicht abgefahren, machbar, besser als der Plan (früher am Ziel, mehr Umstiegszeit, Teilstrecke oder Plan geplatzt), dann früheste Ankunft
 export function pickAlt(alts, tr, planArr, now = Date.now()) {
   const pg = tr?.gap != null ? Math.round(tr.gap) : null, lost = tr?.status === "LOST";
-  const ok = (alts || []).filter(a => a.kind !== "asplanned" && a.watch?.ok !== false && !a.watch?.cancelled && !(a.dep && T(a.dep) < now - MIN && a.kind !== "stay")
+  const ok = (alts || []).filter(a => a.kind !== "asplanned" && a.watch?.ok !== false && !a.watch?.cancelled && !(a.dep && T(a.dep) - (a.walkStart || 0) * MIN < now - MIN && a.kind !== "stay")
     && (lost || pg == null || pg < 0 || !!a.reach || (a.watch?.minGap ?? a.minGap ?? 99) > pg + 1 || (Number.isFinite(planArr) && T(a.arr || a.dep) < planArr - 2 * MIN)));
   const val = a => T(a.arr || a.dep) - (a.kind === "stay" ? 5 * MIN : 0);
   const roomy = ok.filter(a => (a.watch?.minGap ?? a.minGap ?? 99) >= 3);

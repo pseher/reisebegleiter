@@ -5,7 +5,7 @@ import { transitFetch, PUBLIC } from "./transit.js";
 import { board, findJourney, isoBerlin, trainLabel } from "./openboards.js";
 import { nearest, byEva } from "./stations.js";
 import { mockPlan } from "./mock.js";
-import { isBerlinTest, nearStop, berlinPlan, berlinSearch, berlinTripStops, berlinDepartures } from "./mockberlin.js";
+import { isBerlinTest, nearStop, walkTo, berlinPlan, berlinSearch, berlinTripStops, berlinDepartures } from "./mockberlin.js";
 import { hafasTrips } from "./vbbhafas.js";
 
 const MIN = 60e3;
@@ -17,8 +17,17 @@ const spaced = s => String(s || "").replace(/^([A-Za-z]+)(\d.*)$/, "$1 $2");
 async function motis(env, params) {
   if (env.MOCK === "1") {
     if (isBerlinTest()) {   // Berliner Testnetz (RB_MOCK_BERLIN=1 oder RB_MOCK_DELAY gesetzt)
-      const [a, b] = [params.fromPlace, params.toPlace].map(x => String(x || "").split(",").map(Number)), f = nearStop(a[0], a[1]), t = nearStop(b[0], b[1]);
-      if (f && t && f !== t) return berlinPlan(f, t, Date.parse(params.time), params.arriveBy === "true", +params.minTransferTime || 2);
+      const [a, b] = [params.fromPlace, params.toPlace].map(x => String(x || "").split(",").map(Number)), f = nearStop(a[0], a[1], 1.5), t = nearStop(b[0], b[1], 1.5);
+      if (f && t && f !== t) {
+        // Tür zu Tür: von der Adresse zu Fuß zum Testhalt bzw. vom Testhalt zur Adresse
+        const wa = walkTo(a[0], a[1], f), wb = walkTo(b[0], b[1], t), ms = Date.parse(params.time);
+        const plan = berlinPlan(f, t, params.arriveBy === "true" ? ms - wb * MIN : ms + wa * MIN, params.arriveBy === "true", +params.minTransferTime || 2);
+        for (const it of plan.itineraries) {
+          if (wa) { it.legs.unshift({ mode: "WALK", duration: wa * 60, distance: Math.round(wa * 75 / 1.1) }); it.startTime = new Date(Date.parse(it.startTime) - wa * MIN).toISOString(); }
+          if (wb) { it.legs.push({ mode: "WALK", duration: wb * 60, distance: Math.round(wb * 75 / 1.1) }); it.endTime = new Date(Date.parse(it.endTime) + wb * MIN).toISOString(); }
+        }
+        return plan;
+      }
     }
     return mockPlan(params);
   }
@@ -227,6 +236,15 @@ export async function resolveLeg(env, l, cache = new Map()) {
       : { ...base.to, abroad: true } };
 }
 
+// Tür zu Tür: Fußweg von der Startadresse zur ersten Haltestelle und von der letzten Haltestelle zur Zieladresse an den Teilstrecken merken
+const door = p => (p && p.lat != null && p.lon != null ? { name: String(p.name || "").slice(0, 80), lat: +p.lat, lon: +p.lon } : null);
+export function withDoors(legs, c, from, to) {
+  if (!legs?.length || !c) return legs;
+  const out = legs.slice(), z = out.length - 1, a = door(from), b = door(to);
+  if (a && (c.walkStart || 0) >= 1) out[0] = { ...out[0], walkFrom: { ...a, min: Math.min(60, Math.round(c.walkStart)) } };
+  if (b && (c.walkEnd || 0) >= 1) out[z] = { ...out[z], walk: Math.min(60, Math.round(c.walkEnd)), walkTo: { ...b, min: Math.min(60, Math.round(c.walkEnd)) } };
+  return out;
+}
 export async function resolveConnection(env, legs) {
   const cache = new Map(), out = [];
   for (const l of legs.slice(0, 8)) out.push(await resolveLeg(env, l, cache));
@@ -360,7 +378,11 @@ export async function accessTime(env, from, to, mode) {
 export async function searchPlaces(env, q, limit = 8) {
   if (!q || q.trim().length < 3) return [];
   if (env.MOCK === "1" && isBerlinTest() && berlinSearch(q).length) return berlinSearch(q);
-  if (env.MOCK === "1") return [{ eva: "", name: `${q.trim()} 12`, area: "Berlin", lat: 52.4876, lon: 13.2851, addr: true }];
+  if (env.MOCK === "1") {   // Testadressen: Anfangsbuchstabe A–M nahe Rathaus Schmargendorf (ca. 4 Min. zu Fuß), sonst nahe Marheinekeplatz (ca. 3 Min.)
+    const [lat, lon] = /^[a-m]/i.test(q.trim()) ? [52.4805, 13.2965] : [52.4872, 13.3985];
+    return /\d/.test(q) ? [{ eva: "", name: q.trim().replace(/,.*$/, ""), area: "Berlin", lat, lon, addr: true }]
+      : [{ eva: "", name: q.trim(), area: "Berlin", lat: lat + 0.0003, lon, addr: true, needNum: true, street: q.trim() }];
+  }
 
   const qs = new URLSearchParams({ text: q.trim(), numResults: String(limit + 4), language: "de" });
   const r = await geoFetch(env, `/api/v1/geocode?${qs}`);
@@ -369,7 +391,9 @@ export async function searchPlaces(env, q, limit = 8) {
   return (Array.isArray(list) ? list : []).filter(m => m.lat != null && m.lon != null).map(m => {
     const area = (m.areas || []).find(a => a.default)?.name || (m.areas || []).find(a => a.adminLevel <= 8)?.name || "";
     const name = m.type === "ADDRESS" && m.street ? `${m.street}${m.houseNumber ? ` ${m.houseNumber}` : ""}` : m.name;
-    return { eva: "", name, area, lat: +(+m.lat).toFixed(5), lon: +(+m.lon).toFixed(5), ...(m.type === "STOP" ? { stop: true, id: m.id || "" } : { addr: true }) };
+    // Straße ohne Hausnummer: die App fragt danach (sonst landet der Punkt irgendwo in der Straße)
+    const needNum = m.type === "ADDRESS" && !!m.street && !m.houseNumber;
+    return { eva: "", name, area, lat: +(+m.lat).toFixed(5), lon: +(+m.lon).toFixed(5), ...(m.type === "STOP" ? { stop: true, id: m.id || "" } : { addr: true, ...(needNum ? { needNum: true, street: m.street } : {}) }) };
   }).filter(x => { const k = `${x.name}|${x.area}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, limit);
 }
 

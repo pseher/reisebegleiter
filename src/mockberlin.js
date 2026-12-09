@@ -48,6 +48,8 @@ export function nearStop(lat, lon, max = 0.6) {
   for (const [id, s] of Object.entries(BSTOPS)) { const k = km(s, [0, lat, lon]); if (k < d) { d = k; best = id; } }
   return d <= max ? best : null;
 }
+// Fußweg (Min.) von einer Koordinate zum Testhalt – für Tür-zu-Tür-Tests (Adresse ≠ Haltestelle)
+export const walkTo = (lat, lon, id) => { const k = km(BSTOPS[id], [0, lat, lon]); return k < 0.05 ? 0 : Math.max(1, Math.round(k * 1000 * 1.3 / 75)); };
 export const mockDelays = () => {
   const raw = globalThis.RB_MOCK_DELAY ?? (typeof process !== "undefined" ? process.env?.RB_MOCK_DELAY : "") ?? "";
   return Object.fromEntries(String(raw || "").split(",").map(x => x.split(":")).filter(x => x.length === 2 && x[0].trim()).map(([k, v]) => [k.trim().toUpperCase().replace(/\s+/g, " "), +v || 0]));

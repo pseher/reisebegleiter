@@ -2,7 +2,7 @@ import { count } from "./stats.js";
 // Regelmäßige Fahrten (z. B. „Arbeit hin“ Mo–Fr 07:40): jeden Fahrtag ca. 3 Std. vorher eine Reise anlegen und überwachen.
 // Fahrplanwechsel: Es wird jeden Tag neu gesucht – gleiche Linien zur gleichen Zeit, sonst die nächstpassende Verbindung (mit Hinweis).
 import * as db from "./db.js";
-import { connections, resolveConnection } from "./routing.js";
+import { connections, resolveConnection, withDoors } from "./routing.js";
 import { hm, changesFV, isFV } from "./engine.js";
 
 const MIN = 60e3, DAY = 864e5;
@@ -111,7 +111,7 @@ export async function findForWeekDay(env, R, date) {
 }
 
 // ---------- Zeitfenster („zwischen 07:00 und 08:00“): alle Fahrten im Fenster beobachten, du wählst, welche du nimmst ----------
-const asOption = (c, toName) => ({ kind: "window", from: "start", label: c.legs.map(l => l.label).join(" → "), transfers: c.transfers, walkStart: c.walkStart || 0,
+const asOption = (c, toName) => ({ kind: "window", from: "start", label: c.legs.map(l => l.label).join(" → "), transfers: c.transfers, walkStart: c.walkStart || 0, ...(c.walkEnd ? { walkEnd: c.walkEnd } : {}),
   dep: c.legs[0].from.rt || c.legs[0].from.plan, depPlan: c.legs[0].from.plan, depPl: c.legs[0].from.track || "", firstStop: c.legs[0].from.name,
   arr: c.legs[c.legs.length - 1].to.rt || c.legs[c.legs.length - 1].to.plan, arrPlan: c.legs[c.legs.length - 1].to.plan, toName, legs: c.legs });
 // Fahrten im Fenster ab „ab“ (Abfahrt zwischen Fensterbeginn und -ende)
@@ -132,7 +132,7 @@ export async function windowConns(env, r, date, fromMs) {
   return out.sort((x, y) => Date.parse(x.legs[0].from.plan) - Date.parse(y.legs[0].from.plan) || Date.parse(x.arr) - Date.parse(y.arr))
     .filter((c, i, arr) => i === 0 || c.legs[0].from.plan !== arr[i - 1].legs[0].from.plan).slice(0, 6);
 }
-const toLegs = async (env, c, minT) => (await resolveConnection(env, c.legs)).map(({ live, ...l }) => ({ ...l, minT: minT || 0 }));
+const toLegs = async (env, c, minT, r) => withDoors((await resolveConnection(env, c.legs)).map(({ live, ...l }) => ({ ...l, minT: minT || 0 })), c, r?.tpl?.[0]?.from, r?.tpl?.[r.tpl.length - 1]?.to);
 // Reise im Fenster aktuell halten: verpasste Abfahrt → nächste Fahrt im Fenster, Liste der übrigen erneuern (alle 5 Min.)
 export async function refreshWindow(env, t, now, watch) {
   const w = t.state?.win; if (!w || w.picked) return false;
@@ -145,7 +145,7 @@ export async function refreshWindow(env, t, now, watch) {
     if (!next) { t.active = false; t.state = { ...t.state, win: { ...w, at: now, list: [] } }; return true; }   // Fenster vorbei, keine Wahl getroffen
     // die abgefahrene merken: sitzt du doch drin, kannst du mit einem Tipp zu ihr zurück
     const prev = { legs: t.legs, dep: t.legs[0].from.plan, arr: t.legs[t.legs.length - 1].to.plan, label: t.legs.map(l => l.label).join(" → ") };
-    t.legs = await toLegs(env, next, +t.legs[0].minT); t.obs = []; t._legsDirty = true; t.ends_at = t.legs[t.legs.length - 1].to.plan;
+    t.legs = await toLegs(env, next, +t.legs[0].minT, r); t.obs = []; t._legsDirty = true; t.ends_at = t.legs[t.legs.length - 1].to.plan;
     t.state = { ...t.state, tr: [], alt: {}, altAt: {}, rem: {}, legC: {}, pl: {}, win: { ...t.state.win, prev } };
   }
   const cur = t.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|"), toName = t.legs[t.legs.length - 1].to.name;
@@ -193,7 +193,7 @@ export async function makeDue(env, now = Date.now(), watch = null) {
         if (failed) { r.made = r0.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }
         if (!list.length && now > at) continue;
         if (!list.length) { await noRetry(); msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung`, body: `Zwischen ${r.win_from} und ${r.win_to} habe ich keine Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
-        const legs = await toLegs(env, list[0], r.min_t), toName = legs[legs.length - 1].to.name, opts = list.slice(1, 6).map(c => asOption(c, toName));
+        const legs = await toLegs(env, list[0], r.min_t, r), toName = legs[legs.length - 1].to.name, opts = list.slice(1, 6).map(c => asOption(c, toName));
         if (watch) await watch(opts, r.min_t).catch(() => {});
         countR(), keep(await db.insert(env, "rb_trips", { account_id: r.account_id, device_id: null, ticket: r.ticket, legs, obs: [], active: true, ends_at: legs[legs.length - 1].to.plan,
           state: { routine: r.id, rname: r.name, win: { from: r.win_from, to: r.win_to, date, picked: false, at: now, from0: r.tpl[0].from, to0: r.tpl[r.tpl.length - 1].to,
@@ -205,7 +205,7 @@ export async function makeDue(env, now = Date.now(), watch = null) {
         const c = await findForWeekDay(env, r, date).catch(e => { console.log("Wochenplan:", e.message); failed = true; return null; });
         if (failed) { r.made = r0.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }
         if (!c) { await noRetry(); msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung gefunden`, body: `Für ${r.arrBy ? `Ankunft bis ${r.arrBy}` : `Abfahrt ab ${r.depAt}`} habe ich keine passende Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
-        const legs = await toLegs(env, c, r.min_t);
+        const legs = await toLegs(env, c, r.min_t, r);
         countR(), keep(await db.insert(env, "rb_trips", { account_id: r.account_id, device_id: null, ticket: r.ticket, legs, obs: [], active: true,
           state: { routine: r.id, rname: r.name }, ends_at: legs[legs.length - 1].to.plan }));
         continue;
@@ -214,7 +214,7 @@ export async function makeDue(env, now = Date.now(), watch = null) {
       const hit = await findForDay(env, r, date).catch(e => { console.log("Regelmäßig:", e.message); failed = true; return null; });
       if (failed) { r.made = r0.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }   // Suche gestört: später noch einmal, ohne Meldung
       if (!hit) { await noRetry(); msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung gefunden`, body: `Für heute ${r.dep} habe ich keine passende Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
-      const legs = (await resolveConnection(env, hit.c.legs)).map(({ live, ...l }) => ({ ...l, minT: r.min_t || 0 }));
+      const legs = await toLegs(env, hit.c, r.min_t, r);
       const dep = Date.parse(legs[0].from.plan), label = legs.map(l => l.label).join(" → ");
       const note = hit.changed ? `Heute andere Verbindung: ${label}, ab ${hm(dep)} (sonst ${r.dep}).` : null;
       const trip = (countR(), keep(await db.insert(env, "rb_trips", { account_id: r.account_id, device_id: null, ticket: r.ticket, legs, obs: [], active: true,
