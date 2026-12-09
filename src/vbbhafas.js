@@ -163,9 +163,6 @@ export async function hafasTrips(env, a, b, timeMs, minT = 0, arriveBy = false) 
     return g >= m && g - (c.legs[i].walk || 0) >= Math.min(m, 2); }));
 }
 
-// Sonde für die Entwicklung: echte Beispielantworten (gekürzt, ohne Schlüssel) in rb_ops „vbbprobe“ ablegen.
-// Auslöser: rb_ops „vbbprobe“ = {"want":true} (per SQL), der Prüflauf erledigt ihn einmalig.
-const cut = (x, n = 2500) => { const t = JSON.stringify(x ?? null); return t.length > n ? t.slice(0, n) + "…" : t; };
 // Fahrtverlauf einer Fahrt: alle Halte mit Plan- und Echtzeit
 export async function journey(env, ref, cache) {
   const key = `vbbjd|${ref}`;
@@ -240,58 +237,4 @@ export async function hafasLeg(env, leg, prev = {}, now = Date.now(), cache) {
     ref, refPlan: leg.from.plan, pos: { ...position(st, fi, ti, now), t: now },
     mm: [...new Set(st.slice(fi, ti + 1).map(x => x.mm).filter(Boolean))].slice(0, 80),
   };
-}
-
-export async function hafasProbe(env, want = {}) {
-  const lat = want.lat || 52.5068, lon = want.lon || 13.3325, out = { at: new Date().toISOString(), base: String(env.VBB_HAFAS_URL || HAFAS_DEMO).replace(/^https:\/\//, "") };
-  const near = await hafasGet(env, "location.nearbystops", { originCoordLat: lat, originCoordLong: lon, r: 300, maxNo: 8, type: "S" });
-  out.near = cut(arr(near?.stopLocationOrCoordLocation).slice(0, 4), 3000);
-  const nearSE = await hafasGet(env, "location.nearbystops", { originCoordLat: lat, originCoordLong: lon, r: 300, maxNo: 8, type: "SE" });
-  out.nearSE = cut(arr(nearSE?.stopLocationOrCoordLocation).slice(0, 4), 3000);
-  const id = arr(near?.stopLocationOrCoordLocation)[0]?.StopLocation?.extId;
-  const dep = id ? await hafasGet(env, "departureBoard", { id, duration: 30, maxJourneys: 40 }) : null;
-  const deps = arr(dep?.Departure), bus = deps.find(x => /bus/i.test(x.ProductAtStop?.catOut || x.name || "")) || deps[0];
-  out.dep = cut(bus, 3000); out.depCount = deps.length;
-  out.depStops = cut([...new Set(deps.map(x => `${x.stopExtId}|${x.stop}|${x.lat},${x.lon}|${x.track || ""}`))].slice(0, 12), 1500);
-  const ref = want.ref || bus?.JourneyDetailRef?.ref;
-  if (ref) {
-    const jd = await hafasGet(env, "journeyDetail", { id: ref });
-    const st = arr(jd?.Stops?.Stop);
-    out.jdTop = cut(Object.fromEntries(Object.entries(jd || {}).filter(([k]) => k !== "Stops")), 1500);
-    out.jdStops = cut(st.slice(0, 3), 3000); out.jdCount = st.length;
-    out.jdKeys = [...new Set(st.flatMap(x => Object.keys(x)))].join(",");
-  }
-  const line = want.line || bus?.ProductAtStop?.line || bus?.name;
-  if (line) {
-    const d = berlinParts(Date.now()).date;
-    const him = await hafasGet(env, "himsearch", { lines: String(line).replace(/^Bus\s*/i, ""), dateB: d, dateE: d });
-    out.himCount = arr(him?.Message).length; out.him = cut(arr(him?.Message).slice(0, 2), 3500);
-  }
-  const him2 = id ? await hafasGet(env, "himsearch", { stops: id, dateB: berlinParts(Date.now()).date, dateE: berlinParts(Date.now()).date }) : null;
-  out.himStopCount = arr(him2?.Message).length; out.himStop = cut(arr(him2?.Message).slice(0, 1), 2000);
-  // Probelauf wie in der App: eine echte Busfahrt ab hier, 3 Halte weiter
-  if (want.leg !== false && ref) {
-    const j = await journey(env, ref, null), st = j?.stops || [], fi = st.findIndex(x => x.id === String(bus?.stopExtId)), ti = fi >= 0 ? Math.min(st.length - 1, fi + 3) : -1;
-    if (fi >= 0 && ti > fi) {
-      const iso = ms => new Date(ms).toISOString();
-      const leg = { label: `Bus ${bus.ProductAtStop?.line || bus.name}`, from: { name: st[fi].name, lat: lat, lon: lon, plan: iso(st[fi].depPlan) }, to: { name: st[ti].name, lat: st[ti].lat, lon: st[ti].lon, plan: iso(st[ti].arrPlan) } };
-      const r = await hafasLeg(env, leg, {}, Date.now(), new Map()).catch(e => ({ err: e.message }));
-      out.leg = cut({ leg: { label: leg.label, from: leg.from.name, dep: leg.from.plan, to: leg.to.name }, dep: r?.dep, arr: r?.arr, pos: r?.pos, mm: r?.mm?.length, err: r?.err }, 2500);
-    }
-  }
-  if (want.trip) {   // Verbindungssuche: Format der Antwort ansehen
-    const t0 = Date.now();
-    const d = await hafasGet(env, "trip", { originCoordLat: want.trip.a[0], originCoordLong: want.trip.a[1], destCoordLat: want.trip.b[0], destCoordLong: want.trip.b[1], numF: 4, ...(want.trip.p || {}) });
-    out.tripSimple = cut(simplifyTrips(d).slice(0, 3).map(c => ({ ...c, legs: c.legs.map(l => `${l.label}|${l.mode}|${l.from.name} ${l.from.plan}${l.from.rt ? "/" + l.from.rt : ""} ${l.from.track}|${l.to.name} ${l.to.plan}|walk ${l.walk || 0}|${l.headsign}|${l.from.stopId}`) })), 3000);
-    const trips = arr(d?.Trip);
-    out.tripMs = Date.now() - t0; out.tripCount = trips.length;
-    out.tripTop = cut(Object.fromEntries(Object.entries(trips[0] || {}).filter(([k]) => k !== "LegList")), 1500);
-    const legs = arr(trips[0]?.LegList?.Leg);
-    out.tripLegKeys = [...new Set(legs.flatMap(x => Object.keys(x)))].join(",");
-    out.tripLegs = cut(legs.map(l => ({ ...l, Notes: undefined, Product: l.Product ? arr(l.Product).map(p => ({ name: p.name, line: p.line, catOut: p.catOut, cls: p.cls, num: p.num })) : undefined,
-      Origin: { ...l.Origin, Notes: undefined }, Destination: { ...l.Destination, Notes: undefined }, Stops: undefined, Occupancy: undefined })), 6000);
-    out.tripCtx = cut({ scrB: d?.scrB, scrF: d?.scrF }, 600);
-  }
-  out.last = LAST;
-  return out;
 }
