@@ -26,7 +26,9 @@ function mockFetch(calls) {
     if (svc === "journeyDetail") return Response.json({ Stops: { Stop: names.map((_, j) => jdStop(j)) } });
     if (svc === "himsearch") return Response.json({ Message: [
       { id: "HIM_1", act: true, head: "Haltestelle verlegt", text: "Bus 249: Verlegung der Haltestelle Friedrich-Hollaender-Platz <br>um die Ecke.", sDate: "2025-11-12", sTime: "06:00:00", eDate: "2027-01-31", eTime: "23:59:00",
-        messageCategory: [{ id: 1, name: "Baustelle" }], affectedStops: { StopLocation: [{ extId: "900023354", name: "Friedrich-Hollaender-Platz (Berlin)", lat: 52.5004, lon: 13.3307 }] } },
+        messageCategory: [{ id: 1, name: "Baustelle" }], affectedStops: { StopLocation: [{ extId: "900023355", name: "S+U Zoologischer Garten (Berlin)", lat: 52.6, lon: 13.6 }] } },
+      { id: "HIM_4", act: true, head: "Aufzug außer Betrieb", text: "Aufzug am Rathenauplatz", sDate: "2026-12-01", sTime: "00:00:00", eDate: "2026-12-31", eTime: "23:59:00",
+        affectedStops: { StopLocation: [{ extId: "900023353", name: "Rathenauplatz (Berlin)", lat: 52.6, lon: 13.6 }] } },
       { id: "HIM_2", act: true, head: "Bauarbeiten in Spandau", text: "Umleitung", sDate: "2026-12-01", sTime: "00:00:00", eDate: "2026-12-20", eTime: "23:59:00",
         affectedStops: { StopLocation: [{ extId: "900029999", name: "Rathaus Spandau (Berlin)", lat: 52.535, lon: 13.199 }] } },
       { id: "HIM_3", act: true, head: "Nachtbaustelle", text: "nachts", sDate: "2026-12-01", sTime: "00:00:00", eDate: "2026-12-31", eTime: "23:59:00", dailyStartingAt: "22:00:00", dailyDuration: "PT7H0M" }] });
@@ -68,7 +70,7 @@ test("Störungen: nur Meldungen zu Halten der eigenen Strecke und zur Fahrtzeit,
     const now = Date.parse("2026-12-09T14:30:00Z");
     const trip = { id: "t1", legs: [leg], obs: [{ mm: ["900023352", "900023353", "900023354", "900023355"] }], state: {} };
     const m = await himCheck(env, trip, now);
-    assert.deepEqual(trip.state.him.list.map(x => x.id), ["HIM_1"], "Spandau und Nachtbaustelle passen nicht");
+    assert.deepEqual(trip.state.him.list.map(x => x.id), ["HIM_1"], "Spandau, Nachtbaustelle und der Aufzug unterwegs (nicht am Ein-/Ausstieg) passen nicht");
     assert.equal(trip.state.him.list[0].text, "Bus 249: Verlegung der Haltestelle Friedrich-Hollaender-Platz um die Ecke.");
     assert.match(m.title, /^🚧 Haltestelle verlegt – Bus 249/);
     // 25 Min. später: erneut geprüft, aber keine zweite Mitteilung

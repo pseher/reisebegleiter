@@ -1049,7 +1049,7 @@ function nextCard(n, t) {
       <div><b>${esc(/^\d/.test(n.label) && n.mode && MODE[n.mode] ? `${MODE[n.mode][0]} ${n.label}` : n.label)}</b> ab ${esc(n.station)}${n.dest ? ` <span class="muted">→ ${esc(n.dest)}</span>` : ""}</div>
       ${dirLine(t?.legs?.[n.i])}
       <div class="muted small">${n.cancelled ? `<span class="late">fällt aus</span>` : inMin(n.at)}</div>
-      ${posLine(n.pos, leg)}${occLine(n, leg)}${spLine(n)}
+      ${posLine(n.pos, leg)}${occLine(n, leg)}
       ${!(n.from && !sameStation(n.from.name, n.station)) ? `<div class="stop-pin">${stopBtn(spStop(t?.legs?.[n.i]?.dep), t?.legs?.[n.i])}</div>` : ""}
       ${t && n.kind === "board" && t.phase === "before" && (Date.parse(t.legs[0].dep.rt) - Date.now() < 2 * 3600e3 || accOf(t)?.min) ? accessBox(t) : ""}
       ${n.from && !sameStation(n.from.name, n.station) ? `<div class="walk-box">Zu Fuß von ${esc(cleanStop(n.from.name))} zu ${esc(cleanStop(n.station))} ${walkBtn(n.from, spStop({ name: n.station, lat: n.lat, lon: n.lon, sp: n.sp }))}</div>` : ""}`;
@@ -1484,29 +1484,28 @@ const deinN = l => ({ Bus: "Dein Bus", Tram: "Deine Tram", "U-Bahn": "Deine U-Ba
 const halte = n => (n === 1 ? "1 Halt" : `${n} Halte`);
 // Wo ist das Fahrzeug? (aus dem Fahrtverlauf der VBB-Schnittstelle)
 function posLine(p, l) {
-  if (!p) return "";
-  const est = p.est ? ` <span class="muted">(laut Fahrplan)</span>` : "";
+  if (!p || p.est) return "";   // nur mit Live-Daten – Fahrplan-Schätzungen verwirren eher
   if (p.away != null) {
     if (p.start && p.away > 0) return `<div class="posl small">${ic("clock", "i-in")}<span>${deinN(l)} ist noch nicht unterwegs – Start ${p.start.at ? hm(new Date(p.start.at).toISOString()) : ""} an ${esc(cleanStop(p.start.name))}, dann ${halte(p.away)} bis zu dir.</span></div>`;
     if (p.away <= 0) return "";
-    return `<div class="posl small">${ic("bus", "i-in")}<span><b>${deinN(l)} ist noch ${halte(p.away)} entfernt</b>${p.cur ? ` · gerade ab ${esc(cleanStop(p.cur))}` : ""}${est}</span></div>`;
+    return `<div class="posl small">${ic("bus", "i-in")}<span><b>${deinN(l)} ist noch ${halte(p.away)} entfernt</b></span></div>`;
   }
-  if (p.toGo != null) return `<div class="posl small">${ic("bus", "i-in")}<span>${p.toGo === 1 ? "<b>Nächster Halt: aussteigen</b>" : `<b>Noch ${halte(p.toGo)} bis zum Aussteigen</b>`}${p.nxt && p.toGo > 1 ? ` · nächster Halt ${esc(cleanStop(p.nxt))}` : ""}${est}</span></div>`;
+  if (p.toGo != null) return `<div class="posl small">${ic("bus", "i-in")}<span>${p.toGo === 1 ? "<b>Nächster Halt: aussteigen</b>" : `<b>Noch ${halte(p.toGo)} bis zum Aussteigen</b>`}</span></div>`;
   return "";
 }
 // Auslastung (Prognose der Verkehrsbetriebe)
 const OCC = { L: "wenig los", M: "mittel voll", H: "voll" };
 function occLine(n, l) {
-  if (!n?.occ) return "";
+  if (!n?.occ || n.occ.s === "L") return "";   // „wenig los“ ist keine Nachricht
   const nx = n.occ.s === "H" && n.nx && n.nx.occ !== "H" ? ` · der nächste ${esc(nice(l || { label: n.label, mode: n.mode }))} um ${hm(n.nx.rt)} ist ${n.nx.occ === "L" ? "voraussichtlich leerer" : n.nx.occ === "M" ? "voraussichtlich weniger voll" : "auch eine Möglichkeit"}` : "";
   return `<div class="occl small occ-${n.occ.s}"><span class="occ-dots" aria-hidden="true">${[1, 2, 3].map(k => `<i class="${k <= { L: 1, M: 2, H: 3 }[n.occ.s] ? "on" : ""}"></i>`).join("")}</span><span>Auslastung: <b>${OCC[n.occ.s]}</b>${n.occ.rt ? "" : " <span class=\"muted\">(Prognose)</span>"}${nx}</span></div>`;
 }
 // Kurzfassung für die Karte auf der Startseite
 function posShort(n, l) {
-  const p = n?.pos, v = vehicleOf(l).n, out = [];
+  const p = n?.pos && !n.pos.est ? n.pos : null, v = vehicleOf(l).n, out = [];
   if (p?.away > 0) out.push(p.start ? `${v} startet ${p.start.at ? hm(new Date(p.start.at).toISOString()) : "gleich"} · noch ${halte(p.away)} bis zu dir` : `${v} noch ${halte(p.away)} entfernt`);
   else if (p?.toGo != null) out.push(p.toGo === 1 ? "Nächster Halt: aussteigen" : `Noch ${halte(p.toGo)} bis zum Aussteigen`);
-  if (n?.occ && (n.kind === "board" || n.kind === "change")) out.push(OCC[n.occ.s]);
+  if (n?.occ && n.occ.s !== "L" && (n.kind === "board" || n.kind === "change")) out.push(OCC[n.occ.s]);
   return out.length ? `<div class="jpos">${ic("bus", "i-in")}<span>${esc(out.join(" · "))}</span></div>` : "";
 }
 // Störungen und Baustellen auf der eigenen Strecke (VBB)
@@ -1514,11 +1513,19 @@ let himOpen = null;
 function himCard(t) {
   const list = t.him || [];
   if (!list.length || t.phase === "done") return "";
-  return `<section class="card him-card"><div class="k">${ic("warn", "i-in")} Hinweis${list.length > 1 ? "e" : ""} zu deiner Strecke</div>
-    ${list.map(x => { const k = `${t.id}:${x.id}`, open = himOpen === k;
-      return `<div class="him-i"><button class="link him-h" data-him="${esc(k)}" aria-expanded="${open}"><span class="lbadge">${esc(nice({ label: x.label, mode: t.legs[x.i]?.mode }))}</span> <b>${esc(x.head || x.cat || "Hinweis")}</b></button>
-        ${open ? `<p class="small">${esc(x.text)}</p>` : ""}</div>`; }).join("")}
-    <p class="muted small">Quelle: Verkehrsverbund Berlin-Brandenburg (VBB)</p></section>`;
+  const open = himOpen === t.id;
+  return `<section class="card him-card"><button class="link him-h" data-him="${esc(t.id)}" aria-expanded="${open}">${ic("warn", "i-in")} ${list.length === 1 ? `Hinweis: ${esc(list[0].head || "zu deiner Strecke")}` : `${list.length} Hinweise zu deiner Strecke`}<svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    ${open ? `${list.map(x => `<div class="him-i"><div><span class="lbadge">${esc(nice({ label: x.label, mode: t.legs[x.i]?.mode }))}</span> <b>${esc(x.head || x.cat || "Hinweis")}</b></div><p class="small">${esc(x.text)}</p></div>`).join("")}
+    <p class="muted small">Quelle: Verkehrsverbund Berlin-Brandenburg (VBB)</p>` : ""}</section>`;
+}
+// Halte unterwegs (beim Aufklappen einer Teilstrecke geladen)
+const LEGSTOPS = new Map();
+function legStopsHtml(t, i) {
+  const k = `${t.id}:${i}`, d = LEGSTOPS.get(k);
+  if (!d) { LEGSTOPS.set(k, "…"); api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.stops || []); if (openLeg === k) render(); }).catch(() => LEGSTOPS.set(k, [])); return `<div class="muted">Halte werden geladen …</div>`; }
+  if (d === "…") return `<div class="muted">Halte werden geladen …</div>`;
+  if (!d.length) return "";
+  return `<details class="legstops" open><summary>${d.length === 1 ? "1 Halt" : `${d.length} Halte`} unterwegs</summary><ol>${d.map(x => `<li><span class="ls-t">${hm(x.rt || x.plan)}</span><span>${esc(cleanStop(x.name))}</span></li>`).join("")}</ol></details>`;
 }
 const stopBtn = (st, l) => st && st.lat != null && st.lon != null && isStreet(l) ? `<a class="walk" href="${walkUrl(null, st)}" target="_blank" rel="noopener">${ic("pin", "i-in")} Genaue Haltestelle zeigen</a>` : "";
 const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" target="_blank" rel="noopener">Weg zeigen ${ic("out", "i-in")}</a>`;
@@ -1551,6 +1558,7 @@ function timeline(t) {
         <svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></li>
       ${open ? `<li class="ch-detail"><span></span><span class="ch-r line"></span><div class="detail small">${isStreet(l) && !past ? `${spLine(l.dep)}<div class="stop-pin">${stopBtn(spStop(l.dep), l)}</div>` : ""}
         <div>Ab ${esc(l.dep.name)}: plan ${hm(l.dep.plan)}${l.dep.delay ? `, jetzt ${hm(l.dep.rt)}` : ""}${l.dep.platform ? `, ${esc(platWord(l, l.dep.platform))}` : ""}${!isStreet(l) && l.dep.platformPlan && l.dep.platform !== l.dep.platformPlan ? ` (statt ${esc(l.dep.platformPlan)})` : ""}</div>
+        ${legStopsHtml(t, i)}
         <div>An ${esc(l.arr.name)}: plan ${hm(l.arr.plan)}${l.arr.delay ? `, jetzt ${hm(l.arr.rt)}${l.arr.estimated ? " (geschätzt)" : ""}` : ""}${l.arr.platform ? `, ${esc(platWord(l, l.arr.platform))}` : ""}</div>
         ${[...(l.dep.messages || []), ...(l.arr.messages || []), ...(t.him || []).filter(x => x.i === i).map(x => `${x.head}: ${x.text}`)].slice(0, 4).map(m => `<div class="muted">${esc(m)}</div>`).join("")}
         ${l.live ? "" : `<div class="muted">${l.jid ? (Date.parse(l.dep.rt) < Date.now() ? "Die Bahn liefert zu diesem Zug gerade keine Prognose – angezeigt wird der Fahrplan." : "Noch keine Prognose der Bahn – kommt meist kurz vor der Abfahrt.")

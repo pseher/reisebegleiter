@@ -192,6 +192,24 @@ export function position(stops, fi, ti, now) {
   return { done: true };
 }
 
+// Ein- und Ausstieg dieser Teilstrecke im Fahrtverlauf
+export function legSlice(st, leg, spId) {
+  const dp = Date.parse(leg.from.plan), ap = Date.parse(leg.to.plan);
+  let fi = spId ? st.findIndex(x => x.id === spId && x.depPlan != null && Math.abs(x.depPlan - dp) <= 2 * MIN) : -1;
+  if (fi < 0) fi = st.findIndex(x => near(x, leg.from, dp, "dep"));
+  const ti = fi < 0 ? -1 : st.findIndex((x, j) => j > fi && near(x, leg.to, ap, "arr"));
+  return [fi, ti];
+}
+// Halte unterwegs (zwischen Ein- und Ausstieg) für die aufgeklappte Teilstrecke
+export async function legStops(env, leg, o = {}) {
+  if (!env.VBB_ACCESS_ID || !o.ref || o.refPlan !== leg.from.plan) return null;
+  const jd = await journey(env, o.ref, null).catch(() => null), st = jd?.stops || [];
+  const [fi, ti] = legSlice(st, leg, o.dep?.sp?.id);
+  if (fi < 0 || ti < 0) return null;
+  const iso = ms => (ms == null ? null : new Date(ms).toISOString());
+  return st.slice(fi + 1, ti).map(x => ({ name: x.name, plan: iso(x.arrPlan ?? x.depPlan), rt: iso(x.arrRt ?? x.depRt ?? x.arrPlan ?? x.depPlan), live: x.arrRt != null || x.depRt != null }));
+}
+
 // Teilstrecke über die offizielle VBB-Schnittstelle: Abfahrt, Ankunft, genauer Haltepunkt, Position des Fahrzeugs, Halte dazwischen
 export async function hafasLeg(env, leg, prev = {}, now = Date.now(), cache) {
   if (!env.VBB_ACCESS_ID || !inVBB(leg.from) || Date.now() < PAUSE) return null;
@@ -203,10 +221,7 @@ export async function hafasLeg(env, leg, prev = {}, now = Date.now(), cache) {
     if (!ref) return { dep: { ...first, sp } };
   }
   const jd = await journey(env, ref, cache).catch(() => null);
-  const st = jd?.stops || [], dp = Date.parse(leg.from.plan), ap = Date.parse(leg.to.plan);
-  let fi = sp?.id ? st.findIndex(x => x.id === sp.id && x.depPlan != null && Math.abs(x.depPlan - dp) <= 2 * MIN) : -1;
-  if (fi < 0) fi = st.findIndex(x => near(x, leg.from, dp, "dep"));
-  const ti = fi < 0 ? -1 : st.findIndex((x, j) => j > fi && near(x, leg.to, ap, "arr"));
+  const st = jd?.stops || [], [fi, ti] = legSlice(st, leg, sp?.id);
   if (fi < 0 || ti < 0) return first ? { dep: { ...first, sp }, ref, refPlan: leg.from.plan } : null;
   const F = st[fi], T = st[ti], iso = ms => new Date(ms).toISOString();
   // Voll? Dann die nächste Fahrt derselben Linie in dieselbe Richtung ansehen (eine Abfrage, nur vor dem Einsteigen)

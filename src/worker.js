@@ -1,4 +1,4 @@
-import { hafasSelfTest, hafasProbe } from "./vbbhafas.js";
+import { hafasSelfTest, hafasProbe, legStops } from "./vbbhafas.js";
 import { himCheck } from "./vbbhim.js";
 import { flush, count } from "./stats.js";
 // Reisebegleiter – Worker: Schnittstelle für die App (/api/*) und Überwachung per Cron
@@ -407,6 +407,19 @@ async function api(req, env, url) {
     const id = url.searchParams.get("id") || "", t = Date.parse(url.searchParams.get("time") || "") || Date.now();
     if (!id) return fail(400, "Haltestelle fehlt");
     return json(await stopDepartures(env, { id }, t));
+  }
+  // Halte unterwegs einer Teilstrecke deiner Fahrt (zum Aufklappen im Fahrtverlauf)
+  if (p === "/api/legstops") {
+    const t = await ownTrip(env, dev, url.searchParams.get("trip") || ""), i = +url.searchParams.get("i");
+    const leg = t?.legs?.[i];
+    if (!leg || !Number.isInteger(i)) return fail(404, "Fahrt nicht gefunden");
+    let stops = await legStops(env, leg, t.obs?.[i] || {}).catch(() => null), src = "vbb";
+    if (!stops && (leg.tid || env.MOCK === "1")) {
+      src = "transitous";
+      const a = Date.parse(leg.to.plan);
+      stops = (await tripStops(env, leg.tid || "mock", Date.parse(leg.from.plan)).catch(() => [])).filter(x => Date.parse(x.plan) < a - 30e3).map(x => ({ name: x.name, plan: x.plan, rt: x.rt || x.plan, live: false }));
+    }
+    return json({ stops: (stops || []).slice(0, 60), src: stops ? src : "" });
   }
   if (p === "/api/tripstops") {
     const id = url.searchParams.get("trip") || "", after = Date.parse(url.searchParams.get("after") || "") || Date.now();

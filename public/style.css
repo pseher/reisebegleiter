@@ -970,3 +970,12 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .occ-H .occ-dots i.on { background: var(--risk, #c0392b); }
 .jpos { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 2px 0 4px; color: var(--ink); }
 .jpos .ic { color: var(--accent); flex: 0 0 auto; }
+.him-card .him-h { display: flex; width: 100%; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; padding: 2px 0; }
+.him-card .him-h .ic { color: var(--watch); }
+.him-card .him-h .chev { margin-left: auto; color: var(--muted); }
+.him-card .him-i { margin: 10px 0; }
+.legstops { margin: 6px 0; }
+.legstops summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.legstops ol { list-style: none; margin: 4px 0 0; padding: 0 0 0 4px; border-left: 2px solid var(--line); }
+.legstops li { display: flex; gap: 10px; padding: 2px 0 2px 8px; }
+.legstops .ls-t { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 3em; }

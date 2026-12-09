@@ -41,10 +41,14 @@ export function activeIn(m, a, b) {
 }
 
 // Betrifft die Meldung diese Teilstrecke? Halte der Strecke (Haltestellen-Nummern) oder – ohne Fahrtverlauf – Start/Ziel in der Nähe.
-export function touches(m, route, leg) {
+// Meldungen, die nur am Halt selbst zählen (Aufzug, Rolltreppe, verlegte Haltestelle): nur an deinem Ein- oder Ausstieg zeigen
+const LOCAL = /aufzug|fahrstuhl|fahrtreppe|rolltreppe|verlegt|ersatzhaltestelle|haltestelle .*entf/i;
+export function touches(m, route, leg, ends = []) {
   const stops = arr(m.affectedStops?.StopLocation);
-  if (!stops.length) return true;   // ganze Linie betroffen
-  return stops.some(s => (route.size ? route.has(String(s.extId)) : false) || km(s, leg.from) < 0.3 || km(s, leg.to) < 0.3);
+  if (!stops.length) return !LOCAL.test(`${m.head} ${arr(m.messageCategory)[0]?.name || ""}`);   // ganze Linie betroffen (außer Halt-Meldungen ohne Halt)
+  const atEnd = s => ends.includes(String(s.extId)) || km(s, leg.from) < 0.3 || km(s, leg.to) < 0.3;
+  if (LOCAL.test(`${m.head} ${arr(m.messageCategory)[0]?.name || ""}`)) return stops.some(atEnd);
+  return stops.some(s => (route.size ? route.has(String(s.extId)) : false) || atEnd(s));
 }
 
 // Einmal je Lauf pro Fahrt (höchstens alle 20 Min.), ab 3 Std. vor der Abfahrt bis zur Ankunft.
@@ -65,9 +69,9 @@ export async function himCheck(env, trip, now = Date.now()) {
     const msgs = env.MOCK === "1" ? [{ id: "TEST_1", act: true, head: "Haltestelle verlegt", text: `Testmeldung: Die Haltestelle ${l.to.name} ist wegen Bauarbeiten um 50 m verlegt.`, messageCategory: [{ name: "Baustelle" }] }]
       : await lineMsgs(env, line, berlinParts(a).date).catch(() => null);
     if (!msgs) continue;
-    const route = new Set(trip.obs?.[i]?.mm || []);
+    const mm = trip.obs?.[i]?.mm || [], route = new Set(mm), ends = mm.length ? [mm[0], mm[mm.length - 1]] : [];
     for (const m of msgs) {
-      if (m.act === false || !activeIn(m, a - 15 * MIN, b) || !touches(m, route, l)) continue;
+      if (m.act === false || !activeIn(m, a - 15 * MIN, b) || !touches(m, route, l, ends)) continue;
       if (list.some(x => x.id === m.id)) continue;
       list.push({ i, id: String(m.id || "").slice(0, 60), head: plain(m.head).slice(0, 120), text: plain(m.text).slice(0, 400), cat: plain(arr(m.messageCategory)[0]?.name).slice(0, 40), line });
     }
