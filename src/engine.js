@@ -45,7 +45,7 @@ function stop(leg, o, side) {
   const s = leg[side], ob = o?.[side === "from" ? "dep" : "arr"] || {};
   const plan = T(s.plan), rt = Number.isFinite(T(ob.rt)) ? T(ob.rt) : plan;
   return { eva: s.eva, name: cleanName(s.name), lat: s.lat ?? null, lon: s.lon ?? null, plan, rt, delay: Math.round((rt - plan) / MIN), platformPlan: s.platform || "",
-    platform: ob.pl || s.platform || "", cancelled: !!ob.c, live: !!ob.live, checked: ob.t || null, messages: ob.msgs || [] };
+    platform: ob.pl || s.platform || "", cancelled: !!ob.c, live: !!ob.live, checked: ob.t || null, messages: ob.msgs || [], ...(ob.sp ? { sp: ob.sp } : {}) };
 }
 
 // Ohne eigene Prognose für die Ankunft: Verspätung bei der Abfahrt desselben Zugs mitnehmen
@@ -59,7 +59,7 @@ export function evaluate(trip, now = Date.now()) {
   const legs = trip.legs.map((l, i) => {
     const dep = stop(l, trip.obs?.[i], "from");
     const ob = trip.obs?.[i] || {};
-    return { i, label: l.label, jid: l.jid, mode: l.mode || "", ...(l.walkAlt ? { walkAlt: l.walkAlt } : {}), ...(l.dir ? { dir: l.dir } : {}), live: !!l.jid || !!ob.dep?.live || !!ob.arr?.live, must: !!l.must, abroad: !!l.to.abroad, abroadLive: !!(l.to.abroad && ob.arr?.live), dep, arr: carryDelay(dep, stop(l, trip.obs?.[i], "to")) };
+    return { i, label: l.label, jid: l.jid, mode: l.mode || "", ...(l.walkAlt ? { walkAlt: l.walkAlt } : {}), ...(l.dir ? { dir: l.dir } : {}), live: !!l.jid || !!ob.dep?.live || !!ob.arr?.live, must: !!l.must, ...(ob.pos && now - ob.pos.t < 6 * MIN && !ob.pos.done ? { pos: ob.pos } : {}), abroad: !!l.to.abroad, abroadLive: !!(l.to.abroad && ob.arr?.live), dep, arr: carryDelay(dep, stop(l, trip.obs?.[i], "to")) };
   });
   const n = legs.length, first = legs[0], last = legs[n - 1];
   const transfers = [];
@@ -152,13 +152,13 @@ export function nextStep(v, now = Date.now()) {
       return { i, kind: i === 0 ? "board" : "change", mode: l.mode, at: l.dep.rt, plan: l.dep.plan, delay: l.dep.delay, label: l.label, station: l.dep.name,
         platform: l.dep.platform, platformChanged: !isStreet(l) && !!(l.dep.platformPlan && l.dep.platform && l.dep.platformPlan !== l.dep.platform), platformPlan: l.dep.platformPlan,
         cancelled: l.dep.cancelled, from: i > 0 ? { platform: legs[i - 1].arr.platform, gap: transfers[i - 1]?.gap, name: legs[i - 1].arr.name, lat: legs[i - 1].arr.lat, lon: legs[i - 1].arr.lon } : null,
-        dest: l.arr.name, lat: l.dep.lat, lon: l.dep.lon };
+        dest: l.arr.name, lat: l.dep.lat, lon: l.dep.lon, ...(l.pos?.away != null ? { pos: l.pos } : {}), ...(l.dep.sp ? { sp: l.dep.sp } : {}) };
     }
     if (now < l.arr.rt + MIN) {                            // unterwegs in diesem Zug
       const t = transfers[i];
       const nx = legs[i + 1];
       return { i, depAt: l.dep.rt, kind: t ? "ride-change" : "ride-arrive", at: l.arr.rt, plan: l.arr.plan, delay: l.arr.delay, label: l.label, station: l.arr.name, lat: l.arr.lat, lon: l.arr.lon,
-        platform: l.arr.platform, cancelled: l.arr.cancelled, then: t ? { label: t.toLabel, at: t.depRt, delay: nx.dep.delay, platform: t.depPl, gap: t.gap, station: nx.dep.name, lat: nx.dep.lat, lon: nx.dep.lon,
+        platform: l.arr.platform, cancelled: l.arr.cancelled, ...(l.pos?.toGo != null ? { pos: l.pos } : {}), then: t ? { label: t.toLabel, at: t.depRt, delay: nx.dep.delay, platform: t.depPl, gap: t.gap, station: nx.dep.name, lat: nx.dep.lat, lon: nx.dep.lon,
           platformChanged: !isStreet(nx) && !!(nx.dep.platformPlan && nx.dep.platform && nx.dep.platformPlan !== nx.dep.platform), mode: nx.mode, platformPlan: nx.dep.platformPlan, lost: t.status === "LOST", cancelled: nx.dep.cancelled } : null };
     }
   }

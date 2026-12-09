@@ -7,6 +7,7 @@ import { search as searchStationsSync, byEva } from "./stations.js";
 import * as db from "./db.js";
 import { sendPush } from "./push.js";
 import { busLive, abroadLive } from "./buslive.js";
+import { himCheck } from "./vbbhim.js";
 import { makeDue, refreshWindow } from "./routines.js";
 
 const MIN = 60e3;
@@ -84,10 +85,13 @@ async function inBatches(items, size, fn) { for (let k = 0; k < items.length; k 
 export async function observe(env, checks, now, cache) {
   await inBatches(checks, 6, async c => {
     if (c.side === "bus") {
-      const r = await busLive(env, c.leg, now, cache).catch(e => { console.log("Bus-Echtzeit:", e.message); return {}; });
       const obs = (c.trip.obs ||= []), o = (obs[c.i] ||= {});
-      if (r.dep) o.dep = r.dep;
+      const r = await busLive(env, c.leg, now, cache, o).catch(e => { console.log("Bus-Echtzeit:", e.message); return {}; });
+      if (r.dep) o.dep = r.dep.sp || !o.dep?.sp || o.refPlan !== c.leg.from.plan ? r.dep : { ...r.dep, sp: o.dep.sp };
       if (r.arr) o.arr = r.arr;
+      if (r.ref) { o.ref = r.ref; o.refPlan = r.refPlan; }
+      if (r.pos) o.pos = r.pos; else delete o.pos;
+      if (r.mm) o.mm = r.mm;
       o.bt = now; c.trip._dirty = true;
       return;
     }
@@ -476,6 +480,7 @@ export function pushKind(m) {
   if (/^(✅|↩️)/.test(t)) return "entwarnung";
   if (/^🔀/.test(t)) return "gleis";
   if (/^🚆/.test(t)) return "verspaetung";
+  if (/^🚧/.test(t)) return "stoerung";
   if (/^🎫/.test(t)) return "zugbindung";
   if (/^Gleich /.test(t)) return "aussteigen";
   return "sonst";
@@ -509,6 +514,7 @@ export async function runMonitor(env, now = Date.now()) {
     if (t.state?.win && !t.state.win.picked) await refreshWindow(env, t, now, opts => watchAlts(env, opts, now, +t.legs[0]?.minT || 0, cache)).catch(e => console.log("Zeitfenster:", e.message));
     if (!t.active) { await saveTrip(env, t).catch(() => {}); continue; }
     const { msgs } = await assess(env, t, now, cache);
+    if (!t.state?.follow?.trip) { const hm = await himCheck(env, t, now).catch(e => (console.log("VBB-Störungen:", e.message), null)); if (hm) msgs.push(hm); }
     if (fMsgs.has(t.id)) msgs.unshift(fMsgs.get(t.id));
     // Mitverfolgende (z. B. wer abholt): nur Ausfälle, verpasste/gefährdete Anschlüsse, Entwarnung und eine geänderte Ankunft – keine Umsteige-Hinweise
     if (t.state?.follow?.trip) {
@@ -625,7 +631,7 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   const depKeep = a.kind === "stay" || a.stay || a.cut ? keep + 1 : keep;
   const low = (obj, n) => Object.fromEntries(Object.entries(obj || {}).filter(([i]) => +String(i).replace(/\D/g, "") < n));
   const st = trip.state || {};
-  trip.state = { ...st, tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen
+  trip.state = { ...st, tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null, him: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen
   trip.ends_at = trip.legs[trip.legs.length - 1].to.plan;
   return trip;
 }
@@ -636,7 +642,7 @@ export function undoAdopt(trip) {
   if (!u?.legs?.length || Date.now() - (u.at || 0) > 3 * 3600e3) throw Object.assign(new Error("Hier gibt es nichts mehr zurückzunehmen."), { user: true });
   trip.legs = u.legs; trip.obs = u.obs || [];
   const { undo, ...st } = trip.state;
-  trip.state = { ...st, tr: [], alt: {}, altAt: {}, legC: u.legC || {}, pl: u.pl || {}, rem: u.rem || {}, origArr: u.origArr || undefined, missed: u.missed || null, zbAt: u.zbAt || null, zbWhy: u.zbWhy || null };
+  trip.state = { ...st, tr: [], alt: {}, altAt: {}, legC: u.legC || {}, pl: u.pl || {}, rem: u.rem || {}, origArr: u.origArr || undefined, missed: u.missed || null, zbAt: u.zbAt || null, zbWhy: u.zbWhy || null, him: null };
   trip.ends_at = trip.legs[trip.legs.length - 1].to.plan;
   return trip;
 }

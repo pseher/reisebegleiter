@@ -5,7 +5,7 @@ import { count } from "./stats.js";
 // 3. Rückfall: VBB-Auskunft über v6.vbb.transport.rest (Gemeinschaftsdienst, ohne Garantie).
 import { motisGet, stopsNear, stopDepartures } from "./routing.js";
 import { byEva } from "./stations.js";
-import { hafasOne } from "./vbbhafas.js";
+import { hafasOne, hafasLeg } from "./vbbhafas.js";
 
 const MIN = 60e3;
 const fold = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]/g, "");
@@ -69,21 +69,28 @@ async function vbbOne(env, s, label, kind, cache) {
 }
 
 // Ergebnis im Format der Beobachtungen (trip.obs[i]): { dep: {rt, c, live, t}, arr: {...} }
-export async function busLive(env, leg, now, cache = new Map()) {
+export async function busLive(env, leg, now, cache = new Map(), prev = {}) {
   if (env.MOCK === "1") {   // Testdaten: Bus 2 Min. später
     const sh = iso => new Date(Date.parse(iso) + 2 * MIN).toISOString();
-    return { dep: { rt: sh(leg.from.plan), c: false, live: true, t: now, src: "test" }, arr: { rt: sh(leg.to.plan), c: false, live: true, t: now, src: "test" } };
+    const d = Date.parse(sh(leg.from.plan)), a = Date.parse(sh(leg.to.plan));
+    const pos = now < d ? { away: Math.max(1, Math.min(5, Math.ceil((d - now) / (2 * MIN)))), cur: "Testplatz", nxt: "Probestraße", est: false, t: now } : now < a ? { toGo: Math.max(1, Math.ceil((a - now) / (2 * MIN))), cur: "Testplatz", nxt: "Probestraße", est: false, t: now } : null;
+    return { dep: { rt: sh(leg.from.plan), c: false, live: true, t: now, src: "test", pl: "Pos. 3", sp: { id: "300000", lat: (leg.from.lat ?? 52.5) + 0.0004, lon: leg.from.lon ?? 13.4, d: "Bushalt Testplatz vor Probestraße Position 3" } },
+      arr: { rt: sh(leg.to.plan), c: false, live: true, t: now, src: "test" }, ...(pos ? { pos } : {}) };
   }
-  const m = await viaMotis(env, leg).catch(() => null);
+  // Berlin/Brandenburg: zuerst die offizielle VBB-Schnittstelle (Fahrtverlauf: Abfahrt, Ankunft, Haltepunkt, Position) – erst mit VBB_HAFAS_LIVE=1
+  const useH = env.VBB_ACCESS_ID && env.VBB_HAFAS_LIVE === "1";
+  const h = useH ? await hafasLeg(env, leg, prev, now, cache).catch(e => (console.log("VBB-Fahrt:", e.message), null)) : null;
   const out = {};
+  if (h?.ref) Object.assign(out, { ref: h.ref, refPlan: h.refPlan });
+  if (h?.pos) out.pos = h.pos;
+  if (h?.mm?.length) out.mm = h.mm;
+  const m = h?.dep && h?.arr ? null : await viaMotis(env, leg).catch(() => null);
   for (const [side, s] of [["dep", leg.from], ["arr", leg.to]]) {
-    let x = m?.[side] && m.live ? { ...m[side], live: true, src: "transitous" } : null;
-    // offizielle VBB-Schnittstelle (wenn freigeschaltet), sonst der Gemeinschaftsdienst
-    // (für echte Fahrten erst mit VBB_HAFAS_LIVE=1 – solange nur das Testsystem freigeschaltet ist, läuft nur der Selbsttest)
-    if (!x && env.VBB_ACCESS_ID && env.VBB_HAFAS_LIVE === "1") { const v = await hafasOne(env, s, leg.label, side, cache).catch(() => null); if (v) x = { ...v, src: "vbb_api" }; }
+    let x = h?.[side] ? { ...h[side], src: "vbb_api" } : m?.[side] && m.live ? { ...m[side], live: true, src: "transitous" } : null;
+    if (!x && useH) { const v = await hafasOne(env, s, leg.label, side, cache).catch(() => null); if (v) x = { ...v, src: "vbb_api" }; }
     if (!x) { const v = await vbbOne(env, s, leg.label, side, cache).catch(() => null); if (v) x = { ...v, src: "vbb" }; }
     if (!x && m?.[side]) x = { ...m[side], live: false, src: "transitous" };
-    if (x) out[side] = { rt: x.rt, c: !!x.cancelled, live: !!x.live, t: now, src: x.src, ...(x.track ? { pl: x.track } : {}) };
+    if (x) out[side] = { rt: x.rt, c: !!x.cancelled, live: !!x.live, t: now, src: x.src, ...(x.track ? { pl: x.track } : {}), ...(side === "dep" && x.sp ? { sp: x.sp } : {}) };
   }
   return out;
 }

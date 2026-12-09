@@ -952,3 +952,13 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .ldir { font-size: 13px; color: var(--muted); margin-left: 6px; }
 .stop-pin:empty { display: none; }
 .stop-pin { margin: 6px 0 2px; }
+
+/* VBB: genauer Haltepunkt, Position des Fahrzeugs, Störungen */
+.spl, .posl { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; }
+.spl { color: var(--muted); }
+.spl .ic, .posl .ic { flex: 0 0 auto; margin-top: 2px; color: var(--accent); }
+.him-card { border-left: 4px solid var(--watch); }
+.him-card .k .ic { color: var(--watch); }
+.him-i { margin: 6px 0; }
+.him-h { text-align: left; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink); text-decoration: none; padding: 2px 0; }
+.him-i p { margin: 4px 0 8px; }

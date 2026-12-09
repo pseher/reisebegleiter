@@ -1,4 +1,5 @@
 import { hafasSelfTest, hafasProbe } from "./vbbhafas.js";
+import { himCheck } from "./vbbhim.js";
 import { flush, count } from "./stats.js";
 // Reisebegleiter – Worker: Schnittstelle für die App (/api/*) und Überwachung per Cron
 import * as db from "./db.js";
@@ -97,7 +98,8 @@ function view(trip, now = Date.now()) {
     .filter(a => Date.parse(a.dep) > Math.max(now, Date.parse(trip.legs[0]?.from?.rt || trip.legs[0]?.from?.plan || 0)))
     .map(a => ({ ...a, zb: hasFV && changesFV(trip.legs, a.legs || []) })) } : null;
   const stuck = st.stuck && now - st.stuck.at < 3 * 3600e3 ? { home: st.stuck.home || [], at: iso(st.stuck.at) } : null;
-  return { id: trip.id, stuck, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(v.legs[v.legs.length - 1].arr.plan), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
+  const him = (st.him?.list || []).filter(x => trip.legs[x.i] && Date.parse(trip.legs[x.i].to.plan) > now - 10 * MIN).map(x => ({ ...x, label: trip.legs[x.i].label }));
+  return { id: trip.id, stuck, him, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(v.legs[v.legs.length - 1].arr.plan), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
     status: v.status, phase: v.phase, title: v.title, sub: v.sub, next: v.next ? { ...v.next, at: iso(v.next.at), plan: iso(v.next.plan), depAt: iso(v.next.depAt), then: v.next.then ? { ...v.next.then, at: iso(v.next.then.at) } : null } : null, zbLifted: v.zbLifted, zbWhy: v.zbWhy, finalDelay: v.finalDelay, current: v.current,
     legs: v.legs.map(l => ({ ...l, dep: { ...l.dep, plan: iso(l.dep.plan), rt: iso(l.dep.rt) }, arr: { ...l.arr, plan: iso(l.arr.plan), rt: iso(l.arr.rt) } })),
     transfers: v.transfers.map((t, k) => ({ ...t, arrRt: iso(t.arrRt), depRt: iso(t.depRt), alt: (st.alt?.[k] || []).map(a => ({ ...a, zb: altZb(a, k) })), altChecked: !!st.altAt?.[k] })) };
@@ -507,7 +509,7 @@ async function api(req, env, url) {
     countTrip(clean, ["search", "board", "import", "quick", "fav", "share"].includes(b.src) ? b.src : "other");
     const now = Date.now(), cache = new Map();
     // Erste Prüfung darf das Anlegen nicht scheitern lassen – sonst ist die Reise da, die App meldet aber einen Fehler
-    try { await observe(env, dueChecks(trip, now, true).slice(0, 8), now, cache); await assess(env, trip, now, cache); }
+    try { await observe(env, dueChecks(trip, now, true).slice(0, 8), now, cache); await assess(env, trip, now, cache); await himCheck(env, trip, now); }
     catch (e) { console.log("Erste Prüfung:", e.message); }
     // Meldungen beginnen mit dem ersten Cron-Lauf – auch für Gleiswechsel oder Zugbindung, die schon beim Anlegen bestehen
     trip.state = { ...trip.state, rem: {}, start: null, pl: {}, zb: false };
@@ -1250,7 +1252,9 @@ export default {
     const off = notAus(env);
     if (off.has("ueberwachung") || off.has("alles")) { console.log("Notschalter: Überwachung aus"); return; }
     ctx.waitUntil(runMonitor(env).then(r => console.log("Lauf:", JSON.stringify(r))).catch(e => console.log("Cron-Fehler:", e.stack || e.message)));
-    if (env.VBB_ACCESS_ID) ctx.waitUntil(db.opsGet(env, "vbbprobe").then(async w => { if (!w?.want) return; await db.opsSet(env, "vbbprobe", { want: false, result: await hafasProbe(env, w) }); await flush(env); }).catch(e => console.log("VBB-Sonde:", e.message)));
+    if (env.VBB_ACCESS_ID) ctx.waitUntil(db.opsGet(env, "vbbprobe").then(async w => { if (!w?.want) return; const result = await hafasProbe(env, w);
+      if (w.trip) { const t = (await db.activeTrips(env)).find(x => x.id === w.trip); if (t) { const c = { ...structuredClone(t), state: {} }; result.him = await himCheck(env, c, Date.now()).catch(e => ({ err: e.message })); result.himList = c.state?.him?.list; } }
+      await db.opsSet(env, "vbbprobe", { want: false, result }); await flush(env); }).catch(e => console.log("VBB-Sonde:", e.message)));
     ctx.waitUntil(healthCheck(env, (title, body) => notifyOps(env, title, body)).catch(e => console.log("Server-Prüfung:", e.message)));
   },
 };

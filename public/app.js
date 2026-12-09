@@ -1048,11 +1048,13 @@ function nextCard(n, t) {
       <div><b>${esc(/^\d/.test(n.label) && n.mode && MODE[n.mode] ? `${MODE[n.mode][0]} ${n.label}` : n.label)}</b> ab ${esc(n.station)}${n.dest ? ` <span class="muted">→ ${esc(n.dest)}</span>` : ""}</div>
       ${dirLine(t?.legs?.[n.i])}
       <div class="muted small">${n.cancelled ? `<span class="late">fällt aus</span>` : inMin(n.at)}</div>
-      ${!(n.from && !sameStation(n.from.name, n.station)) ? `<div class="stop-pin">${stopBtn(t?.legs?.[n.i]?.dep, t?.legs?.[n.i])}</div>` : ""}
+      ${posLine(n.pos, leg)}${spLine(n)}
+      ${!(n.from && !sameStation(n.from.name, n.station)) ? `<div class="stop-pin">${stopBtn(spStop(t?.legs?.[n.i]?.dep), t?.legs?.[n.i])}</div>` : ""}
       ${t && n.kind === "board" && t.phase === "before" && (Date.parse(t.legs[0].dep.rt) - Date.now() < 2 * 3600e3 || accOf(t)?.min) ? accessBox(t) : ""}
-      ${n.from && !sameStation(n.from.name, n.station) ? `<div class="walk-box">Zu Fuß von ${esc(cleanStop(n.from.name))} zu ${esc(cleanStop(n.station))} ${walkBtn(n.from, { name: n.station, lat: n.lat, lon: n.lon })}</div>` : ""}`;
+      ${n.from && !sameStation(n.from.name, n.station) ? `<div class="walk-box">Zu Fuß von ${esc(cleanStop(n.from.name))} zu ${esc(cleanStop(n.station))} ${walkBtn(n.from, spStop({ name: n.station, lat: n.lat, lon: n.lon, sp: n.sp }))}</div>` : ""}`;
   else body = `<div class="big">${hm(n.at)} ${gl(n.platform, n)}</div>${lateLine(n.delay, n.plan)}
-      <div>${n.kind === "ride-change" ? "Aussteigen in" : "Ankunft in"} <b>${esc(cleanStop(n.station))}</b>${n.platform ? "" : ""}</div>
+      <div>${n.kind === "ride-change" ? "Aussteigen in" : "Ankunft in"} <b>${esc(cleanStop(n.station))}</b></div>
+      ${posLine(n.pos, leg)}
       ${n.then && n.then.station && !sameStation(n.then.station, n.station) ? `<div class="walk-box">Danach zu Fuß zu ${esc(cleanStop(n.then.station))} ${walkBtn({ name: n.station, lat: n.lat, lon: n.lon }, { name: n.then.station, lat: n.then.lat, lon: n.then.lon })}</div>` : ""}
       ${n.then ? (n.then.lost ? `<div class="muted small">${inMin(n.at)}</div>`
         : thenBox(n, t)) : `<div class="muted small">${inMin(n.at)}</div>`}`;
@@ -1474,6 +1476,34 @@ async function loadRides() {
   if (any) render();
 }
 // Genau dieser Haltepunkt (an Kreuzungen gibt es oft mehrere – je Richtung einen): Karte mit Weg dorthin
+// genauer Haltepunkt laut VBB (Koordinate + Beschreibung, z. B. „Bushalt Hardenbergplatz hinter Hardenbergstraße Position 10“)
+const spStop = st => (st?.sp?.lat != null && st?.sp?.lon != null ? { ...st, lat: st.sp.lat, lon: st.sp.lon } : st);
+const spLine = st => (st?.sp?.d ? `<div class="spl small">${ic("pin", "i-in")}<span>${esc(st.sp.d.replace(/\s*Position\s+(\S+)\s*$/i, " · Steig $1"))}</span></div>` : "");
+const deinN = l => ({ Bus: "Dein Bus", Tram: "Deine Tram", "U-Bahn": "Deine U-Bahn", "Fähre": "Deine Fähre" }[vehicleOf(l).n] || "Dein Zug");
+const halte = n => (n === 1 ? "1 Halt" : `${n} Halte`);
+// Wo ist das Fahrzeug? (aus dem Fahrtverlauf der VBB-Schnittstelle)
+function posLine(p, l) {
+  if (!p) return "";
+  const est = p.est ? ` <span class="muted">(laut Fahrplan)</span>` : "";
+  if (p.away != null) {
+    if (p.start && p.away > 0) return `<div class="posl small">${ic("clock", "i-in")}<span>${deinN(l)} ist noch nicht unterwegs – Start ${p.start.at ? hm(new Date(p.start.at).toISOString()) : ""} an ${esc(cleanStop(p.start.name))}, dann ${halte(p.away)} bis zu dir.</span></div>`;
+    if (p.away <= 0) return "";
+    return `<div class="posl small">${ic("bus", "i-in")}<span><b>${deinN(l)} ist noch ${halte(p.away)} entfernt</b>${p.cur ? ` · gerade ab ${esc(cleanStop(p.cur))}` : ""}${est}</span></div>`;
+  }
+  if (p.toGo != null) return `<div class="posl small">${ic("bus", "i-in")}<span>${p.toGo === 1 ? "<b>Nächster Halt: aussteigen</b>" : `<b>Noch ${halte(p.toGo)} bis zum Aussteigen</b>`}${p.nxt && p.toGo > 1 ? ` · nächster Halt ${esc(cleanStop(p.nxt))}` : ""}${est}</span></div>`;
+  return "";
+}
+// Störungen und Baustellen auf der eigenen Strecke (VBB)
+let himOpen = null;
+function himCard(t) {
+  const list = t.him || [];
+  if (!list.length || t.phase === "done") return "";
+  return `<section class="card him-card"><div class="k">${ic("warn", "i-in")} Hinweis${list.length > 1 ? "e" : ""} zu deiner Strecke</div>
+    ${list.map(x => { const k = `${t.id}:${x.id}`, open = himOpen === k;
+      return `<div class="him-i"><button class="link him-h" data-him="${esc(k)}" aria-expanded="${open}"><span class="lbadge">${esc(nice({ label: x.label, mode: t.legs[x.i]?.mode }))}</span> <b>${esc(x.head || x.cat || "Hinweis")}</b></button>
+        ${open ? `<p class="small">${esc(x.text)}</p>` : ""}</div>`; }).join("")}
+    <p class="muted small">Quelle: VBB-Fahrinfo</p></section>`;
+}
 const stopBtn = (st, l) => st && st.lat != null && st.lon != null && isStreet(l) ? `<a class="walk" href="${walkUrl(null, st)}" target="_blank" rel="noopener">${ic("pin", "i-in")} Genaue Haltestelle zeigen</a>` : "";
 const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" target="_blank" rel="noopener">Weg zeigen ${ic("out", "i-in")}</a>`;
 
@@ -1503,10 +1533,10 @@ function timeline(t) {
       <li class="ch-ride"><span></span><span class="ch-r line"></span><button class="ch-b" data-leg="${t.id}:${i}" aria-expanded="${open}">
         <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">Richtung ${esc(cleanStop(l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">fällt aus</span>` : ""}${l.live ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}
         <svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></li>
-      ${open ? `<li class="ch-detail"><span></span><span class="ch-r line"></span><div class="detail small">${isStreet(l) && !past ? `<div class="stop-pin">${stopBtn(l.dep, l)}</div>` : ""}
+      ${open ? `<li class="ch-detail"><span></span><span class="ch-r line"></span><div class="detail small">${isStreet(l) && !past ? `${spLine(l.dep)}<div class="stop-pin">${stopBtn(spStop(l.dep), l)}</div>` : ""}
         <div>Ab ${esc(l.dep.name)}: plan ${hm(l.dep.plan)}${l.dep.delay ? `, jetzt ${hm(l.dep.rt)}` : ""}${l.dep.platform ? `, ${esc(platWord(l, l.dep.platform))}` : ""}${!isStreet(l) && l.dep.platformPlan && l.dep.platform !== l.dep.platformPlan ? ` (statt ${esc(l.dep.platformPlan)})` : ""}</div>
         <div>An ${esc(l.arr.name)}: plan ${hm(l.arr.plan)}${l.arr.delay ? `, jetzt ${hm(l.arr.rt)}${l.arr.estimated ? " (geschätzt)" : ""}` : ""}${l.arr.platform ? `, ${esc(platWord(l, l.arr.platform))}` : ""}</div>
-        ${[...(l.dep.messages || []), ...(l.arr.messages || [])].slice(0, 3).map(m => `<div class="muted">${esc(m)}</div>`).join("")}
+        ${[...(l.dep.messages || []), ...(l.arr.messages || []), ...(t.him || []).filter(x => x.i === i).map(x => `${x.head}: ${x.text}`)].slice(0, 4).map(m => `<div class="muted">${esc(m)}</div>`).join("")}
         ${l.live ? "" : `<div class="muted">${l.jid ? (Date.parse(l.dep.rt) < Date.now() ? "Die Bahn liefert zu diesem Zug gerade keine Prognose – angezeigt wird der Fahrplan." : "Noch keine Prognose der Bahn – kommt meist kurz vor der Abfahrt.")
           : isTrain(l) ? "Zu diesem Zug habe ich (noch) keine Live-Daten der Bahn – angezeigt wird der Fahrplan. Ich versuche es weiter."
           : Date.parse(l.dep.rt) < Date.now() ? "Für diese Fahrt liefert der Verkehrsbetrieb keine Live-Zeiten – angezeigt wird der Fahrplan."
@@ -1581,6 +1611,7 @@ function renderTrip(t, many) {
     ${t.canUndo ? `<div class="banner info small row" style="align-items:center"><span style="flex:3">Du fährst jetzt mit ${esc(t.legs.map(l => nice(l)).join(" → "))}.${t.ticket === "spar" && !t.zbLifted && t.undoZb ? " Achtung: Dein Sparpreis gilt hier evtl. nicht, solange die Zugbindung nicht aufgehoben ist." : ""}</span><button class="chip" data-undo="${t.id}" style="flex:0 0 auto">Zurück zum alten Plan</button></div>` : ""}
     ${t.rnote ? `<div class="banner info small">${ic("repeat", "i-in")} ${esc(t.rnote)}</div>` : ""}
     ${t.follow === true || SK ? "" : nextCard(t.next, t)}
+    ${SK ? "" : himCard(t)}
     ${fbTripCard(t)}
     ${t.phase === "before" ? retCard(RET?.tripId === t.id) : ""}
     ${t.follow === true || SK ? "" : optionsBlock(t)}
@@ -1598,6 +1629,7 @@ function renderTrip(t, many) {
     <button class="btn sec mini center" data-go="add">${ic("plus", "i-in")} Weitere Fahrt hinzufügen</button>`;
   $app.querySelector("[data-list]")?.addEventListener("click", () => { openId = null; sheetId = null; render(); scrollTo(0, 0); });
   $app.querySelectorAll("[data-cmp]").forEach(b => b.onclick = () => { openCmp = openCmp === b.dataset.cmp ? null : b.dataset.cmp; render(); });
+  $app.querySelectorAll("[data-him]").forEach(b => b.onclick = () => { himOpen = himOpen === b.dataset.him ? null : b.dataset.him; render(); });
   $app.querySelectorAll("[data-selfopen]").forEach(b => b.onclick = () => { SELF_OPEN = b.dataset.selfopen; render(); });
   $app.querySelectorAll("[data-pball]").forEach(b => b.onclick = () => { PB_ALL = PB_ALL === b.dataset.pball ? null : b.dataset.pball; render(); });
   $app.querySelectorAll("[data-leg]").forEach(b => b.onclick = () => { openLeg = openLeg === b.dataset.leg ? null : b.dataset.leg; render(); });

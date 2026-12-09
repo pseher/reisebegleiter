@@ -51,6 +51,11 @@ export async function hafasGet(env, service, params) {
 }
 export const hafasLast = () => LAST;
 const arr = x => (Array.isArray(x) ? x : x ? [x] : []);
+// Hinweise am Halt (z. B. Nd = „Bushalt Hardenbergplatz hinter Hardenbergstraße Position 10“)
+const noteOf = (x, ...keys) => { const n = arr(x?.Notes?.Note); for (const k of keys) { const v = n.find(y => y.key === k)?.value; if (v) return String(v).replace(/\s+/g, " ").trim().slice(0, 120); } return ""; };
+// Haltestellen-Nummer (900…) aus der DHID „de:11000:900023201::5“ bzw. mainMastExtId
+const mmOf = x => String(x?.mainMastExtId || (arr(x?.altId).join(" ").match(/:(9\d{8})(?=:|\s|$)/) || [])[1] || (/^9\d{8}$/.test(String(x?.extId || "")) ? x.extId : ""));
+const km = (a, b) => (a?.lat == null || b?.lat == null ? Infinity : Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(a.lat * Math.PI / 180)));
 
 export async function nearbyStops(env, lat, lon) {
   const d = await hafasGet(env, "location.nearbystops", { originCoordLat: lat, originCoordLong: lon, r: 400, maxNo: 6, type: "S" });
@@ -63,7 +68,8 @@ export async function board(env, id, kind, fromMs, minutes = 20) {
   return arr(kind === "dep" ? d?.Departure : d?.Arrival).map(x => ({
     line: x.ProductAtStop?.line || x.ProductAtStop?.name || x.name || "", name: x.name || "",
     plan: berlinMs(x.date, x.time), rt: x.rtTime ? berlinMs(x.rtDate || x.date, x.rtTime) : null,
-    cancelled: !!x.cancelled, track: x.rtTrack || x.track || x.platform?.text || "", dir: x.direction || "", ref: x.JourneyDetailRef?.ref || "" }));
+    cancelled: !!x.cancelled, track: x.rtTrack || x.track || x.platform?.text || "", dir: x.direction || "", ref: x.JourneyDetailRef?.ref || "",
+    sp: x.stopExtId ? { id: String(x.stopExtId), lat: x.lat ?? null, lon: x.lon ?? null, d: noteOf(x, "Nd", "BN") } : null, mm: String(x.mainMastExtId || "") }));
 }
 
 // Wie vbbOne: Abfahrt/Ankunft derselben Linie zur geplanten Zeit an der Haltestelle
@@ -83,7 +89,7 @@ export async function hafasOne(env, s, label, kind, cache) {
   for (const id of ids.slice(0, 2)) {
     const list = await board(env, id, kind, plan - 5 * MIN, 20);
     const hit = list.find(x => (lineOf(x.line) === ln || lineOf(x.name) === ln) && Math.abs(x.plan - plan) < 1.5 * MIN);
-    if (hit) return { plan: new Date(hit.plan).toISOString(), rt: new Date(hit.rt ?? hit.plan).toISOString(), cancelled: hit.cancelled, live: hit.rt != null || hit.cancelled, track: hit.track };
+    if (hit) return { plan: new Date(hit.plan).toISOString(), rt: new Date(hit.rt ?? hit.plan).toISOString(), cancelled: hit.cancelled, live: hit.rt != null || hit.cancelled, track: hit.track, ref: hit.ref, sp: hit.sp, mm: hit.mm };
   }
   return null;
 }
@@ -108,6 +114,58 @@ export async function hafasSelfTest(env) {
 // Sonde für die Entwicklung: echte Beispielantworten (gekürzt, ohne Schlüssel) in rb_ops „vbbprobe“ ablegen.
 // Auslöser: rb_ops „vbbprobe“ = {"want":true} (per SQL), der Prüflauf erledigt ihn einmalig.
 const cut = (x, n = 2500) => { const t = JSON.stringify(x ?? null); return t.length > n ? t.slice(0, n) + "…" : t; };
+// Fahrtverlauf einer Fahrt: alle Halte mit Plan- und Echtzeit
+export async function journey(env, ref, cache) {
+  const key = `vbbjd|${ref}`;
+  if (cache?.has(key)) return cache.get(key);
+  const d = await hafasGet(env, "journeyDetail", { id: ref });
+  const t = (date, time) => (time ? berlinMs(date, time) : null);
+  const stops = arr(d?.Stops?.Stop).map(x => ({ id: String(x.extId || ""), mm: mmOf(x), name: x.name || "", lat: x.lat ?? null, lon: x.lon ?? null,
+    arrPlan: t(x.arrDate, x.arrTime), arrRt: t(x.rtArrDate || x.arrDate, x.rtArrTime), depPlan: t(x.depDate, x.depTime), depRt: t(x.rtDepDate || x.depDate, x.rtDepTime),
+    arrC: !!(x.arrCancelled || x.cancelled), depC: !!(x.depCancelled || x.cancelled), track: x.rtDepTrack || x.depTrack || x.rtArrTrack || x.arrTrack || "", d: noteOf(x, "Nd", "BN") }));
+  const out = d ? { stops, cancelled: !!d.cancelled } : null;
+  cache?.set(key, out);
+  return out;
+}
+const near = (x, s, plan, kind) => { const p = kind === "dep" ? x.depPlan : x.arrPlan;
+  return p != null && Math.abs(p - plan) <= 2 * MIN && (km(x, s) < 0.5 || (fold(s.name) && fold(x.name).startsWith(fold(s.name).slice(0, 8)))); };
+const whenAt = x => x.depRt ?? x.depPlan ?? x.arrRt ?? x.arrPlan;
+// Wo ist das Fahrzeug? Letzter Halt, den es schon verlassen hat (k), gemessen an deinem Einstieg (fi) und Ausstieg (ti)
+export function position(stops, fi, ti, now) {
+  let k = -1;
+  for (let j = 0; j < stops.length; j++) { const w = whenAt(stops[j]); if (w != null && w <= now) k = j; else if (w != null) break; }
+  const live = k >= 0 && (stops[k].depRt != null || stops[k].arrRt != null);
+  if (k < fi) return { away: fi - k - (k < 0 ? 1 : 0), cur: k >= 0 ? stops[k].name : "", nxt: stops[k + 1]?.name || "", start: k < 0 ? { name: stops[0]?.name || "", at: whenAt(stops[0] || {}) } : null, est: !live };
+  if (k < ti) return { toGo: ti - k, cur: stops[k].name, nxt: stops[k + 1]?.name || "", est: !live };
+  return { done: true };
+}
+
+// Teilstrecke über die offizielle VBB-Schnittstelle: Abfahrt, Ankunft, genauer Haltepunkt, Position des Fahrzeugs, Halte dazwischen
+export async function hafasLeg(env, leg, prev = {}, now = Date.now(), cache) {
+  if (!env.VBB_ACCESS_ID || !inVBB(leg.from) || Date.now() < PAUSE) return null;
+  let ref = prev.refPlan === leg.from.plan ? prev.ref : "", sp = ref ? prev.dep?.sp || null : null, first = null;
+  if (!ref) {
+    first = await hafasOne(env, leg.from, leg.label, "dep", cache).catch(() => null);
+    if (!first) return null;
+    sp = first.sp || null; ref = first.ref || "";
+    if (!ref) return { dep: { ...first, sp } };
+  }
+  const jd = await journey(env, ref, cache).catch(() => null);
+  const st = jd?.stops || [], dp = Date.parse(leg.from.plan), ap = Date.parse(leg.to.plan);
+  let fi = sp?.id ? st.findIndex(x => x.id === sp.id && x.depPlan != null && Math.abs(x.depPlan - dp) <= 2 * MIN) : -1;
+  if (fi < 0) fi = st.findIndex(x => near(x, leg.from, dp, "dep"));
+  const ti = fi < 0 ? -1 : st.findIndex((x, j) => j > fi && near(x, leg.to, ap, "arr"));
+  if (fi < 0 || ti < 0) return first ? { dep: { ...first, sp }, ref, refPlan: leg.from.plan } : null;
+  const F = st[fi], T = st[ti], iso = ms => new Date(ms).toISOString();
+  return {
+    dep: { plan: iso(F.depPlan), rt: iso(F.depRt ?? F.depPlan), cancelled: F.depC || jd.cancelled, live: F.depRt != null || F.depC, track: F.track || first?.track || "",
+      sp: { id: F.id, lat: F.lat ?? sp?.lat ?? null, lon: F.lon ?? sp?.lon ?? null, d: F.d || sp?.d || "" } },
+    arr: { plan: iso(T.arrPlan), rt: iso(T.arrRt ?? T.arrPlan), cancelled: T.arrC || jd.cancelled, live: T.arrRt != null || T.arrC, track: T.track || "" },
+    ref, refPlan: leg.from.plan, pos: { ...position(st, fi, ti, now), t: now },
+    mm: [...new Set(st.slice(fi, ti + 1).map(x => x.mm).filter(Boolean))].slice(0, 80),
+  };
+}
+
 export async function hafasProbe(env, want = {}) {
   const lat = want.lat || 52.5068, lon = want.lon || 13.3325, out = { at: new Date().toISOString(), base: String(env.VBB_HAFAS_URL || HAFAS_DEMO).replace(/^https:\/\//, "") };
   const near = await hafasGet(env, "location.nearbystops", { originCoordLat: lat, originCoordLong: lon, r: 300, maxNo: 8, type: "S" });
@@ -135,6 +193,16 @@ export async function hafasProbe(env, want = {}) {
   }
   const him2 = id ? await hafasGet(env, "himsearch", { stops: id, dateB: berlinParts(Date.now()).date, dateE: berlinParts(Date.now()).date }) : null;
   out.himStopCount = arr(him2?.Message).length; out.himStop = cut(arr(him2?.Message).slice(0, 1), 2000);
+  // Probelauf wie in der App: eine echte Busfahrt ab hier, 3 Halte weiter
+  if (want.leg !== false && ref) {
+    const j = await journey(env, ref, null), st = j?.stops || [], fi = st.findIndex(x => x.id === String(bus?.stopExtId)), ti = fi >= 0 ? Math.min(st.length - 1, fi + 3) : -1;
+    if (fi >= 0 && ti > fi) {
+      const iso = ms => new Date(ms).toISOString();
+      const leg = { label: `Bus ${bus.ProductAtStop?.line || bus.name}`, from: { name: st[fi].name, lat: lat, lon: lon, plan: iso(st[fi].depPlan) }, to: { name: st[ti].name, lat: st[ti].lat, lon: st[ti].lon, plan: iso(st[ti].arrPlan) } };
+      const r = await hafasLeg(env, leg, {}, Date.now(), new Map()).catch(e => ({ err: e.message }));
+      out.leg = cut({ leg: { label: leg.label, from: leg.from.name, dep: leg.from.plan, to: leg.to.name }, dep: r?.dep, arr: r?.arr, pos: r?.pos, mm: r?.mm?.length, err: r?.err }, 2500);
+    }
+  }
   out.last = LAST;
   return out;
 }

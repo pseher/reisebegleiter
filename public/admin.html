@@ -117,7 +117,7 @@
         </div>`;
 
       // ---- 4. Bringt die App etwas?
-      const kinds = [["gefaehrdet", "Anschluss gefährdet"], ["verpasst", "Anschluss verpasst"], ["ausfall", "Ausfall"], ["verspaetung", "Start verspätet"], ["gleis", "Gleiswechsel"], ["entwarnung", "Entwarnung"], ["aussteigen", "Gleich aussteigen"], ["zugbindung", "Zugbindung aufgehoben"], ["regel", "Regelmäßige Fahrt"]];
+      const kinds = [["gefaehrdet", "Anschluss gefährdet"], ["verpasst", "Anschluss verpasst"], ["ausfall", "Ausfall"], ["verspaetung", "Start verspätet"], ["gleis", "Gleiswechsel"], ["entwarnung", "Entwarnung"], ["aussteigen", "Gleich aussteigen"], ["zugbindung", "Zugbindung aufgehoben"], ["stoerung", "Störung auf der Strecke"], ["regel", "Regelmäßige Fahrt"]];
       const leadN = S(W, "lead_n"), lead = leadN ? Math.round(S(W, "lead_sum") / leadN) : null;
       const benefit = `<h2 class="sec">Nutzen</h2><p class="sec-sub">Wie oft die App gewarnt und geholfen hat (letzte 7 Tage).</p>
         <div class="kpis">
