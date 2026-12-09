@@ -59,7 +59,7 @@ const km = (a, b) => (a?.lat == null || b?.lat == null ? Infinity : Math.hypot((
 
 export async function nearbyStops(env, lat, lon) {
   const d = await hafasGet(env, "location.nearbystops", { originCoordLat: lat, originCoordLong: lon, r: 400, maxNo: 6, type: "S" });
-  return arr(d?.stopLocationOrCoordLocation).map(x => x.StopLocation).filter(Boolean).map(s => ({ id: s.extId || s.id, name: s.name, lat: s.lat, lon: s.lon, dist: s.dist }));
+  return arr(d?.stopLocationOrCoordLocation).map(x => x.StopLocation).filter(Boolean).map(s => ({ id: s.extId || s.id, mm: mmOf(s), name: s.name, lat: s.lat, lon: s.lon, dist: s.dist }));
 }
 
 export async function board(env, id, kind, fromMs, minutes = 20) {
@@ -73,22 +73,28 @@ export async function board(env, id, kind, fromMs, minutes = 20) {
 }
 
 // Wie vbbOne: Abfahrt/Ankunft derselben Linie zur geplanten Zeit an der Haltestelle
-export async function hafasOne(env, s, label, kind, cache) {
+export async function hafasOne(env, s, label, kind, cache, dir = "") {
   if (!env.VBB_ACCESS_ID || !inVBB(s) || Date.now() < PAUSE) return null;
-  const key = `vbbh|${s.lat.toFixed(4)},${s.lon.toFixed(4)}`;
+  // Haltestellen-Nummer (900…) steckt oft schon in der Fahrt (stopId „…de:11000:900003201::10“) – die Tafel der ganzen Haltestelle enthält alle Bahnsteige/Steige
+  const own = (String(s.stopId || "").match(/:(9\d{8})(?=:|$)/) || [])[1];
+  const key = `vbbh|${own || `${s.lat.toFixed(4)},${s.lon.toFixed(4)}`}`;
   let ids = cache?.get(key) || STOPS.get(key);
   if (!ids) {
-    const near = await nearbyStops(env, s.lat, s.lon);
-    if (!near.length) return null;
-    const want = fold(s.name).slice(0, 8);
-    // passende Namen zuerst (an Kreuzungen gibt es mehrere Haltepunkte), dann die nächstgelegenen
-    ids = [...near.filter(x => want && fold(x.name).includes(want)), ...near].map(x => x.id).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 3);
+    if (own) ids = [own];
+    else {
+      const near = await nearbyStops(env, s.lat, s.lon);
+      if (!near.length) return null;
+      const want = fold(String(s.name).replace(/^(S\+U|S|U)\s+/i, "").replace(/^Berlin\s+/i, "")).slice(0, 8);
+      // passende Namen zuerst, dann die nächstgelegenen; je Haltestelle (900…) statt je Haltepunkt
+      ids = [...near.filter(x => want && fold(x.name).includes(want)), ...near].map(x => x.mm || x.id).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 3);
+    }
     cache?.set(key, ids); if (STOPS.size > 2000) STOPS.clear(); STOPS.set(key, ids);
   }
-  const plan = Date.parse(s.plan), ln = lineOf(label);
+  const plan = Date.parse(s.plan), ln = lineOf(label), dk = fold(dir).replace(/berlin$/, "").slice(0, 10);
   for (const id of ids.slice(0, 2)) {
     const list = await board(env, id, kind, plan - 5 * MIN, 20);
-    const hit = list.find(x => (lineOf(x.line) === ln || lineOf(x.name) === ln) && Math.abs(x.plan - plan) < 1.5 * MIN);
+    const hits = list.filter(x => (lineOf(x.line) === ln || lineOf(x.name) === ln) && Math.abs(x.plan - plan) < 1.5 * MIN);
+    const hit = (dk && hits.find(x => fold(x.dir).includes(dk))) || hits[0];
     if (hit) return { plan: new Date(hit.plan).toISOString(), rt: new Date(hit.rt ?? hit.plan).toISOString(), cancelled: hit.cancelled, live: hit.rt != null || hit.cancelled, track: hit.track, ref: hit.ref, sp: hit.sp, mm: hit.mm };
   }
   return null;
@@ -145,7 +151,7 @@ export async function hafasLeg(env, leg, prev = {}, now = Date.now(), cache) {
   if (!env.VBB_ACCESS_ID || !inVBB(leg.from) || Date.now() < PAUSE) return null;
   let ref = prev.refPlan === leg.from.plan ? prev.ref : "", sp = ref ? prev.dep?.sp || null : null, first = null;
   if (!ref) {
-    first = await hafasOne(env, leg.from, leg.label, "dep", cache).catch(() => null);
+    first = await hafasOne(env, leg.from, leg.label, "dep", cache, leg.dir).catch(() => null);
     if (!first) return null;
     sp = first.sp || null; ref = first.ref || "";
     if (!ref) return { dep: { ...first, sp } };

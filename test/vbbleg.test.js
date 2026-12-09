@@ -95,3 +95,17 @@ test("Anzeige: Position und Haltepunkt landen im nächsten Schritt", () => {
   // veraltete Position (älter als 6 Min.) wird nicht angezeigt
   assert.equal(evaluate(trip, now + 7 * 60e3).next.pos, undefined);
 });
+
+test("Große Haltestelle: Tafel über die Haltestellen-Nummer aus der Fahrt, richtige Richtung", async () => {
+  hafasReset(); const orig = globalThis.fetch, calls = [];
+  globalThis.fetch = async url => { const u = new URL(url), svc = u.pathname.split("/").pop(); calls.push(`${svc}?${u.searchParams.get("id") || ""}`);
+    return Response.json({ Departure: [
+      { name: "U5", ProductAtStop: { line: "U5" }, date: "2026-12-09", time: "17:58:00", direction: "U Hauptbahnhof (Berlin)", stopExtId: "300003201", JourneyDetailRef: { ref: "falsch" } },
+      { name: "U5", ProductAtStop: { line: "U5" }, date: "2026-12-09", time: "17:58:00", rtTime: "17:59:00", rtDate: "2026-12-09", direction: "U Hönow (Berlin)", stopExtId: "300003202", track: "2 (U5)", JourneyDetailRef: { ref: "richtig" } }] }); };
+  try {
+    const { hafasOne } = await import("../src/vbbhafas.js");
+    const r = await hafasOne(env, { name: "S+U Berlin Hauptbahnhof", lat: 52.5252, lon: 13.37, plan: "2026-12-09T16:58:00Z", stopId: "de-VBB_de:11000:900003201::10" }, "U 5", "dep", new Map(), "U Hönow (Berlin)");
+    assert.deepEqual(calls, ["departureBoard?900003201"], "keine Umgebungssuche nötig");
+    assert.equal(r.ref, "richtig"); assert.equal(r.rt, "2026-12-09T16:59:00.000Z");
+  } finally { globalThis.fetch = orig; }
+});
