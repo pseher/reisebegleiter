@@ -77,11 +77,13 @@ export function evaluate(trip, now = Date.now()) {
     const own = +trip.legs[i].minT || 0;
     // Zu einem Fernzug oder zu einer anderen Haltestelle braucht man mehr Luft (Wagen suchen, Weg finden)
     const fv = isFV(legs[i]) || isFV(legs[i + 1]);
-    const usual = walk ? Math.max(walk + (fv ? 4 : 2), 4) : Math.max(transferMinutes(a.eva, a.platform, d.eva, d.platform), fv ? 5 : 0);
+    // Stadtverkehr an derselben Haltestelle (Bus ↔ Bus/Tram, mit U-Bahn 1 Min. mehr): wenige Meter – 3 bzw. 4 Min. reichen
+    const local = [legs[i], legs[i + 1]].every(l => /^(BUS|TRAM|SUBWAY|FERRY|TROLLEYBUS|CABLE_CAR)$/i.test(String(l.mode || "")));
+    const localSame = local && !walk && samePlace, street = isStreet(legs[i]) && isStreet(legs[i + 1]);
+    const usual = localSame ? (street ? 3 : 4) : walk ? Math.max(walk + (fv ? 4 : 2), 4) : Math.max(transferMinutes(a.eva, a.platform, d.eva, d.platform), fv ? 5 : 0);
     const need = Math.max(2, own, Math.min(usual, planGap));
     const tightPlan = own > 0 ? planGap < own : planGap < usual + 3;   // schon im Fahrplan knapp → Ausweichmöglichkeiten bereithalten (mit eigener Umstiegszeit: erst darunter)
     // Stadtverkehr (Bus, Tram, U-Bahn): kurze Wege, dichter Takt – kein Zusatzpuffer für „wachsende“ Verspätungen (sonst wird ein passender Umstieg rot)
-    const local = [legs[i], legs[i + 1]].every(l => /^(BUS|TRAM|SUBWAY|FERRY|TROLLEYBUS|CABLE_CAR)$/i.test(String(l.mode || "")));
     const until = Math.max(0, Math.round((a.rt - now) / MIN)), growth = local ? 0 : growthBuffer(until, a.delay), spare = gap - need;
     let status, reason = "";
     const cancel = a.cancelled || d.cancelled || legs[i].dep.cancelled;
@@ -103,9 +105,9 @@ export function evaluate(trip, now = Date.now()) {
     else if (spare < growth && (spare < 0 || a.delay >= 3)) status = "RISK";
     // Ohne Verspätung: nur „knapp“, wenn die Verbindung auch bei der Suche als knapp galt (gleiche Regel wie dort) –
     // sonst zeigt „Passt das so?“ grün und danach die Fahrt gelb
-    else if (spare < growth + 2 && (a.delay >= 3 || planKnapp(gap, walk, own))) status = "WATCH";
+    else if (spare < growth + 2 && (a.delay >= 3 || (localSame ? gap <= usual : planKnapp(gap, walk, own)))) status = "WATCH";
     else status = "OK";
-    transfers.push({ i, at: a.name, eva: a.eva, gap, planGap, tightPlan, need, own, spare, growth, until, status, reason, toMust: !!trip.legs[i + 1].must,
+    transfers.push({ i, at: a.name, eva: a.eva, gap, planGap, tightPlan, need, own, spare, growth, localSame, until, status, reason, toMust: !!trip.legs[i + 1].must,
       fromLabel: legs[i].label, toLabel: legs[i + 1].label, arrPl: a.platform, depPl: d.platform, depAt: d.name, walk, samePlace,
       fromLeg: { mode: legs[i].mode, label: legs[i].label }, toLeg: { mode: legs[i + 1].mode, label: legs[i + 1].label }, depRt: d.rt, arrRt: a.rt });
   }

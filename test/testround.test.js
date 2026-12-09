@@ -50,3 +50,12 @@ test("Meldung schlägt dasselbe vor wie die App: nichts Abgefahrenes, nichts, wa
   const txt = altText(alts, planArr, false, "Bus M19", tr, now);
   assert.match(txt, /mit Bus 115 → U 7/); assert.doesNotMatch(txt, /sitzen bleiben/);
 });
+
+test("Bus ↔ Bus an derselben Haltestelle: 5 Min. sind entspannt, 4 Min. (1 Min. Verspätung) nicht gefährdet", () => {
+  const now = Date.parse("2026-12-09T22:00:00Z"), at = m => new Date(now + m * 60e3).toISOString();
+  const leg = (label, a, b, ma, mb) => ({ label, mode: "BUS", jid: "", from: { name: a, plan: at(ma), lat: 52.47, lon: 13.29 }, to: { name: b, plan: at(mb), lat: 52.47, lon: 13.29 } });
+  const trip = { legs: [leg("Bus 115", "Mansfelder Str.", "Elsterplatz (Berlin)", 15, 22), leg("Bus 110", "Elsterplatz (Berlin)", "Berkaer Str./Breite Str.", 27, 29), leg("Bus 186", "Berkaer Str./Breite Str.", "Sulzaer Str.", 34, 35)],
+    obs: [{}, { dep: { rt: at(27), live: true, t: now }, arr: { rt: at(30), live: true, t: now } }, { dep: { rt: at(34), live: true, t: now } }] };
+  const v = evaluate(trip, now);
+  assert.deepEqual(v.transfers.map(t => [t.gap, t.status]), [[5, "OK"], [4, "OK"]]);
+});
