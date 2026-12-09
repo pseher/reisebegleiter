@@ -1253,6 +1253,8 @@ export default {
     if (off.has("ueberwachung") || off.has("alles")) { console.log("Notschalter: Überwachung aus"); return; }
     ctx.waitUntil(runMonitor(env).then(r => console.log("Lauf:", JSON.stringify(r))).catch(e => console.log("Cron-Fehler:", e.stack || e.message)));
     if (env.VBB_ACCESS_ID) ctx.waitUntil(db.opsGet(env, "vbbprobe").then(async w => { if (!w?.want) return; const result = await hafasProbe(env, w);
+      if (w.conn) { const t0 = Date.now(); const cs = await connections(env, { lat: w.conn.a[0], lon: w.conn.a[1] }, { lat: w.conn.b[0], lon: w.conn.b[1] }, Date.now(), w.conn.min || 0).catch(e => ({ err: e.message }));
+        result.conn = { ms: Date.now() - t0, err: cs.err, n: cs.length, list: Array.isArray(cs) ? cs.slice(0, 4).map(c => `${c.src || "motis"} ${c.dep}→${c.arr} ${c.legs.map(l => `${l.label}${l.walk ? `(+${l.walk}′)` : ""}`).join(" → ")}`) : [] }; }
       if (w.trip) { const t = (await db.activeTrips(env)).find(x => x.id === w.trip); if (t) { const c = { ...structuredClone(t), state: {} }; result.him = await himCheck(env, c, Date.now()).catch(e => ({ err: e.message })); result.himList = c.state?.him?.list; } }
       await db.opsSet(env, "vbbprobe", { want: false, result }); await flush(env); }).catch(e => console.log("VBB-Sonde:", e.message)));
     ctx.waitUntil(healthCheck(env, (title, body) => notifyOps(env, title, body)).catch(e => console.log("Server-Prüfung:", e.message)));
