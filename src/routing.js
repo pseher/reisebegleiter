@@ -5,6 +5,7 @@ import { transitFetch, PUBLIC } from "./transit.js";
 import { board, findJourney, isoBerlin, trainLabel } from "./openboards.js";
 import { nearest, byEva } from "./stations.js";
 import { mockPlan } from "./mock.js";
+import { hafasTrips } from "./vbbhafas.js";
 
 const MIN = 60e3;
 const RAIL = new Set(["RAIL", "HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN"]);
@@ -75,7 +76,15 @@ export async function connections(env, from, to, timeMs, minT = 0, arriveBy = fa
   const a = pointOf(from), b = pointOf(to);
   if (!a || !b) throw new Error("Bahnhof unbekannt");
   const fromEva = a.eva || "", toEva = b.eva || "";
+  // Berlin/Brandenburg (Plan B, Suche ab Standort): zuerst die offizielle VBB-Verbindungssuche – schneller und mit VBB-Echtzeit.
+  // Ohne Flixtrain-Wunsch; Fernverkehr bleibt bei der Bahn-Suche. Keine Treffer oder Fehler → wie bisher über MOTIS.
+  const vbb = env.MOCK !== "1" && !opts.flix && !opts.noVbb && env.VBB_HAFAS_LIVE === "1";
   const search = async mt => {
+    if (vbb) {
+      const v = await hafasTrips(env, a, b, timeMs, mt, arriveBy).catch(e => (console.log("VBB-Suche:", e.message), null));
+      const ok = (v || []).filter(c => !(opts.regional && isFVConn(c)) && !c.legs.some(x => x.cancelled) && !isFlixConn(c));
+      if (ok.length) { count("vbb_search"); return ok.sort((x, y) => Date.parse(x.legs[0].from.plan) - Date.parse(y.legs[0].from.plan)).slice(0, 8); }
+    }
     const data = await motis(env, { fromPlace: `${a.lat},${a.lon}`, toPlace: `${b.lat},${b.lon}`, time: new Date(timeMs).toISOString(),
       numItineraries: arriveBy ? "10" : opts.regional ? "10" : "6", searchWindow: arriveBy ? "2700" : "5400",
       ...(opts.regional && !opts.noModes ? { transitModes: "TRAM,SUBWAY,FERRY,BUS,RAIL,REGIONAL_FAST_RAIL,REGIONAL_RAIL,SUBURBAN,ODM" } : {}), minTransferTime: String(Math.max(0, Math.min(30, mt | 0))), ...(arriveBy ? { arriveBy: "true" } : {}), detailedTransfers: "false", joinInterlinedLegs: "true", language: "de", fromEva, toEva });

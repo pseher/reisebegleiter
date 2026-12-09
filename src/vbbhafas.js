@@ -119,6 +119,46 @@ export async function hafasSelfTest(env) {
     live: list.filter(x => x.rt != null).length, sample: list.slice(0, 5).map(x => ({ line: x.line || x.name, dir: x.dir, plan: new Date(x.plan).toISOString(), rt: x.rt ? new Date(x.rt).toISOString() : null, track: x.track })) };
 }
 
+// Verbindungssuche (Dienst „trip“) im Format der übrigen Suche (routing.js → simplify):
+// { dep, arr, minutes, transfers, walkStart, legs: [{ mode, rail, label, num, line, tripId, headsign, cancelled, live, walk, from, to }] }
+const CLS = { 1: "SUBURBAN", 2: "SUBWAY", 4: "TRAM", 8: "BUS", 16: "FERRY", 32: "LONG_DISTANCE", 64: "REGIONAL_RAIL", 128: "REGIONAL_RAIL" };
+const RAILM = new Set(["SUBURBAN", "LONG_DISTANCE", "REGIONAL_RAIL"]);
+const spacedL = x => String(x || "").trim().replace(/^([A-Za-z]+)\s*(\d.*)$/, "$1 $2");
+const dhid = p => String(arr(p?.altId).find(a => /^A×/.test(a)) || "").replace(/^A×/, "") || (p?.mainMastExtId ? `vbb:${p.mainMastExtId}` : /^9\d{8}$/.test(String(p?.extId || "")) ? `vbb:${p.extId}` : "");
+const durMin = d => { const m = String(d || "").match(/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?/); return m ? (+(m[1] || 0) * 1440 + +(m[2] || 0) * 60 + +(m[3] || 0)) : 0; };
+function legOf(l) {
+  const p = arr(l.Product)[0] || {}, mode = CLS[+p.cls] || (/bus/i.test(p.catOut || "") ? "BUS" : "REGIONAL_RAIL");
+  const line = String(p.line || p.displayNumber || l.name || "").trim(), cat = String(p.catOut || "").trim();
+  const label = mode === "BUS" ? `Bus ${line}` : mode === "TRAM" ? `Tram ${line}` : mode === "FERRY" ? `Fähre ${line}` : mode === "LONG_DISTANCE" ? `${cat || "Zug"} ${p.num || line}`.trim() : spacedL(line || l.name);
+  const pt = o => { const plan = berlinMs(o.date, o.time), rt = o.rtTime ? berlinMs(o.rtDate || o.date, o.rtTime) : plan, iso = ms => new Date(ms).toISOString();
+    return { name: o.name, lat: o.lat, lon: o.lon, stopId: dhid(o), eva: "", plan: iso(plan), rt: iso(rt), track: o.rtTrack || o.track || "" }; };
+  const from = pt(l.Origin), to = pt(l.Destination);
+  return { mode, rail: RAILM.has(mode), label, num: mode === "LONG_DISTANCE" || mode === "REGIONAL_RAIL" ? String(p.num || "") : "", line, tripId: "", ref: l.JourneyDetailRef?.ref || "",
+    headsign: String(l.direction || "").trim(), cancelled: !!(l.cancelled || l.Origin?.cancelled || l.Destination?.cancelled), live: !!(l.Origin?.rtTime || l.Destination?.rtTime), from, to };
+}
+export function simplifyTrips(d) {
+  return arr(d?.Trip).map(t => {
+    const legs = []; let walk = 0, lead = 0;
+    for (const l of arr(t.LegList?.Leg)) {
+      if (l.type !== "JNY") { const m = l.dist ? Math.max(1, Math.round(l.dist * 1.1 / 75)) : durMin(l.duration); if (legs.length) walk += m; else lead += durMin(l.duration) || m; continue; }
+      if (legs.length && walk) legs[legs.length - 1].walk = walk;
+      walk = 0; legs.push(legOf(l));
+    }
+    if (!legs.length) return null;
+    const a = legs[0], z = legs[legs.length - 1];
+    return { dep: a.from.rt || a.from.plan, arr: z.to.rt || z.to.plan, minutes: Math.round((Date.parse(z.to.plan) - Date.parse(a.from.plan)) / MIN), transfers: legs.length - 1, walkStart: lead, legs, src: "vbb" };
+  }).filter(Boolean);
+}
+export async function hafasTrips(env, a, b, timeMs, minT = 0, arriveBy = false) {
+  if (!env.VBB_ACCESS_ID || env.VBB_HAFAS_LIVE !== "1" || !inVBB(a) || !inVBB(b) || Date.now() < PAUSE) return null;
+  const { date, time } = berlinParts(timeMs);
+  const d = await hafasGet(env, "trip", { originCoordLat: a.lat, originCoordLong: a.lon, destCoordLat: b.lat, destCoordLong: b.lon, date, time,
+    ...(arriveBy ? { searchForArrival: 1 } : {}), numF: arriveBy ? 0 : 6, numB: arriveBy ? 6 : 0, ...(minT > 0 ? { minChangeTime: Math.min(30, minT | 0) } : {}) });
+  if (!d) return null;
+  count("vbbh_trip");
+  return simplifyTrips(d);
+}
+
 // Sonde für die Entwicklung: echte Beispielantworten (gekürzt, ohne Schlüssel) in rb_ops „vbbprobe“ ablegen.
 // Auslöser: rb_ops „vbbprobe“ = {"want":true} (per SQL), der Prüflauf erledigt ihn einmalig.
 const cut = (x, n = 2500) => { const t = JSON.stringify(x ?? null); return t.length > n ? t.slice(0, n) + "…" : t; };
@@ -222,7 +262,8 @@ export async function hafasProbe(env, want = {}) {
   }
   if (want.trip) {   // Verbindungssuche: Format der Antwort ansehen
     const t0 = Date.now();
-    const d = await hafasGet(env, "trip", { originCoordLat: want.trip.a[0], originCoordLong: want.trip.a[1], destCoordLat: want.trip.b[0], destCoordLong: want.trip.b[1], numF: 4 });
+    const d = await hafasGet(env, "trip", { originCoordLat: want.trip.a[0], originCoordLong: want.trip.a[1], destCoordLat: want.trip.b[0], destCoordLong: want.trip.b[1], numF: 4, ...(want.trip.p || {}) });
+    out.tripSimple = cut(simplifyTrips(d).slice(0, 3).map(c => ({ ...c, legs: c.legs.map(l => `${l.label}|${l.mode}|${l.from.name} ${l.from.plan}${l.from.rt ? "/" + l.from.rt : ""} ${l.from.track}|${l.to.name} ${l.to.plan}|walk ${l.walk || 0}|${l.headsign}|${l.from.stopId}`) })), 3000);
     const trips = arr(d?.Trip);
     out.tripMs = Date.now() - t0; out.tripCount = trips.length;
     out.tripTop = cut(Object.fromEntries(Object.entries(trips[0] || {}).filter(([k]) => k !== "LegList")), 1500);

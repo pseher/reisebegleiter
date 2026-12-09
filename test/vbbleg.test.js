@@ -113,3 +113,21 @@ test("Große Haltestelle: Tafel über die Haltestellen-Nummer aus der Fahrt, ric
     assert.equal(r.ref, "richtig"); assert.equal(r.rt, "2026-12-09T16:59:00.000Z");
   } finally { globalThis.fetch = orig; }
 });
+
+test("VBB-Verbindungssuche: Antwort im Format der Suche (Fußwege, Linien, Bahnsteig-Kennung)", async () => {
+  const { simplifyTrips } = await import("../src/vbbhafas.js");
+  const P = (name, ext, mm, time, rt, extra = {}) => ({ name, extId: ext, mainMastExtId: mm, altId: [`A×de:11000:${mm}:1:1`], lat: 52.5, lon: 13.3, date: "2026-12-09", time, ...(rt ? { rtTime: rt, rtDate: "2026-12-09" } : {}), ...extra });
+  const d = { Trip: [{ LegList: { Leg: [
+    { type: "WALK", duration: "PT9M", dist: 605, Origin: { name: "Adresse" }, Destination: { name: "S Westkreuz" } },
+    { type: "JNY", Product: [{ name: "S41", line: "S41", catOut: "S", cls: "1", num: "41123" }], direction: "Ringbahn S 41", JourneyDetailRef: { ref: "r1" },
+      Origin: P("S Westkreuz (Berlin)", "300175039", "900024102", "18:13:00", "18:14:00", { track: "3" }), Destination: P("S Gesundbrunnen Bhf (Berlin)", "300007102", "900007102", "18:31:00") },
+    { type: "TRSF", duration: "PT4M", Origin: {}, Destination: {} },
+    { type: "JNY", Product: [{ name: "Bus M27", line: "M27", catOut: "Bus", cls: "8" }], direction: "Jungfernheide",
+      Origin: P("Gesundbrunnen", "300007150", "900007102", "18:37:00"), Destination: P("Pankstr.", "300009150", "900009150", "18:41:00") }] } }] };
+  const [c] = simplifyTrips(d);
+  assert.equal(c.walkStart, 9); assert.equal(c.transfers, 1);
+  assert.deepEqual(c.legs.map(l => [l.label, l.mode, l.rail, l.walk || 0]), [["S 41", "SUBURBAN", true, 4], ["Bus M27", "BUS", false, 0]]);
+  assert.equal(c.legs[0].from.rt, "2026-12-09T17:14:00.000Z"); assert.equal(c.legs[0].from.track, "3");
+  assert.equal(c.legs[0].from.stopId, "de:11000:900024102:1:1"); assert.equal(c.legs[0].headsign, "Ringbahn S 41");
+  assert.equal(c.dep, "2026-12-09T17:14:00.000Z"); assert.equal(c.arr, "2026-12-09T17:41:00.000Z");
+});
