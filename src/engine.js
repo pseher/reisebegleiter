@@ -196,11 +196,13 @@ const at = (s, ms, leg) => `${hm(ms)}${s.platform ? `, ${platWord(leg, s.platfor
 
 export function headline(v, trip, now = Date.now()) {
   const { legs, transfers, phase } = v, last = legs[legs.length - 1];
+  // Tür zu Tür: Ankunft an der Zieladresse (Haltestelle + Fußweg), sonst an der Haltestelle
+  const zW = last.walkTo ? (last.walkEnd || 0) * MIN : 0, zAt = last.arr.rt + zW, zName = last.walkTo?.name || last.arr.name;
   const open = transfers.filter(t => t.status !== "DONE"), first = open[0];
   // Die Überschrift erklärt immer die Farbe: zählt der schlimmste offene Umstieg, nicht nur der nächste
   const next = open.reduce((w, t) => (SEV[t.status] > SEV[w.status] || (SEV[t.status] === SEV[w.status] && SEV[t.status] >= SEV.RISK && t.gap < w.gap) ? t : w), first);
   const later = !!next && next !== first;   // das Problem liegt erst bei einem späteren Umstieg
-  const arrive = v.finalDelay == null ? "" : `Ankunft ${last.arr.name} ca. ${hm(last.arr.rt)}${v.finalDelay >= 3 ? ` (${v.finalDelay} Min. später)` : ""}.`;
+  const arrive = v.finalDelay == null ? "" : `Ankunft ${zName} ca. ${hm(zAt)}${v.finalDelay >= 3 ? ` (${v.finalDelay} Min. später)` : ""}.`;
   if (v.missed != null) { const l = legs[v.missed]; return { title: `${l.label} verpasst`, sub: `Ab ${cleanName(l.dep.name)}. Deine Möglichkeiten stehen unter „So kommst du jetzt weiter“.` }; }
   if (phase === "done") return { title: "Angekommen", sub: `${last.arr.name} um ${hm(last.arr.rt)}.` };
   if (v.legCancel != null) { const l = legs[v.legCancel]; return { title: `${l.label} fällt aus`, sub: `Zwischen ${l.dep.name} und ${l.arr.name}. Deine Möglichkeiten stehen gleich darunter – die empfohlene ist markiert.` }; }
@@ -225,12 +227,12 @@ export function headline(v, trip, now = Date.now()) {
   const f0 = legs[0].dep, depLate = phase === "before" && f0.delay >= 3 ? f0.delay : 0;
   // Neuer Plan übernommen und der läuft: so sagen – die spätere Ankunft gegenüber der alten Buchung nur als Info
   if (v.adopted && Math.abs(v.planDelay ?? 0) < 3 && !depLate) {
-    const info = d >= 3 ? `Ankunft ${last.arr.name} ca. ${hm(last.arr.rt)} – ${mins(d)} später als ursprünglich gebucht (${hm(v.bookedArr)}).` : `Ankunft ${last.arr.name} ca. ${hm(last.arr.rt)}.`;
+    const info = d >= 3 ? `Ankunft ${zName} ca. ${hm(zAt)} – ${mins(d)} später als ursprünglich gebucht (${hm(v.bookedArr)}).` : `Ankunft ${zName} ca. ${hm(zAt)}.`;
     return { title: "Neuer Plan läuft", sub: `${info}${next ? ` Dein Umstieg in ${next.at} klappt, ${mins(next.gap)} Zeit.` : ""}` };
   }
   const title = depLate && depLate >= d ? `Abfahrt ${depLate} Min. später` : d >= 10 ? `Ca. ${d} Min. später am Ziel` : d >= 3 ? (phase === "before" ? `Ankunft ca. ${d} Min. später` : `Läuft – ca. ${d} Min. später`) : d <= -3 ? (phase === "before" ? `Ankunft ca. ${-d} Min. früher` : `Läuft – ca. ${-d} Min. früher am Ziel`) : "Alles läuft nach Plan";
-  const late = d >= 3 || d <= -3 ? `Ankunft ${last.arr.name} ca. ${hm(last.arr.rt)} statt ${hm(v.bookedArr)}.` : "";
-  if (phase === "before") { const f = legs[0].dep; return { title, sub: `Abfahrt ${f.name} ${at(f, f.rt, legs[0])}${f.delay >= 3 ? ` statt ${hm(f.plan)}` : ""}. ${next ? `Umstieg in ${next.at} mit ${mins(next.gap)} Zeit.` : ""} ${late || (depLate ? `Am Ziel ca. ${hm(last.arr.rt)}${d >= 3 ? ` (${d} Min. später als geplant)` : " – wie geplant"}.` : "")}`.replace(/\s+/g, " ").trim() }; }
+  const late = d >= 3 || d <= -3 ? `Ankunft ${zName} ca. ${hm(zAt)} statt ${hm(v.bookedArr)}.` : "";
+  if (phase === "before") { const f = legs[0].dep; return { title, sub: `Abfahrt ${f.name} ${at(f, f.rt, legs[0])}${f.delay >= 3 ? ` statt ${hm(f.plan)}` : ""}. ${next ? `Umstieg in ${next.at} mit ${mins(next.gap)} Zeit.` : ""} ${late || (depLate ? `Am Ziel ca. ${hm(zAt)}${d >= 3 ? ` (${d} Min. später als geplant)` : " – wie geplant"}.` : "")}`.replace(/\s+/g, " ").trim() }; }
   if (next) return { title, sub: `${late} Dein Umstieg in ${next.at} klappt, ${mins(next.gap)} Zeit.`.trim() };
   return { title, sub: late || arrive || `Ziel ${last.arr.name}.` };
 }

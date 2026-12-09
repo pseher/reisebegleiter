@@ -79,7 +79,8 @@ function view(trip, now = Date.now()) {
   trip = { ...trip, legs: trip.legs.map(l => ({ ...l, from: withCoords(l.from), to: withCoords(l.to) })) };
   const v = evaluate(trip, now), st = trip.state || {};
   const open = v.transfers.filter(t => t.status !== "DONE");
-  const current = { dep: iso(v.legs[0].dep.rt), arr: iso(v.legs[v.legs.length - 1].arr.rt), transfers: v.transfers.length,
+  const zv = v.legs[v.legs.length - 1], zw = zv.walkTo ? (zv.walkEnd || 0) * 60e3 : 0;   // Tür zu Tür: Ankunft an der Zieladresse
+  const current = { dep: iso(v.legs[0].dep.rt), arr: iso(zv.arr.rt + zw), transfers: v.transfers.length,
     minGap: open.length ? Math.min(...open.map(t => t.gap)) : null, label: v.legs.map(l => l.label).join(" → ") };
   const canUndo = !!st.undo?.legs?.length && now - (st.undo.at || 0) < 3 * 3600e3 && v.phase !== "done";
   const undoZb = canUndo && changesFV(st.undo.legs, trip.legs);
@@ -101,7 +102,7 @@ function view(trip, now = Date.now()) {
     .map(a => ({ ...a, zb: hasFV && changesFV(trip.legs, a.legs || []) })) } : null;
   const stuck = st.stuck && now - st.stuck.at < 3 * 3600e3 ? { home: st.stuck.home || [], at: iso(st.stuck.at) } : null;
   const him = (st.him?.list || []).filter(x => trip.legs[x.i] && Date.parse(trip.legs[x.i].to.plan) > now - 10 * MIN).map(x => ({ ...x, label: trip.legs[x.i].label }));
-  return { id: trip.id, stuck, him, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, canFirst, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(v.legs[v.legs.length - 1].arr.plan), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
+  return { id: trip.id, stuck, him, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, canFirst, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(zv.arr.plan + zw), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
     status: v.status, phase: v.phase, title: v.title, sub: v.sub, next: v.next ? { ...v.next, at: iso(v.next.at), plan: iso(v.next.plan), depAt: iso(v.next.depAt), ...(v.next.leave ? { leave: iso(v.next.leave) } : {}), then: v.next.then ? { ...v.next.then, at: iso(v.next.then.at) } : null } : null, zbLifted: v.zbLifted, zbWhy: v.zbWhy, finalDelay: v.finalDelay, current: v.current,
     legs: v.legs.map(l => ({ ...l, dep: { ...l.dep, plan: iso(l.dep.plan), rt: iso(l.dep.rt) }, arr: { ...l.arr, plan: iso(l.arr.plan), rt: iso(l.arr.rt) } })),
     transfers: v.transfers.map((t, k) => ({ ...t, arrRt: iso(t.arrRt), depRt: iso(t.depRt), alt: (st.alt?.[k] || []).map(a => ({ ...a, zb: altZb(a, k) })), altChecked: !!st.altAt?.[k] })) };
@@ -137,14 +138,15 @@ function validLeg(l) {
   const ok = (s, abroad) => s && (l.jid && !abroad ? /^\d{6,9}$/.test(String(s.eva)) : true) && typeof s.name === "string" && !Number.isNaN(Date.parse(s.plan));
   return l && typeof l.jid === "string" && typeof l.label === "string" && ok(l.from) && ok(l.to, !!l.to?.abroad) && Date.parse(l.to.plan) > Date.parse(l.from.plan);
 }
-const coord = s => (Number.isFinite(+s.lat) && Number.isFinite(+s.lon) && s.lat != null ? { lat: +(+s.lat).toFixed(5), lon: +(+s.lon).toFixed(5) } : {});
+const geo = s => { const la = +s?.lat, lo = +s?.lon; return s?.lat != null && s?.lon != null && s.lat !== "" && s.lon !== "" && Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && (la || lo) ? { lat: +la.toFixed(5), lon: +lo.toFixed(5) } : {}; };
+const coord = s => geo(s);
 const sid = s => (s.stopId ? { stopId: String(s.stopId).slice(0, 120) } : {});
 const cleanLeg = l => ({ jid: l.jid, ...(l.tid ? { tid: String(l.tid).slice(0, 200) } : {}), label: l.label.slice(0, 40), mode: String(l.mode || "").slice(0, 20), walk: Math.min(60, Math.max(0, +l.walk || 0)), minT: Math.min(30, Math.max(0, +l.minT || 0)),
   ...(l.dir ? { dir: String(l.dir).slice(0, 80) } : {}), ...(+l.walkAlt > 0 ? { walkAlt: Math.min(60, Math.round(+l.walkAlt)) } : {}),
   from: { eva: String(l.from.eva || ""), name: l.from.name.slice(0, 80), plan: l.from.plan, platform: String(l.from.platform || "").slice(0, 8), ...coord(l.from), ...sid(l.from) },
   to: { eva: String(l.to.eva || ""), name: l.to.name.slice(0, 80), plan: l.to.plan, platform: String(l.to.platform || "").slice(0, 8), ...coord(l.to), ...sid(l.to), ...(l.to.estimated ? { estimated: true } : {}), ...(l.to.abroad ? { abroad: true } : {}) }, ...(l.must ? { must: true } : {}), ...(l.walkTo?.name ? { walkTo: doorOf(l.walkTo) } : {}), ...(l.walkFrom?.name ? { walkFrom: doorOf(l.walkFrom) } : {}) });
 // Tür-zu-Tür-Fußweg: Name, Koordinate (für „Weg zeigen“), Minuten
-const doorOf = d => ({ name: String(d.name).slice(0, 80), ...(Number.isFinite(+d.lat) && Number.isFinite(+d.lon) && d.lat != null ? { lat: +(+d.lat).toFixed(5), lon: +(+d.lon).toFixed(5) } : {}), ...(+d.min > 0 ? { min: Math.min(60, Math.round(+d.min)) } : {}) });
+const doorOf = d => ({ name: String(d.name).slice(0, 80), ...geo(d), ...(+d.min > 0 ? { min: Math.min(60, Math.round(+d.min)) } : {}) });
 
 // Prüfung neuer Teilstrecken (Anlegen und Ändern)
 function tidyLegs(legs) {

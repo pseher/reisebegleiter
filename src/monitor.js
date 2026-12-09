@@ -171,6 +171,7 @@ export async function planB(env, trip, v, k, now) {
   // „ab da wie geplant“ nur, wenn dein restlicher Plan danach auch klappt (kein späterer Umstieg gefährdet/verpasst)
   const tailBad = x => v.transfers.some(t => t.i >= x.until && t.status !== "DONE" && SEV2[t.status] >= 2);
   for (const x of rejoins.filter(x => !tailBad(x))) { const key = x.c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|"); if (key === current) continue;
+    if (before && rtOf(x.c.legs[0].from) - (x.c.walkStart || 0) * MIN < now) continue;   // zu Fuß nicht mehr zu schaffen
     if (!seen.has(key) || trip.ticket === "spar") { seen.add(key); all.push(x); } }
   // Zeiten mit Echtzeit (falls bekannt), damit der Vergleich mit „Dein Plan“ fair ist
   const mk = (x, kind) => ({ kind, from: before ? "start" : k, at: before ? v.legs[0].dep.name : t.at, label: x.c.legs.map(l => l.label).join(" → ") + (x.until != null ? ` → ${x.joinLabel}` : ""), transfers: x.c.transfers,
@@ -375,7 +376,7 @@ async function rejoinAlts(env, trip, v, fromPt, fromMs, r0, own, before) {
       && !c.legs.some(l => l.label.replace(/\s/g, "") === L.label.replace(/\s/g, "")))
       .sort((a, b) => Date.parse(b.legs[0].from.plan) - Date.parse(a.legs[0].from.plan));
     const junction = c => Math.round((vr.dep.rt - rtOf(c.legs[c.legs.length - 1].to)) / MIN);
-    for (const c of ok.slice(0, 2)) out.push({ c: { legs: c.legs, transfers: c.legs.length - 1 + (n - r), dep: c.legs[0].from.plan }, arr: v.legs[n - 1].arr.rt,
+    for (const c of ok.slice(0, 2)) out.push({ c: { legs: c.legs, transfers: c.legs.length - 1 + (n - r), dep: c.legs[0].from.plan, ...(before && c.walkStart ? { walkStart: c.walkStart } : {}) }, arr: v.legs[n - 1].arr.rt + (v.legs[n - 1].walkTo ? (v.legs[n - 1].walkEnd || 0) * MIN : 0),
       minGap: Math.min(minGapOf(c.legs), junction(c)), until: r, joinLabel: L.label, arrPlan: trip.legs[n - 1].to.plan,
       reach: `${L.label} in ${String(L.from.name || "").replace(/\s*\(tief\)$/i, "")} erreicht (${junction(c)} Min. Zeit) – ab da wie geplant` });
   }));
@@ -601,7 +602,8 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   const ev0 = evaluate(trip, Date.now()), zbAt = st0.zbAt || (ev0.zbLifted ? new Date().toISOString() : null), zbWhy = st0.zbWhy || ev0.zbWhy || null;
   // ursprünglich gebuchte Ankunft merken – nur bei einer Störung; wer freiwillig wechselt, hat danach einfach einen neuen Plan
   const disturbed = ev0.status === "RISK" || ev0.status === "LOST" || (ev0.finalDelay ?? 0) >= 10;
-  const origArr = st0.origArr || (disturbed ? trip.legs[trip.legs.length - 1].to.plan : null);
+  const zl = trip.legs[trip.legs.length - 1], zw = zl.walkTo?.name ? (+zl.walk || +zl.walkTo.min || 0) : 0;   // gebucht = an der Haustür
+  const origArr = st0.origArr || (disturbed ? new Date(Date.parse(zl.to.plan) + zw * MIN).toISOString() : null);
   if (a.dep && Date.parse(a.dep) < Date.now() - MIN && !a.cut && a.kind !== "stay" && !a.stay) throw Object.assign(new Error("Diese Verbindung ist schon abgefahren. Bitte eine andere wählen."), { user: true, code: 409 });
   const fresh = (a.legs?.length ? await resolveConnection(env, a.legs) : []).map(({ live, ...l }) => ({ ...l, minT: +trip.legs[0]?.minT || 0 }));
   // endet die Möglichkeit vor deinem Ziel (danach zu Fuß): Fußweg und Ziel an der letzten Teilstrecke merken
@@ -609,7 +611,9 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
     fresh[fresh.length - 1] = { ...z, walk: a.walkEnd, walkTo: { name: d.name, ...(d.lat != null ? { lat: d.lat, lon: d.lon } : {}), min: a.walkEnd } }; }
   // ab dem Start neu (Tür zu Tür): Fußweg von der Startadresse zur neuen ersten Haltestelle
   const home = trip.legs[0].walkFrom || (trip.state?.win?.from0?.lat != null ? trip.state.win.from0 : null);
-  if (a.from === "start" && fresh.length && home && (a.walkStart || 0) >= 1 && !a.cut) fresh[0] = { ...fresh[0], walkFrom: { name: home.name, lat: home.lat, lon: home.lon, min: Math.round(a.walkStart) } };
+  // ohne eigene Angabe (z. B. Teilstrecke): gleiche erste Haltestelle → bisheriger Fußweg
+  const wMin = (a.walkStart || 0) >= 1 ? Math.round(a.walkStart) : home?.min && fresh[0] && fresh[0].from.name === trip.legs[0].from.name ? home.min : 0;
+  if (a.from === "start" && fresh.length && home && wMin >= 1 && !a.cut) fresh[0] = { ...fresh[0], walkFrom: { name: home.name, ...(home.lat != null ? { lat: home.lat, lon: home.lon } : {}), min: wMin } };
   let keep = a.from === "start" ? 0 : k + 1;
   // Live-Stand der Möglichkeit mitnehmen: eine bekannte Verspätung bleibt sichtbar, bis die nächste Prüfung läuft
   const w = a.watch, seed = (a.legs || []).map((_, j) => { const x = w?.legs?.[j];

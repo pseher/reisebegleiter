@@ -24,3 +24,20 @@ test("Los-Zeit, Ankunft an der Haustür und Verspätung inkl. Fußweg", () => {
   assert.equal(v.legs[1].walkEnd, 9);
   assert.equal(v.finalDelay, 0, "Plan gilt bis zur Haustür – keine falsche Verspätung");
 });
+
+test("Ankunftstext nennt die Haustür, nicht die Haltestelle", () => {
+  const roomy = [legs[0], { ...legs[1], from: { ...legs[1].from, plan: at(40) } }];
+  const trip = { legs: withDoors(roomy, { walkStart: 4, walkEnd: 9 }, { name: "Zuhause", lat: 52.48, lon: 13.29 }, { name: "Arbeit", lat: 52.487, lon: 13.398 }),
+    obs: [{}, { arr: { rt: at(60), live: true, t: now } }] };
+  const v = evaluate(trip, now);
+  assert.equal(v.finalDelay, 6);
+  assert.match(v.sub, /Ankunft Arbeit ca\. \d\d:\d\d statt/);
+  const hm = ms => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+  assert.ok(v.sub.includes(`${hm(now + 69 * 60e3)} statt ${hm(now + 63 * 60e3)}`), v.sub);
+});
+
+test("gemerkte Buchung an der Haustür: keine Schein-Verspätung nach dem Übernehmen", () => {
+  const L = withDoors(legs, { walkStart: 4, walkEnd: 9 }, { name: "Zuhause", lat: 52.48, lon: 13.29 }, { name: "Arbeit", lat: 52.487, lon: 13.398 });
+  const v = evaluate({ legs: L, obs: [], state: { origArr: at(63) } }, now);
+  assert.equal(v.finalDelay, 0);
+});

@@ -987,3 +987,6 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .rec-now .rn-t b { font-size: 34px; line-height: 1.1; }
 /* Menü „…“ in Listen mit abgerundeten, abgeschnittenen Karten (z. B. Regelmäßige Fahrten): nach oben aufklappen, damit nichts abgeschnitten wird */
 .rlist .act-menu, .trips.compact .act-menu { top: auto; bottom: calc(100% + 6px); }
+
+/* Tausch-Knopf überdeckt nicht den Stift in der Ortsreihe darüber */
+.route-card .qrow.in:has(+ .pf-wrap .swap-btn) { padding-right: 52px; }
