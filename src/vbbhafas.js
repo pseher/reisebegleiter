@@ -40,6 +40,7 @@ export async function hafasGet(env, service, params) {
   let d = null; try { d = JSON.parse(body); } catch {}
   // Fehler kommen als JSON oder als XML <Error errorCode=… errorText=…/>
   const code = d?.errorCode || body.match(/errorCode="([^"]+)"/)?.[1] || "", text = d?.errorText || body.match(/errorText="([^"]+)"/)?.[1] || "";
+  if (code === "SVC_NO_RESULT" || code === "SVC_LOC_NEAR") return {};   // laut Doku: HTTP 200 ohne Treffer
   if (!r || !r.ok || code || !d) {
     LAST = { service, status: r?.status || 0, type: r?.headers.get("content-type") || "", code, text: tidy(text, key), body: code ? "" : tidy(body, key), net: netErr };
     count("err_vbbh"); count(!r ? "err_vbbh_net" : r.status === 429 ? "err_vbbh_429" : r.status >= 500 ? "err_vbbh_5xx" : r.ok ? "err_vbbh_api" : "err_vbbh_4xx");
@@ -102,4 +103,38 @@ export async function hafasSelfTest(env) {
   const list = await board(env, near[0].id, "dep", Date.now(), 30).catch(() => []);
   return { ok: list.length > 0, base, ms: Date.now() - t0, stop: near[0].name, stops: near.length, departures: list.length,
     live: list.filter(x => x.rt != null).length, sample: list.slice(0, 5).map(x => ({ line: x.line || x.name, dir: x.dir, plan: new Date(x.plan).toISOString(), rt: x.rt ? new Date(x.rt).toISOString() : null, track: x.track })) };
+}
+
+// Sonde für die Entwicklung: echte Beispielantworten (gekürzt, ohne Schlüssel) in rb_ops „vbbprobe“ ablegen.
+// Auslöser: rb_ops „vbbprobe“ = {"want":true} (per SQL), der Prüflauf erledigt ihn einmalig.
+const cut = (x, n = 2500) => { const t = JSON.stringify(x ?? null); return t.length > n ? t.slice(0, n) + "…" : t; };
+export async function hafasProbe(env, want = {}) {
+  const lat = want.lat || 52.5068, lon = want.lon || 13.3325, out = { at: new Date().toISOString(), base: String(env.VBB_HAFAS_URL || HAFAS_DEMO).replace(/^https:\/\//, "") };
+  const near = await hafasGet(env, "location.nearbystops", { originCoordLat: lat, originCoordLong: lon, r: 300, maxNo: 8, type: "S" });
+  out.near = cut(arr(near?.stopLocationOrCoordLocation).slice(0, 4), 3000);
+  const nearSE = await hafasGet(env, "location.nearbystops", { originCoordLat: lat, originCoordLong: lon, r: 300, maxNo: 8, type: "SE" });
+  out.nearSE = cut(arr(nearSE?.stopLocationOrCoordLocation).slice(0, 4), 3000);
+  const id = arr(near?.stopLocationOrCoordLocation)[0]?.StopLocation?.extId;
+  const dep = id ? await hafasGet(env, "departureBoard", { id, duration: 30, maxJourneys: 40 }) : null;
+  const deps = arr(dep?.Departure), bus = deps.find(x => /bus/i.test(x.ProductAtStop?.catOut || x.name || "")) || deps[0];
+  out.dep = cut(bus, 3000); out.depCount = deps.length;
+  out.depStops = cut([...new Set(deps.map(x => `${x.stopExtId}|${x.stop}|${x.lat},${x.lon}|${x.track || ""}`))].slice(0, 12), 1500);
+  const ref = want.ref || bus?.JourneyDetailRef?.ref;
+  if (ref) {
+    const jd = await hafasGet(env, "journeyDetail", { id: ref });
+    const st = arr(jd?.Stops?.Stop);
+    out.jdTop = cut(Object.fromEntries(Object.entries(jd || {}).filter(([k]) => k !== "Stops")), 1500);
+    out.jdStops = cut(st.slice(0, 3), 3000); out.jdCount = st.length;
+    out.jdKeys = [...new Set(st.flatMap(x => Object.keys(x)))].join(",");
+  }
+  const line = want.line || bus?.ProductAtStop?.line || bus?.name;
+  if (line) {
+    const d = berlinParts(Date.now()).date;
+    const him = await hafasGet(env, "himsearch", { lines: String(line).replace(/^Bus\s*/i, ""), dateB: d, dateE: d });
+    out.himCount = arr(him?.Message).length; out.him = cut(arr(him?.Message).slice(0, 2), 3500);
+  }
+  const him2 = id ? await hafasGet(env, "himsearch", { stops: id, dateB: berlinParts(Date.now()).date, dateE: berlinParts(Date.now()).date }) : null;
+  out.himStopCount = arr(him2?.Message).length; out.himStop = cut(arr(him2?.Message).slice(0, 1), 2000);
+  out.last = LAST;
+  return out;
 }

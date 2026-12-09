@@ -1,4 +1,4 @@
-import { hafasSelfTest } from "./vbbhafas.js";
+import { hafasSelfTest, hafasProbe } from "./vbbhafas.js";
 import { flush, count } from "./stats.js";
 // Reisebegleiter – Worker: Schnittstelle für die App (/api/*) und Überwachung per Cron
 import * as db from "./db.js";
@@ -1250,6 +1250,7 @@ export default {
     const off = notAus(env);
     if (off.has("ueberwachung") || off.has("alles")) { console.log("Notschalter: Überwachung aus"); return; }
     ctx.waitUntil(runMonitor(env).then(r => console.log("Lauf:", JSON.stringify(r))).catch(e => console.log("Cron-Fehler:", e.stack || e.message)));
+    if (env.VBB_ACCESS_ID) ctx.waitUntil(db.opsGet(env, "vbbprobe").then(async w => { if (!w?.want) return; await db.opsSet(env, "vbbprobe", { want: false, result: await hafasProbe(env, w) }); await flush(env); }).catch(e => console.log("VBB-Sonde:", e.message)));
     ctx.waitUntil(healthCheck(env, (title, body) => notifyOps(env, title, body)).catch(e => console.log("Server-Prüfung:", e.message)));
   },
 };
