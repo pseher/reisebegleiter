@@ -36,3 +36,17 @@ test("Überschrift nennt bei zwei gefährdeten Umstiegen den knapperen", () => {
   assert.ok(v.transfers.every(t => t.status === "RISK"), JSON.stringify(v.transfers.map(t => [t.gap, t.status])));
   assert.match(headline(v, trip, now).title, /Mehringdamm/);
 });
+
+test("Meldung schlägt dasselbe vor wie die App: nichts Abgefahrenes, nichts, was nicht besser ist", async () => {
+  const { pickAlt, altText } = await import("../src/engine.js");
+  const now = Date.parse("2026-12-09T21:30:00Z"), at = m => new Date(now + m * 60e3).toISOString(), planArr = now + 40 * 60e3;
+  const tr = { gap: 1, status: "RISK" };
+  const alts = [
+    { kind: "faster", dep: at(-3), arr: at(30), label: "Bus 249 → U 7", at: "X", legs: [{}, {}], minGap: 6, watch: { ok: true } },     // schon weg
+    { kind: "later", dep: at(5), arr: at(55), label: "Bus M19", at: "X", legs: [{ label: "Bus M19" }], minGap: null, watch: { ok: true } },
+    { kind: "safer", dep: at(4), arr: at(38), label: "Bus 115 → U 7", at: "X", legs: [{}, {}], minGap: 8, watch: { ok: true } },
+  ];
+  assert.equal(pickAlt(alts, tr, planArr, now).kind, "safer");
+  const txt = altText(alts, planArr, false, "Bus M19", tr, now);
+  assert.match(txt, /mit Bus 115 → U 7/); assert.doesNotMatch(txt, /sitzen bleiben/);
+});

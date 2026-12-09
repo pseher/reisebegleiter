@@ -82,7 +82,9 @@ function view(trip, now = Date.now()) {
   const current = { dep: iso(v.legs[0].dep.rt), arr: iso(v.legs[v.legs.length - 1].arr.rt), transfers: v.transfers.length,
     minGap: open.length ? Math.min(...open.map(t => t.gap)) : null, label: v.legs.map(l => l.label).join(" → ") };
   const canUndo = !!st.undo?.legs?.length && now - (st.undo.at || 0) < 3 * 3600e3 && v.phase !== "done";
-  const undoZb = canUndo && changesFV(st.undo.legs, trip.legs);       // nur dann betrifft die Änderung die Zugbindung
+  const undoZb = canUndo && changesFV(st.undo.legs, trip.legs);
+  // mehrmals gewechselt: auch ganz zurück zum ursprünglichen Plan
+  const canFirst = canUndo && !!st.first?.legs?.length && st.first.at !== st.undo.at && now - (st.first.at || 0) < 6 * 3600e3;       // nur dann betrifft die Änderung die Zugbindung
   // Zugbindung je Möglichkeit immer frisch bewerten (auch für früher gespeicherte Ergebnisse)
   const hasFV = trip.legs.some(isFV);
   const hereRaw = st.here && now - st.here.at < (st.here.mode === "morning" ? 6 * 3600e3 : st.here.mode === "missed" || st.here.mode === "cancel" ? 3 * 3600e3 : 30 * MIN) ? st.here : null;          // Standort-Ergebnisse sind nur kurz gültig
@@ -99,7 +101,7 @@ function view(trip, now = Date.now()) {
     .map(a => ({ ...a, zb: hasFV && changesFV(trip.legs, a.legs || []) })) } : null;
   const stuck = st.stuck && now - st.stuck.at < 3 * 3600e3 ? { home: st.stuck.home || [], at: iso(st.stuck.at) } : null;
   const him = (st.him?.list || []).filter(x => trip.legs[x.i] && Date.parse(trip.legs[x.i].to.plan) > now - 10 * MIN).map(x => ({ ...x, label: trip.legs[x.i].label }));
-  return { id: trip.id, stuck, him, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(v.legs[v.legs.length - 1].arr.plan), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
+  return { id: trip.id, stuck, him, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, canFirst, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(v.legs[v.legs.length - 1].arr.plan), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
     status: v.status, phase: v.phase, title: v.title, sub: v.sub, next: v.next ? { ...v.next, at: iso(v.next.at), plan: iso(v.next.plan), depAt: iso(v.next.depAt), then: v.next.then ? { ...v.next.then, at: iso(v.next.then.at) } : null } : null, zbLifted: v.zbLifted, zbWhy: v.zbWhy, finalDelay: v.finalDelay, current: v.current,
     legs: v.legs.map(l => ({ ...l, dep: { ...l.dep, plan: iso(l.dep.plan), rt: iso(l.dep.rt) }, arr: { ...l.arr, plan: iso(l.arr.plan), rt: iso(l.arr.rt) } })),
     transfers: v.transfers.map((t, k) => ({ ...t, arrRt: iso(t.arrRt), depRt: iso(t.depRt), alt: (st.alt?.[k] || []).map(a => ({ ...a, zb: altZb(a, k) })), altChecked: !!st.altAt?.[k] })) };
@@ -709,7 +711,7 @@ async function api(req, env, url) {
     if (ma[2] === "adopt" && (!nat(b.idx) || (!(b.here || b.sos || b.win) && !nat(b.k)))) return fail(400, "Ungültige Auswahl");
     count(ma[2] === "undo" ? "pb_undo" : b.win ? "pb_win" : "pb_adopt");
     try {
-    if (ma[2] === "undo") undoAdopt(t);
+    if (ma[2] === "undo") undoAdopt(t, !!b.first);
     else if (b.win) {
       // Zeitfenster: diese Fahrt nehmen → ab jetzt normal überwachen (mit Meldungen)
       const w = t.state?.win; if (!w?.list?.[+b.idx]) return fail(400, "Diese Fahrt gibt es nicht mehr. Bitte neu wählen.");

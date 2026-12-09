@@ -980,3 +980,8 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .legstops li { display: flex; gap: 10px; padding: 2px 0 2px 8px; }
 .legstops .ls-t { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 3em; }
 .pa-lines { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 2px; font-size: 14px; }
+.rec-now { border-left: 5px solid var(--watch); }
+.rec-now.s-LOST { border-left-color: var(--risk, #c0392b); }
+.rec-now .k { color: var(--ink); font-weight: 700; }
+.rec-now .rn-t { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px; }
+.rec-now .rn-t b { font-size: 34px; line-height: 1.1; }

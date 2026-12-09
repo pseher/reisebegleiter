@@ -270,7 +270,7 @@ export function diff(trip, v, prev = {}, now = Date.now()) {
   v.legs.forEach(l => {
     if ((l.dep.cancelled || l.arr.cancelled) && !st.legC[l.i] && l.arr.rt > now - 5 * MIN) {
       st.legC[l.i] = true; st.warned = true;
-      const alt = altText(st.alt[l.i] || st.alt[l.i - 1], ref, spar, v.legs[Math.max(0, v.current)]?.label);
+      const alt = altText(st.alt[l.i] || st.alt[l.i - 1], ref, spar, v.legs[Math.max(0, v.current)]?.label, v.transfers[l.i] || v.transfers[l.i - 1], now);
       const none = " Ich suche dir die nächsten Möglichkeiten – tippe hier, um sie zu sehen.";
       msgs.push({ title: `❌ ${l.label} fällt aus`, body: `${l.dep.name} → ${l.arr.name}.${alt || none}${zbNote()}`, tag: tag(`c${l.i}`), urgent: true });
     }
@@ -287,7 +287,7 @@ export function diff(trip, v, prev = {}, now = Date.now()) {
     if (s.conf !== p.conf && s.conf !== "DONE") {
       // Vor der Abfahrt, noch ohne Live-Daten: keinen Ersatz vorschlagen – dann passt man die Fahrt über „Ändern“ an
       const planOnly = now < v.legs[0].dep.rt && v.legs.every(l => !l.dep.live && !l.arr.live);
-      const alt = planOnly ? " Über „Ändern“ kannst du eine andere Fahrt wählen." : altText(st.alt[k], ref, spar, now < v.legs[0].dep.rt ? v.legs[0].label : v.legs[k].label);
+      const alt = planOnly ? " Über „Ändern“ kannst du eine andere Fahrt wählen." : altText(st.alt[k], ref, spar, now < v.legs[0].dep.rt ? v.legs[0].label : v.legs[k].label, t, now);
       const night = s.conf === "LOST" && overnight(st.alt[k], v.bookedArr);
       if ((s.conf === "RISK" || s.conf === "LOST") && s.sent !== s.conf && !(s.conf === "LOST" && t.reason === "cancel" && (st.legC[k] || st.legC[k + 1]))) {
         if (night) s.night = true;
@@ -355,13 +355,25 @@ function nightMsg(t, v, tg) {
   return { title: `🌙 Heute kommst du nicht mehr nach ${destName(v.legs)}`, body: `${t.reason === "cancel" ? `${t.toLabel} fällt aus` : `Anschluss in ${t.at} klappt nicht`}, und heute fährt nichts Brauchbares mehr. Tippe, um zu wählen, wie es weitergeht.`, tag: tg, urgent: true };
 }
 // Kurzer Vorschlag für Meldungen: was tun, wann am Ziel, Unterschied zum Plan
-export function altText(alts, refArr, spar = false, curLabel = "") {
+// Welche Möglichkeit die App als „empfohlen“ zeigt – Meldung und Anzeige sollen dasselbe sagen:
+// nicht abgefahren, machbar, besser als der Plan (früher am Ziel, mehr Umstiegszeit, Teilstrecke oder Plan geplatzt), dann früheste Ankunft
+export function pickAlt(alts, tr, planArr, now = Date.now()) {
+  const pg = tr?.gap != null ? Math.round(tr.gap) : null, lost = tr?.status === "LOST";
+  const ok = (alts || []).filter(a => a.kind !== "asplanned" && a.watch?.ok !== false && !a.watch?.cancelled && !(a.dep && T(a.dep) < now - MIN && a.kind !== "stay")
+    && (lost || pg == null || pg < 0 || !!a.reach || (a.watch?.minGap ?? a.minGap ?? 99) > pg + 1 || (Number.isFinite(planArr) && T(a.arr || a.dep) < planArr - 2 * MIN)));
+  const val = a => T(a.arr || a.dep) - (a.kind === "stay" ? 5 * MIN : 0);
+  const roomy = ok.filter(a => (a.watch?.minGap ?? a.minGap ?? 99) >= 3);
+  return (roomy.length ? roomy : ok).sort((x, y) => val(x) - val(y))[0] || null;
+}
+export function altText(alts, refArr, spar = false, curLabel = "", tr = null, now = Date.now()) {
   if (!alts?.length) return "";
-  const a = alts.find(x => x.watch?.ok !== false) || alts[0], d = Number.isFinite(refArr) && a.arr ? Math.round((T(a.arr) - refArr) / MIN) : null;
+  const a = pickAlt(alts, tr, refArr, now);
+  if (!a) return "";
+  const d = Number.isFinite(refArr) && a.arr ? Math.round((T(a.arr) - refArr) / MIN) : null;
   const delta = d == null ? "" : d <= -2 ? ` – ${d * -1} Min. früher` : d >= 2 ? ` – ${d} Min. später` : " – etwa gleich";
   // Sitzt man schon im vorgeschlagenen Zug (gleicher Zug, nur weiter), heißt es „sitzen bleiben“
-  const same = curLabel && a.legs?.length === 1 && String(a.legs[0].label || a.label).replace(/\s/g, "") === String(curLabel).replace(/\s/g, "");
-  const what = a.kind === "stay" || same ? `im ${a.label} sitzen bleiben bis ${a.toName || "zum Ziel"}` : a.reach ? `ab ${a.at} ${hm(T(a.dep))} mit ${a.label.split(" → ")[0]}, so erreichst du ${a.label.split(" → ").pop()}`
-    : `ab ${a.at} ${hm(T(a.dep))}${a.depPl ? ` (${platWord(a.legs?.[0] || { label: a.label }, a.depPl)})` : ""} mit ${a.label}`;
+  // „sitzen bleiben“ nur, wenn es wirklich dasselbe Fahrzeug ist, in dem du schon sitzt
+  const what = a.kind === "stay" ? `im ${a.label} sitzen bleiben bis ${a.legs?.[0]?.to?.name ? String(a.legs[a.legs.length - 1].to.name).replace(/\s*\(Berlin\)/, "") : a.toName || "zum Ziel"}${a.walkEnd ? `, dann ${a.walkEnd} Min. zu Fuß` : ""}` : a.reach ? `ab ${a.at} ${hm(T(a.dep))} mit ${a.label.split(" → ")[0]}, so erreichst du ${a.label.split(" → ").pop()}`
+    : `ab ${a.at} ${hm(T(a.dep))}${a.depPl ? ` (${platWord(a.legs?.[0] || { label: a.label }, a.depPl)})` : ""} mit ${a.label}${a.walkEnd ? `, dann ${a.walkEnd} Min. zu Fuß` : ""}`;
   return ` Vorschlag: ${what}${a.arr && !a.reach ? `, Ziel ca. ${hm(T(a.arr))}${delta}` : ""}.${spar && a.zb !== false ? " Achtung Sparpreis: Das ist ein anderer Fernzug – er gilt erst, wenn die Zugbindung aufgehoben ist." : ""}`;
 }
