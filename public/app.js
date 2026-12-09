@@ -1484,9 +1484,9 @@ const deinN = l => ({ Bus: "Dein Bus", Tram: "Deine Tram", "U-Bahn": "Deine U-Ba
 const halte = n => (n === 1 ? "1 Halt" : `${n} Halte`);
 // Wo ist das Fahrzeug? (aus dem Fahrtverlauf der VBB-Schnittstelle)
 function posLine(p, l) {
-  if (!p || p.est) return "";   // nur mit Live-Daten – Fahrplan-Schätzungen verwirren eher
+  if (!p || (p.est && !p.start)) return "";   // unterwegs nur mit Live-Daten; „startet um … an der Endhaltestelle“ auch vor der Abfahrt
   if (p.away != null) {
-    if (p.start && p.away > 0) return `<div class="posl small">${ic("clock", "i-in")}<span>${deinN(l)} ist noch nicht unterwegs – Start ${p.start.at ? hm(new Date(p.start.at).toISOString()) : ""} an ${esc(cleanStop(p.start.name))}, dann ${halte(p.away)} bis zu dir.</span></div>`;
+    if (p.start && p.away > 0) return `<div class="posl small">${ic("bus", "i-in")}<span><b>${deinN(l)} fährt ${p.start.at ? `um ${hm(new Date(p.start.at).toISOString())} ` : ""}an der Endhaltestelle los</b> (${esc(cleanStop(p.start.name))}) · dann ${halte(p.away)} bis zu dir</span></div>`;
     if (p.away <= 0) return "";
     return `<div class="posl small">${ic("bus", "i-in")}<span><b>${deinN(l)} ist noch ${halte(p.away)} entfernt</b></span></div>`;
   }
@@ -1502,8 +1502,8 @@ function occLine(n, l) {
 }
 // Kurzfassung für die Karte auf der Startseite
 function posShort(n, l) {
-  const p = n?.pos && !n.pos.est ? n.pos : null, v = vehicleOf(l).n, out = [];
-  if (p?.away > 0) out.push(p.start ? `${v} startet ${p.start.at ? hm(new Date(p.start.at).toISOString()) : "gleich"} · noch ${halte(p.away)} bis zu dir` : `${v} noch ${halte(p.away)} entfernt`);
+  const p = n?.pos && (!n.pos.est || n.pos.start) ? n.pos : null, v = vehicleOf(l).n, out = [];
+  if (p?.away > 0) out.push(p.start ? `${v} fährt ${p.start.at ? `um ${hm(new Date(p.start.at).toISOString())} ` : ""}an der Endhaltestelle los · dann ${halte(p.away)} bis zu dir` : `${v} noch ${halte(p.away)} entfernt`);
   else if (p?.toGo != null) out.push(p.toGo === 1 ? "Nächster Halt: aussteigen" : `Noch ${halte(p.toGo)} bis zum Aussteigen`);
   if (n?.occ && n.occ.s !== "L" && (n.kind === "board" || n.kind === "change")) out.push(OCC[n.occ.s]);
   return out.length ? `<div class="jpos">${ic("bus", "i-in")}<span>${esc(out.join(" · "))}</span></div>` : "";
