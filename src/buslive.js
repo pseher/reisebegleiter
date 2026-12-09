@@ -74,7 +74,7 @@ export async function busLive(env, leg, now, cache = new Map(), prev = {}) {
     const sh = iso => new Date(Date.parse(iso) + 2 * MIN).toISOString();
     const d = Date.parse(sh(leg.from.plan)), a = Date.parse(sh(leg.to.plan));
     const pos = now < d ? { away: Math.max(1, Math.min(5, Math.ceil((d - now) / (2 * MIN)))), cur: "Testplatz", nxt: "Probestraße", est: false, t: now } : now < a ? { toGo: Math.max(1, Math.ceil((a - now) / (2 * MIN))), cur: "Testplatz", nxt: "Probestraße", est: false, t: now } : null;
-    return { dep: { rt: sh(leg.from.plan), c: false, live: true, t: now, src: "test", pl: "Pos. 3", sp: { id: "300000", lat: (leg.from.lat ?? 52.5) + 0.0004, lon: leg.from.lon ?? 13.4, d: "Bushalt Testplatz vor Probestraße Position 3" } },
+    return { dep: { rt: sh(leg.from.plan), c: false, live: true, t: now, src: "test", pl: "Pos. 3", sp: { id: "300000", lat: (leg.from.lat ?? 52.5) + 0.0004, lon: leg.from.lon ?? 13.4, d: "Bushalt Testplatz vor Probestraße Position 3" }, occ: { s: "H", rt: false }, nx: { rt: new Date(d + 10 * MIN).toISOString(), occ: "L" } },
       arr: { rt: sh(leg.to.plan), c: false, live: true, t: now, src: "test" }, ...(pos ? { pos } : {}) };
   }
   // Berlin/Brandenburg: zuerst die offizielle VBB-Schnittstelle (Fahrtverlauf: Abfahrt, Ankunft, Haltepunkt, Position) – erst mit VBB_HAFAS_LIVE=1
@@ -90,7 +90,7 @@ export async function busLive(env, leg, now, cache = new Map(), prev = {}) {
     if (!x && useH) { const v = await hafasOne(env, s, leg.label, side, cache).catch(() => null); if (v) x = { ...v, src: "vbb_api" }; }
     if (!x) { const v = await vbbOne(env, s, leg.label, side, cache).catch(() => null); if (v) x = { ...v, src: "vbb" }; }
     if (!x && m?.[side]) x = { ...m[side], live: false, src: "transitous" };
-    if (x) out[side] = { rt: x.rt, c: !!x.cancelled, live: !!x.live, t: now, src: x.src, ...(x.track ? { pl: x.track } : {}), ...(side === "dep" && x.sp ? { sp: x.sp } : {}) };
+    if (x) out[side] = { rt: x.rt, c: !!x.cancelled, live: !!x.live, t: now, src: x.src, ...(x.track ? { pl: x.track } : {}), ...(side === "dep" && x.sp ? { sp: x.sp } : {}), ...(side === "dep" && x.occ ? { occ: x.occ } : {}), ...(side === "dep" && x.next ? { nx: x.next } : {}) };
   }
   return out;
 }

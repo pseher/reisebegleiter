@@ -12,6 +12,7 @@ const hhmm = m => `${String(16 + Math.floor((35 + m) / 60)).padStart(2, "0")}:${
 const jdStop = (j, rtShift = 1) => ({ name: names[j], extId: `30000${j}`, altId: [`A×de:11000:90002${3350 + j}::1`], lat: 52.47 + j * 0.006, lon: 13.28 + j * 0.01,
   ...(j > 0 ? { arrTime: hhmm(j * 2), arrDate: "2026-12-09", rtArrTime: hhmm(j * 2 + rtShift), rtArrDate: "2026-12-09" } : {}),
   ...(j < 5 ? { depTime: hhmm(j * 2), depDate: "2026-12-09", rtDepTime: hhmm(j * 2 + rtShift), rtDepDate: "2026-12-09", depTrack: `Pos. ${j + 1}` } : {}),
+  Occupancy: [{ name: "FIRST", s: "H" }, { name: "SECOND", s: j === 2 ? "H" : "L" }],
   Notes: { Note: [{ key: "Nd", value: `Bushalt ${names[j].split(" ")[0]} Position ${j + 1}` }] } });
 const leg = { label: "Bus 249", mode: "BUS", from: { name: "Bismarckplatz", lat: 52.482, lon: 13.30, plan: "2026-12-09T15:39:00Z" }, to: { name: "Zoologischer Garten", lat: 52.5, lon: 13.33, plan: "2026-12-09T15:45:00Z" } };
 
@@ -20,7 +21,8 @@ function mockFetch(calls) {
     if (svc === "location.nearbystops") return Response.json({ stopLocationOrCoordLocation: [{ StopLocation: { extId: "900023352", name: "Bismarckplatz (Berlin)", lat: 52.482, lon: 13.30 } }] });
     if (svc === "departureBoard") return Response.json({ Departure: [{ name: "249", ProductAtStop: { line: "249" }, date: "2026-12-09", time: "16:39:00", rtTime: "16:40:00", rtDate: "2026-12-09",
       direction: "S+U Zoologischer Garten", stopExtId: "300002", stop: "Bismarckplatz (Berlin)", lat: 52.4821, lon: 13.3001, track: "Pos. 3", JourneyDetailRef: { ref: "1|51427|8|86|9122026" },
-      Notes: { Note: [{ key: "Nd", value: "Bushalt Bismarckplatz vor Hubertusallee Position 3" }] } }] });
+      Notes: { Note: [{ key: "Nd", value: "Bushalt Bismarckplatz vor Hubertusallee Position 3" }] } },
+      { name: "249", ProductAtStop: { line: "249" }, date: "2026-12-09", time: "16:49:00", direction: "S+U Zoologischer Garten", stopExtId: "300002", Occupancy: [{ name: "SECOND", s: "L" }] }] });
     if (svc === "journeyDetail") return Response.json({ Stops: { Stop: names.map((_, j) => jdStop(j)) } });
     if (svc === "himsearch") return Response.json({ Message: [
       { id: "HIM_1", act: true, head: "Haltestelle verlegt", text: "Bus 249: Verlegung der Haltestelle Friedrich-Hollaender-Platz <br>um die Ecke.", sDate: "2025-11-12", sTime: "06:00:00", eDate: "2027-01-31", eTime: "23:59:00",
@@ -42,6 +44,8 @@ test("Fahrtverlauf: Abfahrt/Ankunft live, genauer Haltepunkt, Bus ist noch 1 Hal
     assert.equal(r.pos.away, 1); assert.equal(r.pos.cur, "Hagenplatz (Berlin)"); assert.equal(r.pos.est, false);
     assert.deepEqual(r.mm, ["900023352", "900023353", "900023354", "900023355"]);
     assert.equal(r.ref, "1|51427|8|86|9122026");
+    assert.deepEqual(r.dep.occ, { s: "H", rt: false }, "Auslastung am Einstieg (2. Klasse)");
+    assert.deepEqual(r.dep.next, { rt: "2026-12-09T15:49:00.000Z", occ: "L" }, "voll → nächster Bus derselben Richtung ist leerer");
     // nächster Lauf: Fahrt-Kennung ist bekannt → nur noch der Fahrtverlauf, keine Abfahrtstafel
     calls.length = 0;
     const r2 = await hafasLeg(env, leg, { ref: r.ref, refPlan: r.refPlan, dep: { sp: r.dep.sp } }, Date.parse("2026-12-09T15:41:30Z"), new Map());

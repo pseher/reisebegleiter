@@ -55,6 +55,8 @@ const arr = x => (Array.isArray(x) ? x : x ? [x] : []);
 const noteOf = (x, ...keys) => { const n = arr(x?.Notes?.Note); for (const k of keys) { const v = n.find(y => y.key === k)?.value; if (v) return String(v).replace(/\s+/g, " ").trim().slice(0, 120); } return ""; };
 // Haltestellen-Nummer (900…) aus der DHID „de:11000:900023201::5“ bzw. mainMastExtId
 const mmOf = x => String(x?.mainMastExtId || (arr(x?.altId).join(" ").match(/:(9\d{8})(?=:|\s|$)/) || [])[1] || (/^9\d{8}$/.test(String(x?.extId || "")) ? x.extId : ""));
+// Auslastung (Prognose der Verkehrsbetriebe): L wenig, M mittel, H hoch; Echtzeit in sRt, sonst Fahrplan-Prognose
+const occOf = x => { const o = arr(x?.Occupancy), e = o.find(y => y.name === "SECOND") || o[0]; const v = e?.sRt || e?.s; return ["L", "M", "H"].includes(v) ? { s: v, rt: !!e.sRt } : null; };
 const km = (a, b) => (a?.lat == null || b?.lat == null ? Infinity : Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(a.lat * Math.PI / 180)));
 
 export async function nearbyStops(env, lat, lon) {
@@ -69,7 +71,7 @@ export async function board(env, id, kind, fromMs, minutes = 20) {
     line: x.ProductAtStop?.line || x.ProductAtStop?.name || x.name || "", name: x.name || "",
     plan: berlinMs(x.date, x.time), rt: x.rtTime ? berlinMs(x.rtDate || x.date, x.rtTime) : null,
     cancelled: !!x.cancelled, track: x.rtTrack || x.track || x.platform?.text || "", dir: x.direction || "", ref: x.JourneyDetailRef?.ref || "",
-    sp: x.stopExtId ? { id: String(x.stopExtId), lat: x.lat ?? null, lon: x.lon ?? null, d: noteOf(x, "Nd", "BN") } : null, mm: String(x.mainMastExtId || "") }));
+    occ: occOf(x), sp: x.stopExtId ? { id: String(x.stopExtId), lat: x.lat ?? null, lon: x.lon ?? null, d: noteOf(x, "Nd", "BN") } : null, mm: String(x.mainMastExtId || "") }));
 }
 
 // Wie vbbOne: Abfahrt/Ankunft derselben Linie zur geplanten Zeit an der Haltestelle
@@ -128,7 +130,7 @@ export async function journey(env, ref, cache) {
   const t = (date, time) => (time ? berlinMs(date, time) : null);
   const stops = arr(d?.Stops?.Stop).map(x => ({ id: String(x.extId || ""), mm: mmOf(x), name: x.name || "", lat: x.lat ?? null, lon: x.lon ?? null,
     arrPlan: t(x.arrDate, x.arrTime), arrRt: t(x.rtArrDate || x.arrDate, x.rtArrTime), depPlan: t(x.depDate, x.depTime), depRt: t(x.rtDepDate || x.depDate, x.rtDepTime),
-    arrC: !!(x.arrCancelled || x.cancelled), depC: !!(x.depCancelled || x.cancelled), track: x.rtDepTrack || x.depTrack || x.rtArrTrack || x.arrTrack || "", d: noteOf(x, "Nd", "BN") }));
+    arrC: !!(x.arrCancelled || x.cancelled), depC: !!(x.depCancelled || x.cancelled), track: x.rtDepTrack || x.depTrack || x.rtArrTrack || x.arrTrack || "", d: noteOf(x, "Nd", "BN"), occ: occOf(x) }));
   const out = d ? { stops, cancelled: !!d.cancelled } : null;
   cache?.set(key, out);
   return out;
@@ -163,9 +165,18 @@ export async function hafasLeg(env, leg, prev = {}, now = Date.now(), cache) {
   const ti = fi < 0 ? -1 : st.findIndex((x, j) => j > fi && near(x, leg.to, ap, "arr"));
   if (fi < 0 || ti < 0) return first ? { dep: { ...first, sp }, ref, refPlan: leg.from.plan } : null;
   const F = st[fi], T = st[ti], iso = ms => new Date(ms).toISOString();
+  // Voll? Dann die nächste Fahrt derselben Linie in dieselbe Richtung ansehen (eine Abfrage, nur vor dem Einsteigen)
+  let next = null;
+  const fDep = F.depRt ?? F.depPlan;
+  if (F.occ?.s === "H" && now < fDep) {
+    const ln = lineOf(leg.label), dk = fold(first?.dir || leg.dir || "").replace(/berlin$/, "").slice(0, 10);
+    const list = await board(env, F.mm || F.id, "dep", F.depPlan + MIN, 25).catch(() => []);
+    const n = list.find(x => (lineOf(x.line) === ln || lineOf(x.name) === ln) && x.plan > F.depPlan + 30e3 && (!dk || fold(x.dir).includes(dk)) && !x.cancelled);
+    if (n) next = { rt: iso(n.rt ?? n.plan), occ: n.occ?.s || "" };
+  }
   return {
     dep: { plan: iso(F.depPlan), rt: iso(F.depRt ?? F.depPlan), cancelled: F.depC || jd.cancelled, live: F.depRt != null || F.depC, track: F.track || first?.track || "",
-      sp: { id: F.id, lat: F.lat ?? sp?.lat ?? null, lon: F.lon ?? sp?.lon ?? null, d: F.d || sp?.d || "" } },
+      sp: { id: F.id, lat: F.lat ?? sp?.lat ?? null, lon: F.lon ?? sp?.lon ?? null, d: F.d || sp?.d || "" }, ...(F.occ ? { occ: F.occ } : {}), ...(next ? { next } : {}) },
     arr: { plan: iso(T.arrPlan), rt: iso(T.arrRt ?? T.arrPlan), cancelled: T.arrC || jd.cancelled, live: T.arrRt != null || T.arrC, track: T.track || "" },
     ref, refPlan: leg.from.plan, pos: { ...position(st, fi, ti, now), t: now },
     mm: [...new Set(st.slice(fi, ti + 1).map(x => x.mm).filter(Boolean))].slice(0, 80),
@@ -208,6 +219,18 @@ export async function hafasProbe(env, want = {}) {
       const r = await hafasLeg(env, leg, {}, Date.now(), new Map()).catch(e => ({ err: e.message }));
       out.leg = cut({ leg: { label: leg.label, from: leg.from.name, dep: leg.from.plan, to: leg.to.name }, dep: r?.dep, arr: r?.arr, pos: r?.pos, mm: r?.mm?.length, err: r?.err }, 2500);
     }
+  }
+  if (want.trip) {   // Verbindungssuche: Format der Antwort ansehen
+    const t0 = Date.now();
+    const d = await hafasGet(env, "trip", { originCoordLat: want.trip.a[0], originCoordLong: want.trip.a[1], destCoordLat: want.trip.b[0], destCoordLong: want.trip.b[1], numF: 4 });
+    const trips = arr(d?.Trip);
+    out.tripMs = Date.now() - t0; out.tripCount = trips.length;
+    out.tripTop = cut(Object.fromEntries(Object.entries(trips[0] || {}).filter(([k]) => k !== "LegList")), 1500);
+    const legs = arr(trips[0]?.LegList?.Leg);
+    out.tripLegKeys = [...new Set(legs.flatMap(x => Object.keys(x)))].join(",");
+    out.tripLegs = cut(legs.map(l => ({ ...l, Notes: undefined, Product: l.Product ? arr(l.Product).map(p => ({ name: p.name, line: p.line, catOut: p.catOut, cls: p.cls, num: p.num })) : undefined,
+      Origin: { ...l.Origin, Notes: undefined }, Destination: { ...l.Destination, Notes: undefined }, Stops: undefined, Occupancy: undefined })), 6000);
+    out.tripCtx = cut({ scrB: d?.scrB, scrF: d?.scrF }, 600);
   }
   out.last = LAST;
   return out;

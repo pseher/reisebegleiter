@@ -45,7 +45,7 @@ function stop(leg, o, side) {
   const s = leg[side], ob = o?.[side === "from" ? "dep" : "arr"] || {};
   const plan = T(s.plan), rt = Number.isFinite(T(ob.rt)) ? T(ob.rt) : plan;
   return { eva: s.eva, name: cleanName(s.name), lat: s.lat ?? null, lon: s.lon ?? null, plan, rt, delay: Math.round((rt - plan) / MIN), platformPlan: s.platform || "",
-    platform: ob.pl || s.platform || "", cancelled: !!ob.c, live: !!ob.live, checked: ob.t || null, messages: ob.msgs || [], ...(ob.sp ? { sp: ob.sp } : {}) };
+    platform: ob.pl || s.platform || "", cancelled: !!ob.c, live: !!ob.live, checked: ob.t || null, messages: ob.msgs || [], ...(ob.sp ? { sp: ob.sp } : {}), ...(ob.occ ? { occ: ob.occ } : {}), ...(ob.nx ? { nx: ob.nx } : {}) };
 }
 
 // Ohne eigene Prognose für die Ankunft: Verspätung bei der Abfahrt desselben Zugs mitnehmen
@@ -152,7 +152,7 @@ export function nextStep(v, now = Date.now()) {
       return { i, kind: i === 0 ? "board" : "change", mode: l.mode, at: l.dep.rt, plan: l.dep.plan, delay: l.dep.delay, label: l.label, station: l.dep.name,
         platform: l.dep.platform, platformChanged: !isStreet(l) && !!(l.dep.platformPlan && l.dep.platform && l.dep.platformPlan !== l.dep.platform), platformPlan: l.dep.platformPlan,
         cancelled: l.dep.cancelled, from: i > 0 ? { platform: legs[i - 1].arr.platform, gap: transfers[i - 1]?.gap, name: legs[i - 1].arr.name, lat: legs[i - 1].arr.lat, lon: legs[i - 1].arr.lon } : null,
-        dest: l.arr.name, lat: l.dep.lat, lon: l.dep.lon, ...(l.pos?.away != null ? { pos: l.pos } : {}), ...(l.dep.sp ? { sp: l.dep.sp } : {}) };
+        dest: l.arr.name, lat: l.dep.lat, lon: l.dep.lon, ...(l.pos?.away != null ? { pos: l.pos } : {}), ...(l.dep.sp ? { sp: l.dep.sp } : {}), ...(l.dep.occ ? { occ: l.dep.occ } : {}), ...(l.dep.nx ? { nx: l.dep.nx } : {}) };
     }
     if (now < l.arr.rt + MIN) {                            // unterwegs in diesem Zug
       const t = transfers[i];

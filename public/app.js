@@ -497,6 +497,7 @@ function jetztCard(t, slim = false) {
   return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}">
     <div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span class="jpill">${esc(listState(t))}</span></div>
     ${n ? `<div class="jt"><b>${hm(n.at)}</b> <span>${n.kind === "board" || n.kind === "change" ? `ab ${esc(cleanStop(n.station || ""))} · ` : n.kind === "ride-change" ? `aussteigen ${esc(cleanStop(n.station || ""))}` : n.kind === "ride-arrive" ? `an ${esc(cleanStop(n.station || ""))}` : ""}${n.kind === "board" || n.kind === "change" ? what : n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}</span></div>` : ""}
+    ${n ? posShort(n, t.legs[n.i]) : ""}
     <div class="js">${esc(t.status === "OK" ? (n?.then && !n.then.lost ? `Umstieg ${cleanStop(n.then.station || "")} klappt · ${n.then.gap} Min.` : `${t.phase === "enroute" ? "an" : "Ankunft"} ${hm(t.legs[t.legs.length - 1].arr.rt)} ${cleanStop(t.legs[t.legs.length - 1].arr.name)}`) : t.status === "WATCH" && /^Noch läuft/.test(t.title || "") ? knappLine(t) : t.title === listState(t) ? String(t.sub || "").split(/(?<=\.) /)[0] : t.title)}${t.status === "LOST" ? " – antippen" : ""}</div></button>`;
 }
 
@@ -1048,7 +1049,7 @@ function nextCard(n, t) {
       <div><b>${esc(/^\d/.test(n.label) && n.mode && MODE[n.mode] ? `${MODE[n.mode][0]} ${n.label}` : n.label)}</b> ab ${esc(n.station)}${n.dest ? ` <span class="muted">→ ${esc(n.dest)}</span>` : ""}</div>
       ${dirLine(t?.legs?.[n.i])}
       <div class="muted small">${n.cancelled ? `<span class="late">fällt aus</span>` : inMin(n.at)}</div>
-      ${posLine(n.pos, leg)}${spLine(n)}
+      ${posLine(n.pos, leg)}${occLine(n, leg)}${spLine(n)}
       ${!(n.from && !sameStation(n.from.name, n.station)) ? `<div class="stop-pin">${stopBtn(spStop(t?.legs?.[n.i]?.dep), t?.legs?.[n.i])}</div>` : ""}
       ${t && n.kind === "board" && t.phase === "before" && (Date.parse(t.legs[0].dep.rt) - Date.now() < 2 * 3600e3 || accOf(t)?.min) ? accessBox(t) : ""}
       ${n.from && !sameStation(n.from.name, n.station) ? `<div class="walk-box">Zu Fuß von ${esc(cleanStop(n.from.name))} zu ${esc(cleanStop(n.station))} ${walkBtn(n.from, spStop({ name: n.station, lat: n.lat, lon: n.lon, sp: n.sp }))}</div>` : ""}`;
@@ -1492,6 +1493,21 @@ function posLine(p, l) {
   }
   if (p.toGo != null) return `<div class="posl small">${ic("bus", "i-in")}<span>${p.toGo === 1 ? "<b>Nächster Halt: aussteigen</b>" : `<b>Noch ${halte(p.toGo)} bis zum Aussteigen</b>`}${p.nxt && p.toGo > 1 ? ` · nächster Halt ${esc(cleanStop(p.nxt))}` : ""}${est}</span></div>`;
   return "";
+}
+// Auslastung (Prognose der Verkehrsbetriebe)
+const OCC = { L: "wenig los", M: "mittel voll", H: "voll" };
+function occLine(n, l) {
+  if (!n?.occ) return "";
+  const nx = n.occ.s === "H" && n.nx && n.nx.occ !== "H" ? ` · der nächste ${esc(nice(l || { label: n.label, mode: n.mode }))} um ${hm(n.nx.rt)} ist ${n.nx.occ === "L" ? "voraussichtlich leerer" : n.nx.occ === "M" ? "voraussichtlich weniger voll" : "auch eine Möglichkeit"}` : "";
+  return `<div class="occl small occ-${n.occ.s}"><span class="occ-dots" aria-hidden="true">${[1, 2, 3].map(k => `<i class="${k <= { L: 1, M: 2, H: 3 }[n.occ.s] ? "on" : ""}"></i>`).join("")}</span><span>Auslastung: <b>${OCC[n.occ.s]}</b>${n.occ.rt ? "" : " <span class=\"muted\">(Prognose)</span>"}${nx}</span></div>`;
+}
+// Kurzfassung für die Karte auf der Startseite
+function posShort(n, l) {
+  const p = n?.pos, v = vehicleOf(l).n, out = [];
+  if (p?.away > 0) out.push(p.start ? `${v} startet ${p.start.at ? hm(new Date(p.start.at).toISOString()) : "gleich"} · noch ${halte(p.away)} bis zu dir` : `${v} noch ${halte(p.away)} entfernt`);
+  else if (p?.toGo != null) out.push(p.toGo === 1 ? "Nächster Halt: aussteigen" : `Noch ${halte(p.toGo)} bis zum Aussteigen`);
+  if (n?.occ && (n.kind === "board" || n.kind === "change")) out.push(OCC[n.occ.s]);
+  return out.length ? `<div class="jpos">${ic("bus", "i-in")}<span>${esc(out.join(" · "))}</span></div>` : "";
 }
 // Störungen und Baustellen auf der eigenen Strecke (VBB)
 let himOpen = null;

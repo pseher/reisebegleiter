@@ -962,3 +962,11 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .him-i { margin: 6px 0; }
 .him-h { text-align: left; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink); text-decoration: none; padding: 2px 0; }
 .him-i p { margin: 4px 0 8px; }
+.occl { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.occ-dots { display: inline-flex; gap: 3px; flex: 0 0 auto; }
+.occ-dots i { width: 7px; height: 14px; border-radius: 2px; background: var(--line); }
+.occ-L .occ-dots i.on { background: var(--ok); }
+.occ-M .occ-dots i.on { background: var(--watch); }
+.occ-H .occ-dots i.on { background: var(--risk, #c0392b); }
+.jpos { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 2px 0 4px; color: var(--ink); }
+.jpos .ic { color: var(--accent); flex: 0 0 auto; }
