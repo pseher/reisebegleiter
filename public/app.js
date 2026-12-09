@@ -1518,7 +1518,7 @@ function himCard(t) {
     ${list.map(x => { const k = `${t.id}:${x.id}`, open = himOpen === k;
       return `<div class="him-i"><button class="link him-h" data-him="${esc(k)}" aria-expanded="${open}"><span class="lbadge">${esc(nice({ label: x.label, mode: t.legs[x.i]?.mode }))}</span> <b>${esc(x.head || x.cat || "Hinweis")}</b></button>
         ${open ? `<p class="small">${esc(x.text)}</p>` : ""}</div>`; }).join("")}
-    <p class="muted small">Quelle: VBB-Fahrinfo</p></section>`;
+    <p class="muted small">Quelle: Verkehrsverbund Berlin-Brandenburg (VBB)</p></section>`;
 }
 const stopBtn = (st, l) => st && st.lat != null && st.lon != null && isStreet(l) ? `<a class="walk" href="${walkUrl(null, st)}" target="_blank" rel="noopener">${ic("pin", "i-in")} Genaue Haltestelle zeigen</a>` : "";
 const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" target="_blank" rel="noopener">Weg zeigen ${ic("out", "i-in")}</a>`;
