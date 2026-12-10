@@ -1,2 +1,8 @@
 /*
   Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+# Sitemap und robots.txt sind für Suchmaschinen, nicht für die Trefferliste
+/sitemap.xml
+  X-Robots-Tag: noindex
+/robots.txt
+  X-Robots-Tag: noindex
