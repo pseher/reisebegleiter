@@ -407,7 +407,7 @@ async function api(req, env, url) {
     if (!(lat > 45 && lat < 56 && lon > 4 && lon < 18)) return fail(400, "Standort liegt außerhalb des Suchgebiets.");
     const stops = url.searchParams.get("stops") === "1" ? await stopsNear(env, lat, lon).catch(() => []) : [];
     const st = env.MOCK === "1" ? [{ eva: "8011160", name: "Berlin Hbf", dist: 800 }, { eva: "8010205", name: "Leipzig Hbf", dist: 2400 }] : nearby(lat, lon);
-    return json([...stops, ...st].sort((a, b) => a.dist - b.dist).slice(0, 6));
+    return json(mergeNear([...stops, ...st].sort((a, b) => a.dist - b.dist)).slice(0, 6));
   }
 
   // Haltestellen ohne DB-Nummer: Abfahrten und Fahrtverlauf über Transitous
@@ -1256,6 +1256,24 @@ function notBeforeOf(v, legs) {
   const ms = Date.parse(v || ""), d0 = Date.parse(legs?.[0]?.from?.plan || "");
   if (!Number.isFinite(ms) || !Number.isFinite(d0) || ms > d0 + 60e3 || ms < d0 - 12 * 3600e3) return {};
   return { notBefore: new Date(ms).toISOString() };
+}
+
+// Haltestellen in der Nähe zusammenfassen: gleicher Name (ohne „Berlin-“, „S “, „U “, „Bhf“ …) innerhalb 300 m = ein Eintrag
+// mit allen Kennungen; namenlose Einträge fallen weg.
+export const foldStop = n => String(n || "").toLowerCase().replace(/\(berlin\)|\bbhf\b|\bbahnhof\b/g, "").replace(/^(berlin[- ]|s\+u |s |u )/g, "").replace(/^(s\+u |s |u )/, "").replace(/[^a-zäöüß0-9]/g, "");
+export function mergeNear(list) {
+  const out = [];
+  for (const x of list) {
+    const k = foldStop(x.name); if (!k) continue;
+    const m = out.find(o => o._k === k && Math.abs((o.dist || 0) - (x.dist || 0)) <= 300);
+    if (!m) { out.push({ ...x, _k: k, ids: x.id ? [x.id] : [] }); continue; }
+    if (x.id && !m.ids.includes(x.id)) m.ids.push(x.id);
+    if (x.eva && !m.eva) m.eva = x.eva;
+    if (x.lat != null && m.lat == null) { m.lat = x.lat; m.lon = x.lon; }
+    if (x.stop) m.stop = true;
+    if (String(x.name).length < String(m.name).length) m.name = x.name;   // kürzerer Name: „Halensee“ statt „Berlin-Halensee“
+  }
+  return out.map(({ _k, ids, ...o }) => ({ ...o, ...(ids.length ? { id: ids[0], ids: ids.slice(0, 4) } : {}) }));
 }
 
 export default {
