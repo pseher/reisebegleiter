@@ -2395,14 +2395,14 @@ const placeObj = pl => ({ ...pl.place, name: `${pl.icon} ${pl.name}`, area: pl.p
 const recentStops = () => { try { return JSON.parse(localStorage.getItem("rb_recent") || "[]"); } catch { return []; } };
 function rememberStop(st) {
   if (!st || st.myPlace || st.here || !st.name) return;
-  const l = [st, ...recentStops().filter(x => plainStop(x.name) !== plainStop(st.name))].slice(0, 8).map(({ eva, name, lat, lon, stop, area }) => ({ eva, name, lat, lon, stop, area }));
+  const l = [st, ...recentStops().filter(x => plainStop(x.name) !== plainStop(st.name))].slice(0, 8).map(({ eva, name, lat, lon, stop, area, addr }) => ({ eva, name, lat, lon, stop, area, ...(addr ? { addr: true } : {}) }));
   try { localStorage.setItem("rb_recent", JSON.stringify(l)); } catch {}
 }
 const plUse = () => { try { return JSON.parse(localStorage.getItem("rb_pluse") || "{}"); } catch { return {}; } };
 function countPlace(pl) { const u = plUse(); u[pl.id] = (u[pl.id] || 0) + 1; try { localStorage.setItem("rb_pluse", JSON.stringify(u)); } catch {} }
 // meistgenutzte Orte zuerst (bei Gleichstand in der angelegten Reihenfolge)
 const topPlaces = (n, skipKey = "") => { const u = plUse(); return PLACES.map((pl, i) => ({ pl, i })).filter(x => x.pl.place && pkPlaceKey(placeObj(x.pl)) !== skipKey).sort((a, b) => (u[b.pl.id] || 0) - (u[a.pl.id] || 0) || a.i - b.i).slice(0, n); };
-const valSub = v => (v.myPlace ? v.area : v.here ? "genau hier" : v.stop ? `Haltestelle${v.area ? ` · ${v.area}` : ""}` : "");
+const valSub = v => (v.myPlace ? v.area : v.here ? "genau hier" : v.addr ? `Adresse${v.area ? ` · ${v.area}` : ""}` : v.stop ? `Haltestelle${v.area ? ` · ${v.area}` : ""}` : "");
 // Feld: zeigt die Wahl oder einen Platzhalter; Antippen öffnet die Auswahlseite
 function pickField(key, label, val, ph = "Bahnhof, Haltestelle oder Ort", other = "", extra = "", quick = "") {
   return `<div class="pf-wrap">${extra}<button type="button" class="pf${val ? "" : " empty"}" data-pick="${key}"${other ? ` data-other="${esc(other)}"` : ""}><span class="pf-l">${label}</span>
@@ -2422,7 +2422,7 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "picker"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", title);
     ov.innerHTML = `<div class="pkr-top"><button class="pk-close" data-pclose aria-label="Schließen">${ic("x")}</button><b>${esc(title)}</b></div>
-      ${placesOnly ? "" : `<div class="pk-search">${ic("search")}<input type="search" id="pkQ" placeholder="Bahnhof oder Haltestelle suchen" autocomplete="off" enterkeyhint="search"></div>`}
+      ${placesOnly ? "" : `<div class="pk-search">${ic("search")}<input type="search" id="pkQ" placeholder="Bahnhof, Haltestelle oder Adresse" autocomplete="off" enterkeyhint="search"></div>`}
       <div class="pk-body" id="pkBody"></div>`;
     const prevOv = document.body.style.overflow; document.body.style.overflow = "hidden"; document.body.appendChild(ov);
     const body = ov.querySelector("#pkBody"), q = ov.querySelector("#pkQ");
@@ -2437,7 +2437,7 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
             .replace("</li>", `<button class="pk-ed" data-pedit="${i}" aria-label="${esc(pl.name)} bearbeiten">${ic("edit")}</button></li>`) : "").join("")}
           ${allowNew ? row("data-pnew", ic("plus"), PLACES.length ? "Ort anlegen" : "Zuhause, Arbeit … anlegen", "Adresse oder Haltestelle unter einem Namen speichern") : ""}</ul>
         ${!PLACES.length && placesOnly ? `<p class="small muted" style="margin:6px 4px">Ein Paket verbindet deine Orte – leg zuerst einen an.</p>` : ""}
-        ${rec.length ? `<p class="pk-h">Zuletzt genutzt</p><ul class="pl-list">${rec.map((st, i) => row(`data-prec="${i}"`, ic("clock"), st.name, st.stop ? `Haltestelle${st.area ? ` · ${st.area}` : ""}` : "")).join("")}</ul>` : ""}`;
+        ${rec.length ? `<p class="pk-h">Zuletzt genutzt</p><ul class="pl-list">${rec.map((st, i) => row(`data-prec="${i}"`, ic("clock"), st.name, st.addr ? `Adresse${st.area ? ` · ${st.area}` : ""}` : st.stop ? `Haltestelle${st.area ? ` · ${st.area}` : ""}` : "")).join("")}</ul>` : ""}`;
       body.querySelector("[data-phere]")?.addEventListener("click", near);
       body.querySelectorAll("[data-ppl]").forEach(b => b.onclick = () => { const pl = PLACES[+b.dataset.ppl]; countPlace(pl); close({ kind: "place", i: +b.dataset.ppl, st: placeObj(pl) }); });
       body.querySelector("[data-pnew]")?.addEventListener("click", () => edit(null));
@@ -2509,9 +2509,15 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
     let tm = null, seq = 0;
     if (q) q.oninput = () => { clearTimeout(tm); const v = q.value.trim(); if (v.length < 2) return home();
       tm = setTimeout(async () => { const my = ++seq; body.innerHTML = `<div class="spinner"></div>`;
-        try { const res = await api(`/api/stations?q=${encodeURIComponent(v)}&stops=1`); if (my !== seq) return;
-          if (!res.length) { body.innerHTML = `<p class="muted small" style="margin:12px 4px">Nichts gefunden.</p>`; return; }
-          list(res, st => (st.stop ? `Haltestelle${st.area ? ` · ${st.area}` : ""}` : "Bahnhof")); } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; } }, 250); };
+        try { // Haltestellen und – ab 3 Zeichen – Adressen (für Tür zu Tür) gleichzeitig suchen
+          const [res, adr] = await Promise.all([api(`/api/stations?q=${encodeURIComponent(v)}&stops=1`), v.length >= 3 ? api(`/api/places/search?q=${encodeURIComponent(v)}`).catch(() => []) : []]);
+          if (my !== seq) return;
+          const ad = (adr || []).filter(x => x.addr && !x.stop).slice(0, 4);
+          if (!res.length && !ad.length) { body.innerHTML = `<p class="muted small" style="margin:12px 4px">Nichts gefunden.</p>`; return; }
+          list(res, st => (st.stop ? `Haltestelle${st.area ? ` · ${st.area}` : ""}` : "Bahnhof"));
+          if (ad.length) { body.insertAdjacentHTML("beforeend", `<p class="pk-h">Adressen</p><ul class="pl-list">${ad.map((x, k) => row(`data-padr="${k}"`, ic("pin"), x.name, `${x.needNum ? "Straße – Hausnummer folgt" : "Adresse"}${x.area ? ` · ${x.area}` : ""}`)).join("")}</ul>`);
+            body.querySelectorAll("[data-padr]").forEach(b => b.onclick = async () => { const h = await withHouseNo(ad[+b.dataset.padr]); if (!h) return; const st = { eva: "", name: h.name, area: h.area || "", lat: h.lat, lon: h.lon, addr: true }; rememberStop(st); close({ kind: "stop", st }); }); }
+        } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; } }, 250); };
     if (startNear) near(); else { home(); setTimeout(() => q?.focus(), 50); }
   });
 }
@@ -2657,15 +2663,18 @@ function connList(list) {
     const vs = R && !cur ? (() => { const dd = Math.round((Date.parse(tripDep) - Date.parse(R.dep)) / MIN), da = Math.round((Date.parse(arr) - Date.parse(ph === "pre" && K.post ? K.last.arr : R.arr)) / MIN);
       const moved = W.rFrom && R.legs?.[0] && !sameStation(W.rFrom.name || "", R.legs[0].at.name);   // anderer Start: Abfahrt nicht vergleichbar
       return [moved ? "" : Math.abs(dd) < 1 ? "gleiche Abfahrt" : dd < 0 ? `${fmtSpan(-dd)} früher los` : `${fmtSpan(dd)} später los`, Math.abs(da) < 2 ? "gleich am Ziel" : da < 0 ? `${fmtSpan(-da)} früher am Ziel` : `${fmtSpan(da)} später am Ziel`].filter(Boolean).join(" · "); })() : "";
-    const nextDay = !sameDay(Date.parse(arr), Date.parse(tripDep)) ? ` <span class="small muted">(${new Date(arr).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})</span>` : "";
+    // Tür zu Tür: große Zahlen ab/bis Adresse, Haltestellenzeiten darunter
+    const wS = (!ph || ph === "none") && c.walkStart >= 1 ? Math.round(c.walkStart) : 0, wE = (!ph || ph === "none") && c.walkEnd >= 1 ? Math.round(c.walkEnd) : 0;
+    const shw = (iso, m) => new Date(Date.parse(iso) + m * MIN).toISOString(), bigDep = wS ? shw(tripDep, -wS) : tripDep, bigArr = wE ? shw(arr, wE) : arr, bigMins = mins + wS + wE;
+    const nextDay = !sameDay(Date.parse(bigArr), Date.parse(bigDep)) ? ` <span class="small muted">(${new Date(arr).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})</span>` : "";
     // Reiseband: jede Teilstrecke als Balken in ihrer Länge – Umstiege und Wartezeiten auf einen Blick
     const band = (!ph || ph === "none") && L.length && mins > 0 ? (() => { const t0 = Date.parse(L[0].from.plan), span = Date.parse(lastL.to.plan) - t0 || 1;
       return `<span class="band" style="grid-column:1/3" aria-hidden="true">${L.map(l => { const a = (Date.parse(l.from.plan) - t0) / span * 100, w = Math.max(2, (Date.parse(l.to.plan) - Date.parse(l.from.plan)) / span * 100);
         return `<i class="${/WALK/i.test(l.mode || "") ? "walk" : isStreet(l) ? "street" : ""}" style="left:${a.toFixed(1)}%;width:${w.toFixed(1)}%">${w > 14 && !/WALK/i.test(l.mode || "") ? esc(l.label) : ""}</i>`; }).join("")}</span>`; })() : "";
     return `<li><button data-c="${i}" class="${mine || cur ? "fav-hit" : ""}">${cur ? `<span class="small fav-tag">● Deine bisherige Fahrt</span>` : mine ? `<span class="small fav-tag">${ic("star", "i-in")} Deine übliche Verbindung</span>` : ""}<div class="train" style="grid-template-columns:1fr auto">
-      <span class="t">${hm(tripDep)}${!ph || ph === "none" ? dTag(late) : ""} → ${hm(arr)}${!ph || ph === "none" ? dTag(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
-      <span class="pl">${dur(mins)}</span>
-      ${c.walkStart >= 1 || c.walkEnd >= 1 ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} ${c.walkStart >= 1 ? `los ${hm(new Date(Date.parse(dep) - c.walkStart * MIN).toISOString())} (${c.walkStart} Min. zu Fuß)` : ""}${c.walkStart >= 1 && c.walkEnd >= 1 ? " · " : ""}${c.walkEnd >= 1 ? `an der Tür ${hm(new Date(Date.parse(lastL.to.plan) + c.walkEnd * MIN).toISOString())} (${c.walkEnd} Min. zu Fuß)` : ""}</span>` : ""}
+      <span class="t">${hm(bigDep)}${!ph || ph === "none" ? dTag(late) : ""} → ${hm(bigArr)}${!ph || ph === "none" ? dTag(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
+      <span class="pl">${dur(bigMins)}</span>
+      ${wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß, ${esc(L[0].label)} ab ${hm(dep)}` : ""}${wE ? ` · an Haltestelle ${hm(lastL.to.plan)}, dann ${wE} Min. zu Fuß` : ""}</span>` : ""}
       <span class="d" style="grid-column:1/3">${nT ? `${nT} Umstieg${nT > 1 ? "e" : ""} · ` : "direkt · "}${labels.join(" → ")}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>
       ${sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}${real.length > 1 ? ` <span class="muted">(knappster)</span>` : ""}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
