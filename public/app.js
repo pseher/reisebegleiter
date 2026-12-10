@@ -506,7 +506,7 @@ function jetztCard(t, slim = false) {
     ${rn.a.walkStart >= 1 ? `<div class="jpos">${ic("walk", "i-in")}<span><b>Los um ${hm(new Date(leaveAt(rn.a.dep, rn.a.walkStart)).toISOString())}</b> · ${rn.a.walkStart} Min. zu Fuß${accBuf() ? ` + ${accBuf()} Min. Puffer` : ""}</span></div>` : ""}
     <div class="js">${esc(t.title)} – besser so, antippen</div></button>`;
   const n = t.next, lbl = n ? (/^\d/.test(n.label) && n.mode && MODE[n.mode] ? `${MODE[n.mode][0]} ${n.label}` : n.label) : "";
-  const wf0 = t.legs[0].walkFrom?.min, when = t.phase === "enroute" ? "unterwegs" : wf0 ? `los ${inMin(new Date(leaveAt(t.legs[0].dep.rt, wf0)).toISOString())}` : inMin(t.legs[0].dep.rt);
+  const wf0 = t.legs[0].walkFrom?.min, when = t.phase === "enroute" ? "unterwegs" : wf0 ? (leaveAt(t.legs[0].dep.rt, wf0) <= Date.now() + MIN ? "jetzt los!" : `los ${inMin(new Date(leaveAt(t.legs[0].dep.rt, wf0)).toISOString())}`) : inMin(t.legs[0].dep.rt);
   const what = !n ? "" : n.cancelled ? `<span class="late">${esc(lbl)} fällt aus</span>` : `${esc(lbl)}${n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}`;
   return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}">
     <div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span class="jpill">${esc(listState(t))}</span></div>
@@ -531,14 +531,14 @@ function tiles(cur, shown = []) {
     ${tile('data-go="add"', ic("plus"), "Neue Fahrt", "Von – nach", empty ? "wide" : "")}
     ${(() => { const np = new Set(ROUTINES.filter(r => r.pkg).map(r => r.pkg)).size, ns = ROUTINES.filter(r => !r.pkg).length, n = np + ns;   // Paket zählt einmal
       return tile('data-go="routines"', `${ic("repeat")}${n ? `<em class="cnt">${n}</em>` : ""}`, "Regelmäßige Fahrten", n ? [ns ? `${ns} ${ns === 1 ? "Fahrt" : "Fahrten"}` : "", np ? `${np} ${np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ") + " überwacht" : "Schulweg, Arbeitsweg, Dienste …"); })()}
-    ${tile("data-tticket", ic("ticket"), "Gebuchte Fahrt überwachen", "Ticket, Screenshot oder DB-Link")}
+    ${tile("data-tnear", ic("board"), "Abfahrten hier", "Haltestellen in deiner Nähe")}
     ${sosTrip && (sosTrip.status === "RISK" || sosTrip.status === "LOST") ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "!", "SOS: Anschluss in Gefahr", "Dein Plan klappt wohl nicht – ich suche sofort eine andere Verbindung", redTop ? "quick" : "sos")
       : sosTrip && sosTrip.status === "WATCH" ? tile(`data-sos="${sosTrip.id}" data-sosopen`, ic("alt"), "Anschluss wird knapp", "Möglichkeiten ab deinem Zug ansehen", "quick")
       : tile("data-quick", ic("locate"), "Schnell weg", "Ab hier, jetzt – wohin?", "quick")}
   </div>`;
 }
 function bindTiles() {
-  $app.querySelectorAll("[data-tticket]").forEach(b => b.onclick = () => { startWizard(); W.impOpen = true; go("add"); });
+  $app.querySelectorAll("[data-tnear]").forEach(b => b.onclick = () => { startWizard(); W.mode = "train"; W.step = "station"; W.nearAuto = true; go("add"); });
   $app.querySelectorAll("[data-sosopen]").forEach(b => b.addEventListener("click", () => { openId = b.dataset.sos; }, true));
   $app.querySelectorAll("[data-quick]").forEach(b => b.onclick = quickAway);
 }
@@ -3089,28 +3089,34 @@ function renderWizard() {
     const choose = s => { W.station = s; W.from = Date.now(); W.step = "trains"; W.list = null; render(); };
     let t; q.oninput = () => { clearTimeout(t); W.q = q.value; t = setTimeout(() => searchInto(q.value, "res", choose, true), 250); };
     // Haltestellen und Bahnhöfe in der Nähe
-    $app.querySelector("[data-nearst]").onclick = () => {
+    const nearBtn = $app.querySelector("[data-nearst]");
+    nearBtn.onclick = () => {
       if (!navigator.geolocation) return alert("Dein Gerät gibt keinen Standort heraus.");
+      const auto = W.nearAuto; W.nearAuto = false;
       const ul = document.getElementById("res"); ul.innerHTML = `<li><div class="spinner"></div></li>`;
       navigator.geolocation.getCurrentPosition(async pos => {
         try {
           const list = await api(`/api/stations/near?stops=1&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`);
           ul.innerHTML = list.length ? list.map((x, i) => `<li><button data-ns="${i}"><b>${esc(x.name)}</b><br><span class="small muted">${x.stop ? "Haltestelle · " : ""}ca. ${x.dist < 1000 ? `${Math.round(x.dist / 10) * 10} m` : `${(x.dist / 1000).toFixed(1).replace(".", ",")} km`}</span></button></li>`).join("") : `<li class="muted small">Nichts in der Nähe gefunden.</li>`;
-          ul.querySelectorAll("[data-ns]").forEach(b => b.onclick = () => choose(list[+b.dataset.ns]));
+          ul.querySelectorAll("[data-ns]").forEach(b => b.onclick = () => { W.nearList = list.slice(0, 6); choose(list[+b.dataset.ns]); });
+          // Kachel „Abfahrten hier“: gleich die Tafel der nächsten Haltestelle, die anderen zum Umschalten
+          if (auto && list.length && W?.step === "station") { W.nearList = list.slice(0, 6); choose(list[0]); }
         } catch (e) { ul.innerHTML = `<li class="err">${esc(e.message)}</li>`; }
       }, err => { ul.innerHTML = ""; alert(err.code === 1 ? "Ohne Erlaubnis für den Standort geht das nicht." : "Standort gerade nicht verfügbar."); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
     };
-    if (W.q) q.oninput();
+    if (W.nearAuto) nearBtn.click(); else if (W.q) q.oninput();
   }
 
   else if (W.step === "trains") {
     const base = W.legs.length ? Date.parse(W.legs[n - 1].to.plan) : Date.now();
     $app.innerHTML = `${head}<h1>${W.station.eva ? "Welcher Zug" : "Was fährst du"} ab ${esc(W.station.name)}?</h1>
+      ${!W.legs.length && W.nearList?.length > 1 ? `<div class="qrow">${W.nearList.map((x, i) => qChip(`data-nsw="${i}" aria-pressed="${x === W.station}"`, `${esc(cleanStop(x.name))} <small class="muted">${x.dist < 1000 ? `${Math.round(x.dist / 10) * 10} m` : `${(x.dist / 1000).toFixed(1).replace(".", ",")} km`}</small>`)).join("")}</div>` : ""}
       ${W.legs.length ? `<p class="muted small">Ankunft dort laut Plan ${hm(W.legs[n - 1].to.plan)}.</p>` : whenPicker("from")}
       ${err}${W.list && W.from > Date.now() + 5 * MIN && !W.legs.length ? `<button class="btn sec" id="earlier">↑ Frühere Fahrten</button>` : ""}
       <div id="trains">${W.list ? trainList(W.list) : `<div class="spinner"></div>`}</div>
       ${W.list ? `<button class="btn sec" id="later">↓ Spätere Fahrten</button>` : ""}${back}`;
     if (!W.legs.length) bindWhen("from", () => { W.list = null; });
+    $app.querySelectorAll("[data-nsw]").forEach(b => b.onclick = () => { W.station = W.nearList[+b.dataset.nsw]; W.list = null; render(); });
     const earlier = document.getElementById("earlier");
     if (earlier) earlier.onclick = () => { W.from = Math.max(Date.now(), W.from - 60 * MIN); W.list = null; render(); };
     const later = document.getElementById("later");
