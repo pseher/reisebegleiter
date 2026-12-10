@@ -538,7 +538,7 @@ function tiles(cur, shown = []) {
   </div>`;
 }
 function bindTiles() {
-  $app.querySelectorAll("[data-tnear]").forEach(b => b.onclick = () => { startWizard(); W.mode = "train"; W.step = "station"; W.nearAuto = true; go("add"); });
+  $app.querySelectorAll("[data-tnear]").forEach(b => b.onclick = () => { startWizard(); W.mode = "train"; W.step = "station"; W.nearAuto = true; W.nearTile = true; go("add"); });
   $app.querySelectorAll("[data-sosopen]").forEach(b => b.addEventListener("click", () => { openId = b.dataset.sos; }, true));
   $app.querySelectorAll("[data-quick]").forEach(b => b.onclick = quickAway);
 }
@@ -3270,6 +3270,7 @@ function renderWizard() {
     if (W.step === "regdiff") { W.step = "regtime"; return render(); }
     if (W.step === "place") { if (W.plBack === "@settings") { W = null; return go("settings"); } W.step = W.plBack || "route"; W.pl = null; return render(); }
     if (W.step === "route") { if (W.regIntent && W.reg) { W.step = W.reg.kind === "week" ? "regdiff" : "regtime"; return render(); } W = null; return go("home"); }
+    if (W.nearTile && !W.legs.length && (W.step === "station" || W.step === "trains")) { W = null; return go("home"); }   // „Abfahrten hier“: zurück = Startseite
     if (W.step === "station") { if (W.mode === "train" && !W.legs.length) W.step = "route"; else { W = null; return go("home"); } }
     else if (W.step === "conns") W.step = "route";
     else if (W.step === "trains") W.step = W.legs.length ? "leg" : "station";
