@@ -133,3 +133,16 @@ test("VBB-Verbindungssuche: Antwort im Format der Suche (Fußwege, Linien, Bahns
   assert.equal(c.legs[0].from.stopId, "de:11000:900024102:1:1"); assert.equal(c.legs[0].headsign, "Ringbahn S 41");
   assert.equal(c.dep, "2026-12-09T17:14:00.000Z"); assert.equal(c.arr, "2026-12-09T17:41:00.000Z");
 });
+
+test("abgelaufene Fahrt-Kennung (SVC_PARAM) → neue Kennung über die Abfahrtstafel", async () => {
+  hafasReset(); const orig = globalThis.fetch, calls = [], inner = mockFetch(calls);
+  globalThis.fetch = async (url, o) => { const u = new URL(url);
+    if (u.pathname.endsWith("journeyDetail") && u.searchParams.get("id") === "ALT") { calls.push("journeyDetail(alt)"); return Response.json({ errorCode: "SVC_PARAM", errorText: "invalid ref" }, { status: 400 }); }
+    return inner(url, o); };
+  try {
+    const r = await hafasLeg(env, leg, { ref: "ALT", refPlan: leg.from.plan, dep: { sp: { id: "300002" } } }, Date.parse("2026-12-09T15:38:30Z"), new Map());
+    assert.equal(r.ref, "1|51427|8|86|9122026");
+    assert.equal(r.dep.rt, "2026-12-09T15:40:00.000Z");
+    assert.ok(calls.includes("journeyDetail(alt)") && calls.includes("departureBoard"));
+  } finally { globalThis.fetch = orig; }
+});

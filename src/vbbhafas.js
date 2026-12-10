@@ -27,7 +27,8 @@ export const hafasReset = () => { PAUSE = 0; ERR = []; SHARED.clear(); USE.m = 0
 
 // Gemeinsamer Zwischenspeicher für alle Nutzer: gleiche Abfrage (ohne Schlüssel) innerhalb der Haltbarkeit → eine VBB-Abfrage.
 // Erst im Speicher dieser Worker-Instanz, dann im Cloudflare-Cache (gilt über Instanzen hinweg, wo verfügbar).
-const TTL = { departureBoard: 60, arrivalBoard: 60, journeyDetail: 45, himsearch: 300, "location.nearbystops": 86400 };
+// laut VBB-Doku: Abfahrtstafeln höchstens 30 s, Haltestellen Stunden, Verbindungen gar nicht
+const TTL = { departureBoard: 30, arrivalBoard: 30, journeyDetail: 30, himsearch: 300, "location.nearbystops": 86400 };
 const SHARED = new Map();
 const ckey = (service, params) => `https://cache.umstiegsheld.de/vbb/${service}?${new URLSearchParams(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)))}`;
 async function cacheGet(k) {
@@ -65,8 +66,8 @@ export async function hafasGet(env, service, params) {
   if (!spend(env)) return null;
   count("vbbh"); count(`vbbh_s_${service.replace(/\W/g, "")}`); LAST = null;
   let r = null, netErr = "";
-  try { r = await fetch(`${base}/${service}?${q}`, { headers: { Accept: "application/json", "User-Agent": "Umstiegsheld/1.0 (+https://umstiegsheld.de)" }, signal: AbortSignal.timeout(4000) }); }
-  catch (e) { netErr = e?.name === "TimeoutError" ? "Zeitüberschreitung (4 s)" : e?.message || "Netzfehler"; }
+  try { r = await fetch(`${base}/${service}?${q}`, { headers: { Accept: "application/json", "User-Agent": "Umstiegsheld/1.0 (+https://umstiegsheld.de)" }, signal: AbortSignal.timeout(10000) }); }   // VBB-Doku: nicht unter 10 s
+  catch (e) { netErr = e?.name === "TimeoutError" ? "Zeitüberschreitung (10 s)" : e?.message || "Netzfehler"; }
   const body = r ? await r.text().catch(() => "") : "";
   let d = null; try { d = JSON.parse(body); } catch {}
   // Fehler kommen als JSON oder als XML <Error errorCode=… errorText=…/>
@@ -244,6 +245,8 @@ export async function legStops(env, leg, o = {}) {
 export async function hafasLeg(env, leg, prev = {}, now = Date.now(), cache) {
   if (!env.VBB_ACCESS_ID || !inVBB(leg.from) || Date.now() < PAUSE) return null;
   let ref = prev.refPlan === leg.from.plan ? prev.ref : "", sp = ref ? prev.dep?.sp || null : null, first = null;
+  // Fahrt-Kennungen gelten nur für den Betriebstag und den aktuellen Datenstand (sonst 400 SVC_PARAM) → dann frisch über die Tafel holen
+  if (ref && !(await journey(env, ref, cache).catch(() => null))) { count("vbbh_refnew"); ref = ""; sp = null; }
   if (!ref) {
     first = await hafasOne(env, leg.from, leg.label, "dep", cache, leg.dir).catch(() => null);
     if (!first) return null;
