@@ -23,7 +23,35 @@ export function berlinMs(date, time) {
 // eigener Schutzschalter (unabhängig vom Gemeinschaftsdienst)
 let PAUSE = 0, ERR = [];
 const fail = now => { ERR = ERR.filter(t => t > now - 5 * MIN); ERR.push(now); if (ERR.length >= 5) { PAUSE = now + 10 * MIN; ERR = []; count("vbbh_pause"); } };
-export const hafasReset = () => { PAUSE = 0; ERR = []; };
+export const hafasReset = () => { PAUSE = 0; ERR = []; SHARED.clear(); USE.m = 0; USE.n = 0; USE.prev = 0; };
+
+// Gemeinsamer Zwischenspeicher für alle Nutzer: gleiche Abfrage (ohne Schlüssel) innerhalb der Haltbarkeit → eine VBB-Abfrage.
+// Erst im Speicher dieser Worker-Instanz, dann im Cloudflare-Cache (gilt über Instanzen hinweg, wo verfügbar).
+const TTL = { departureBoard: 60, arrivalBoard: 60, journeyDetail: 45, himsearch: 300, "location.nearbystops": 86400 };
+const SHARED = new Map();
+const ckey = (service, params) => `https://cache.umstiegsheld.de/vbb/${service}?${new URLSearchParams(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)))}`;
+async function cacheGet(k) {
+  const m = SHARED.get(k); if (m && m.exp > Date.now()) return m.d;
+  try { const r = await globalThis.caches?.default?.match(k); if (r) { const d = await r.json(); SHARED.set(k, { d, exp: Date.now() + 30e3 }); return d; } } catch {}
+  return null;
+}
+async function cachePut(k, d, ttl) {
+  if (SHARED.size > 3000) SHARED.clear();
+  SHARED.set(k, { d, exp: Date.now() + ttl * 1000 });
+  try { await globalThis.caches?.default?.put(k, new Response(JSON.stringify(d), { headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}` } })); } catch {}
+}
+
+// Selbst gesetzte Bremse: höchstens VBB_BUDGET_MIN Abfragen je Minute (Standard 150; der VBB nennt keine Grenze).
+// Darüber: diese Abfrage auslassen (Ersatzquelle springt ein). Ab 80 % der Vorminute prüft die Überwachung ruhige Fahrten seltener.
+const USE = { m: 0, n: 0, prev: 0 };
+const budgetOf = env => Math.max(10, +(env?.VBB_BUDGET_MIN || 150));
+function spend(env) {
+  const m = Math.floor(Date.now() / MIN);
+  if (m !== USE.m) { USE.prev = m === USE.m + 1 ? USE.n : 0; USE.m = m; USE.n = 0; }
+  if (USE.n >= budgetOf(env)) { count("vbbh_budget"); return false; }
+  USE.n++; return true;
+}
+export const vbbBusy = env => { const m = Math.floor(Date.now() / MIN); const last = m === USE.m ? Math.max(USE.n, USE.prev) : m === USE.m + 1 ? USE.n : 0; return last >= 0.8 * budgetOf(env); };
 const STOPS = new Map();
 
 // letzte Auffälligkeit für den Selbsttest (ohne Schlüssel)
@@ -32,7 +60,10 @@ const tidy = (t, key) => String(t || "").split(key || "\u0000").join("…").repl
 export async function hafasGet(env, service, params) {
   const base = String(env.VBB_HAFAS_URL || HAFAS_DEMO).trim().replace(/\/+$/, ""), key = String(env.VBB_ACCESS_ID || "").trim();
   const q = new URLSearchParams({ ...params, accessId: key, format: "json", lang: "de" });
-  count("vbbh"); LAST = null;
+  const ttl = TTL[service], ck = ttl ? ckey(service, params) : "";
+  if (ck) { const hit = await cacheGet(ck); if (hit) { count("vbbh_hit"); return hit; } }
+  if (!spend(env)) return null;
+  count("vbbh"); count(`vbbh_s_${service.replace(/\W/g, "")}`); LAST = null;
   let r = null, netErr = "";
   try { r = await fetch(`${base}/${service}?${q}`, { headers: { Accept: "application/json", "User-Agent": "Umstiegsheld/1.0 (+https://umstiegsheld.de)" }, signal: AbortSignal.timeout(4000) }); }
   catch (e) { netErr = e?.name === "TimeoutError" ? "Zeitüberschreitung (4 s)" : e?.message || "Netzfehler"; }
@@ -40,13 +71,15 @@ export async function hafasGet(env, service, params) {
   let d = null; try { d = JSON.parse(body); } catch {}
   // Fehler kommen als JSON oder als XML <Error errorCode=… errorText=…/>
   const code = d?.errorCode || body.match(/errorCode="([^"]+)"/)?.[1] || "", text = d?.errorText || body.match(/errorText="([^"]+)"/)?.[1] || "";
-  if (code === "SVC_NO_RESULT" || code === "SVC_LOC_NEAR") return {};   // laut Doku: HTTP 200 ohne Treffer
+  if (code === "SVC_NO_RESULT" || code === "SVC_LOC_NEAR") { if (ck) await cachePut(ck, {}, Math.min(ttl, 60)); return {}; }   // laut Doku: HTTP 200 ohne Treffer
   if (!r || !r.ok || code || !d) {
     LAST = { service, status: r?.status || 0, type: r?.headers.get("content-type") || "", code, text: tidy(text, key), body: code ? "" : tidy(body, key), net: netErr };
-    count("err_vbbh"); count(!r ? "err_vbbh_net" : r.status === 429 ? "err_vbbh_429" : r.status >= 500 ? "err_vbbh_5xx" : r.ok ? "err_vbbh_api" : "err_vbbh_4xx");
+    count("err_vbbh"); count(!r ? "err_vbbh_net" : r.status === 429 ? "err_vbbh_429" : r.status >= 500 ? "err_vbbh_5xx" : r.ok ? "err_vbbh_api" : r.status === 401 || r.status === 403 ? "err_vbbh_auth" : "err_vbbh_4xx");
+    count(`err_vbbh_s_${service.replace(/\W/g, "")}`); if (code) count(`err_vbbh_c_${String(code).replace(/\W/g, "").slice(0, 24)}`);
     if (!r || r.status >= 500 || r.status === 429) fail(Date.now());
     return null;
   }
+  if (ck) await cachePut(ck, d, ttl);
   return d;
 }
 export const hafasLast = () => LAST;

@@ -49,7 +49,7 @@ test("Fahrtverlauf: Abfahrt/Ankunft live, genauer Haltepunkt, Bus ist noch 1 Hal
     assert.deepEqual(r.dep.occ, { s: "H", rt: false }, "Auslastung am Einstieg (2. Klasse)");
     assert.deepEqual(r.dep.next, { rt: "2026-12-09T15:49:00.000Z", occ: "L" }, "voll → nächster Bus derselben Richtung ist leerer");
     // nächster Lauf: Fahrt-Kennung ist bekannt → nur noch der Fahrtverlauf, keine Abfahrtstafel
-    calls.length = 0;
+    calls.length = 0; hafasReset();   // eine Minute später: gemeinsamer Zwischenspeicher abgelaufen
     const r2 = await hafasLeg(env, leg, { ref: r.ref, refPlan: r.refPlan, dep: { sp: r.dep.sp } }, Date.parse("2026-12-09T15:41:30Z"), new Map());
     assert.deepEqual(calls, ["journeyDetail"]);
     assert.equal(r2.pos.toGo, 3, "unterwegs: noch 3 Halte bis zum Aussteigen");

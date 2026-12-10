@@ -90,7 +90,8 @@ export async function busLive(env, leg, now, cache = new Map(), prev = {}) {
   for (const [side, s] of [["dep", leg.from], ["arr", leg.to]]) {
     let x = h?.[side] ? { ...h[side], src: "vbb_api" } : m?.[side] && m.live ? { ...m[side], live: true, src: "transitous" } : null;
     if (!x && useH) { const v = await hafasOne(env, s, leg.label, side, cache).catch(() => null); if (v) x = { ...v, src: "vbb_api" }; }
-    if (!x) { const v = await vbbOne(env, s, leg.label, side, cache).catch(() => null); if (v) x = { ...v, src: "vbb" }; }
+    // alte freie VBB-Quelle nur noch ohne offiziellen Zugang (fiel zu oft aus)
+    if (!x && !useH) { const v = await vbbOne(env, s, leg.label, side, cache).catch(() => null); if (v) x = { ...v, src: "vbb" }; }
     if (!x && m?.[side]) x = { ...m[side], live: false, src: "transitous" };
     if (x) out[side] = { rt: x.rt, c: !!x.cancelled, live: !!x.live, t: now, src: x.src, ...(x.track ? { pl: x.track } : {}), ...(side === "dep" && x.sp ? { sp: x.sp } : {}), ...(side === "dep" && x.occ ? { occ: x.occ } : {}), ...(side === "dep" && x.next ? { nx: x.next } : {}) };
   }

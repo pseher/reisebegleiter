@@ -8,6 +8,7 @@ import * as db from "./db.js";
 import { sendPush } from "./push.js";
 import { busLive, abroadLive } from "./buslive.js";
 import { himCheck } from "./vbbhim.js";
+import { vbbBusy } from "./vbbhafas.js";
 import { makeDue, refreshWindow } from "./routines.js";
 
 const MIN = 60e3;
@@ -19,6 +20,9 @@ export const intervalFor = dist => (dist <= 45 * MIN ? 1 : dist <= 150 * MIN ? 4
 // Wie oft prüfen? Jede Minute nur, wenn es darauf ankommt (Verspätung oder knapper Umstieg) – sonst seltener.
 // Ankunft am Ziel ohne weiteren Anschluss: nur grob (dort entscheidet nichts mehr).
 const delayOf = (s, o) => (o?.rt ? Math.round((Date.parse(o.rt) - Date.parse(s.plan)) / MIN) : 0);
+// Bremse: VBB in der letzten Minute nahe der eigenen Grenze → ruhige Fahrten doppelt so selten prüfen
+let BUSY = false;
+export const setBusy = b => { BUSY = !!b; };
 export function checkEvery(trip, i, side, dist) {
   const base = intervalFor(dist); if (!base) return null;
   const legs = trip.legs, leg = legs[i], ob = trip.obs?.[i] || {}, own = +leg.minT || 0;
@@ -32,6 +36,7 @@ export function checkEvery(trip, i, side, dist) {
   const hot = late >= 3 || tight || (ob.dep?.c || ob.arr?.c);
   if (side === "arr" && i === legs.length - 1) return Math.max(base, dist <= 45 * MIN ? 5 : 15);   // Ziel
   if (hot) return base;
+  if (BUSY) return Math.max(base, dist <= 45 * MIN ? 3 : dist <= 150 * MIN ? 8 : 15) * 2;
   // regelmäßige Fahrt mit Fernzug (3 Std. vorher angelegt): bis 1 Std. vorher nur alle 30 Min. – Ausfälle fallen trotzdem auf
   if (trip.state?.routine && dist > 60 * MIN) return Math.max(base, 30);
   return Math.max(base, dist <= 45 * MIN ? 3 : dist <= 150 * MIN ? 8 : 15);
@@ -505,6 +510,7 @@ export function bundle(msgs) {
 
 // Cron: jede Minute
 export async function runMonitor(env, now = Date.now()) {
+  BUSY = vbbBusy(env); if (BUSY) count("vbbh_slow");
   // Regelmäßige Fahrten: fällige Reisen anlegen, bevor überwacht wird
   const rMsgs = await makeDue(env, now, (opts, own) => watchAlts(env, opts, now, own || 0)).catch(e => { console.log("Regelmäßig:", e.message); return []; });
   const trips = await db.activeTrips(env), cache = new Map();
