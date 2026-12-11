@@ -500,7 +500,9 @@ function jetztCard(t, slim = false) {
   if (t.follow === true) { const z = t.legs[t.legs.length - 1].arr;   // mitverfolgt: Ankunft statt eigener Schritte
     return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}"><div class="jk"><span>${ic("eye", "i-in")} Mitverfolgt · ${esc(cleanStop(t.legs[0].dep.name))} → ${esc(cleanStop(z.name))}</span><span>${esc(listState(t))}</span></div>
       <div class="jt"><b>${hm(z.rt)}</b> <span>Ankunft${z.platform ? ` · ${esc(platWord(t.legs[t.legs.length - 1], z.platform))}` : ""}</span></div></button>`; }
-  const rn = recNow(t);
+  const rn = t._pb ? null : recNow(t);
+  // Gefährdet (noch nicht geplatzt): deine Fahrt bleibt oben, Plan B als Zeile darunter – erst wenn es nicht mehr klappt, ersetzt Plan B die Karte
+  if (rn && t.status === "RISK") return jetztCard({ ...t, status: "RISK", _pb: rn }, slim);
   if (rn) return `<button class="hero jetzt${slim ? " slim" : ""} s-${t.status}" data-open="${t.id}"><div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`}</span><span class="jpill">Plan B</span></div>
     <div class="jt"><b>${hm(rn.a.dep)}</b> <span>ab ${esc(cleanStop(rn.a.legs?.[0]?.from?.name || (rn.a.from === "start" ? t.legs[0].dep.name : rn.a.at)))} · ${esc((rn.a.legs || []).map(l => nice(l)).join(" → "))}</span></div>
     ${rn.a.walkStart >= 1 ? `<div class="jpos">${ic("walk", "i-in")}<span><b>Los um ${hm(new Date(leaveAt(rn.a.dep, rn.a.walkStart)).toISOString())}</b> · ${rn.a.walkStart} Min. zu Fuß${accBuf() ? ` + ${accBuf()} Min. Puffer` : ""}</span></div>` : ""}
@@ -514,6 +516,7 @@ function jetztCard(t, slim = false) {
       return `<div class="jpos">${ic("walk", "i-in")}<span><b class="${left < 0 ? "late" : ""}">${left < 0 ? `Los – seit ${-left} Min.` : left <= 1 ? "Jetzt los!" : `Los um ${hm(new Date(go).toISOString())}`}</b> · ${n.walkFrom.min} Min. zu Fuß${accBuf() ? ` + ${accBuf()} Min. Puffer` : ""}</span></div>`; })() : ""}
     ${n ? `<div class="jt"><b>${hm(n.at)}</b> <span>${n.kind === "board" || n.kind === "change" ? `ab ${esc(cleanStop(n.station || ""))} · ` : n.kind === "ride-change" ? `aussteigen ${esc(cleanStop(n.station || ""))}` : n.kind === "ride-arrive" ? `an ${esc(cleanStop(n.station || ""))}` : ""}${n.kind === "board" || n.kind === "change" ? what : n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}</span></div>` : ""}
     ${n ? posShort(n, t.legs[n.i]) : ""}
+    ${t._pb ? `<div class="jpb">${ic("swap", "i-in")}<span><b>Plan B:</b> ${hm(t._pb.a.dep)} ab ${esc(cleanStop(t._pb.a.legs?.[0]?.from?.name || (t._pb.a.from === "start" ? t.legs[0].dep.name : t._pb.a.at)))} · ${esc((t._pb.a.legs || []).map(l => nice(l)).join(" → "))}${t._pb.a.arr ? ` · an ${hm(t._pb.a.arr)}` : ""}</span></div>` : ""}
     <div class="js">${esc(t.status === "OK" ? (n?.then && !n.then.lost ? `Umstieg ${cleanStop(n.then.station || "")} klappt · ${n.then.gap} Min.` : (() => { const z = t.legs[t.legs.length - 1], w = z.walkTo ? (z.walkEnd || 0) * MIN : 0; return `${t.phase === "enroute" ? "an" : "Ankunft"} ${hm(new Date(Date.parse(z.arr.rt) + w).toISOString())} ${cleanStop(z.walkTo?.name || z.arr.name)}`; })()) : t.status === "WATCH" && /^Noch läuft/.test(t.title || "") ? knappLine(t) : t.title === listState(t) ? String(t.sub || "").split(/(?<=\.) /)[0] : t.title)}${t.status === "LOST" ? " – antippen" : ""}</div></button>`;
 }
 

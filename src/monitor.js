@@ -138,7 +138,8 @@ export async function planB(env, trip, v, k, now) {
   if (!fromEva) return [];
   // Vor der Abfahrt auch frühere Abfahrten zulassen (bis 75 Min. vor Plan) – „ein paar Minuten eher los“
   const nb = Date.parse(trip.state?.notBefore || "") || 0;   // frühestens los (deine Suchzeit)
-  const fromMs = before ? Math.max(now + 2 * MIN, v.legs[0].dep.plan - 75 * MIN, nb) : Math.max(now, t.arrRt + Math.max(own, 3) * MIN);
+  // eigener erster Zug laut Plan schon „weg“, fährt aber verspätet noch? Dann ab seiner Planzeit suchen, sonst fehlt er (und alles mit ihm) in den Treffern
+  const fromMs = before ? Math.max(Math.min(now + 2 * MIN, v.legs[0].dep.plan - MIN), v.legs[0].dep.plan - 75 * MIN, nb) : Math.max(now, t.arrRt + Math.max(own, 3) * MIN);
   const current = trip.legs.slice(before ? 0 : k + 1).map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
   const curArr = v.legs[v.legs.length - 1].arr.rt + (last.walkTo ? (+last.walk || 0) * MIN : 0);   // an der Haustür
   const curMin = v.transfers.filter(x => x.status !== "DONE").reduce((m, x) => Math.min(m, x.gap), Infinity);
