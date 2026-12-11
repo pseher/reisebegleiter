@@ -1,0 +1,37 @@
+# Umstiegsheld
+
+> Umstiegsheld (umstiegsheld.de) ist eine kostenlose Web-App (PWA) für Fahrten mit Bus und Bahn in Deutschland. Sie überwacht eine Fahrt oder einen täglichen Weg, meldet Verspätungen, Ausfälle und knappe Umstiege per Mitteilung und schlägt sofort einen Plan B vor. Ohne Anmeldung, ohne Werbung, ohne Tracking; ein unabhängiges Projekt aus Berlin, freie Software unter der AGPL.
+
+Wichtige Funktionen:
+
+- Fahrten von Tür zu Tür: Fußweg zur Haltestelle und zum Ziel, „Los um“-Zeit, Ankunft an der Haustür
+- Umstiege prüfen: realistische Umstiegszeit, Warnung, wenn ein Anschluss knapp wird
+- Plan B: bessere Alternative bei Verspätung oder Ausfall, mit einem Tipp übernehmen
+- Regelmäßige Fahrten (z. B. Arbeitsweg, Schichtdienst Früh/Spät/Nacht, Schulweg), automatisch überwacht
+- Abfahrten an Haltestellen in der Nähe, Position des Busses, Störungsmeldungen auf der eigenen Strecke
+- Ankunft live teilen, z. B. mit jemandem, der abholt
+- Daten: Deutsche Bahn, Verkehrsverbund Berlin-Brandenburg (VBB), Transitous, OpenStreetMap; in Berlin/Brandenburg mit Echtzeit des VBB
+
+## Seiten
+
+- [So funktioniert's](https://umstiegsheld.de/info.html): Überblick über die App und ihre Funktionen
+- [Hilfe](https://umstiegsheld.de/hilfe.html): Fahrten und regelmäßige Fahrten anlegen, Mitteilungen, Installation als App
+- [Über Umstiegsheld](https://umstiegsheld.de/ueber.html): Hintergrund, Unabhängigkeit, Lizenz
+- [Daten & Quellen](https://umstiegsheld.de/daten.html): woher Fahrplan- und Echtzeitdaten kommen
+
+## Ratgeber
+
+- [Anschlusszug verpasst – was tun?](https://umstiegsheld.de/ratgeber/anschluss-verpasst.html): schnell weiterkommen, Zugbindung, Fahrgastrechte
+- [Anschlusszug bei Verspätung erreichen](https://umstiegsheld.de/ratgeber/anschlusszug-erreichen.html): Tipps für knappe Umstiege
+- [Alternative Verbindung bei Verspätung oder Ausfall](https://umstiegsheld.de/ratgeber/alternative-verbindung-verspaetung.html): andere Züge, Strecken, S-Bahn oder Bus
+- [Zugbindung aufgehoben](https://umstiegsheld.de/ratgeber/zugbindung-aufgehoben.html): wann sie entfällt und was dann erlaubt ist
+- [Bahnverbindung automatisch überwachen](https://umstiegsheld.de/ratgeber/bahnverbindung-ueberwachen.html): Bescheid bei Verspätung, Ausfall oder knappem Umstieg
+- [Stressfrei Bahn fahren](https://umstiegsheld.de/ratgeber/stressfrei-pendeln.html): Tipps für Bahnpendler
+- [Pendeln im Schichtdienst](https://umstiegsheld.de/ratgeber/schichtdienst-pendeln.html): Früh-, Spät- und Nachtschicht mit Bus und Bahn
+- [Schulweg mit Bus und Bahn](https://umstiegsheld.de/ratgeber/schulweg-bus-bahn.html): sicherer Schulweg mit gemeinsamem Plan B
+- [Abholen am Bahnhof](https://umstiegsheld.de/ratgeber/ankunft-teilen-abholen.html): Ankunft live teilen statt warten
+
+## Optional
+
+- [Impressum](https://umstiegsheld.de/impressum.html)
+- [Datenschutz](https://umstiegsheld.de/datenschutz.html)
