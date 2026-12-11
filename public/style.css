@@ -992,3 +992,4 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .route-card .qrow.in:has(+ .pf-wrap .swap-btn) { padding-right: 52px; }
 .qchip[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); font-weight: 600; }
 .qchip small { font-size: 0.78rem; font-weight: 400; }
+div.ch-b { cursor: default; }

@@ -1585,6 +1585,16 @@ const vehicleOf = l => { const m = String(l?.mode || ""), lb = String(l?.label |
 const kindWord = l => (MODE[l.mode] ? (MODE[l.mode][1] === "U-Bahn" ? "Diese U-Bahn" : MODE[l.mode][1] === "Tram" ? "Diese Tram" : MODE[l.mode][1] === "Fähre" ? "Diese Fähre" : "Diesen Bus") : "Diesen Zug");
 
 // Kompakter Verlauf: eine Zeile pro Zug, Umstiege als schmale Zeile, Details auf Antippen
+// „Passt das so?“: gewählte Teilstrecken wie eine Fahrt darstellen (gleicher Fahrtverlauf, ohne Live-Teile)
+function previewTrip(legs) {
+  const own = MINT > 0 ? MINT : 5;
+  const L = legs.map((l, i) => ({ ...l, dir: l.dir || l.direction || "", live: false,
+    dep: { ...l.from, rt: l.from.plan, delay: 0 }, arr: { ...l.to, rt: l.to.plan, delay: 0 },
+    ...(i === legs.length - 1 && l.walkTo ? { walkEnd: +l.walk || +l.walkTo.min || 0 } : {}) }));
+  const transfers = L.slice(1).map((nx, i) => { const gap = Math.round((Date.parse(nx.dep.plan) - Date.parse(L[i].arr.plan)) / MIN);
+    return { at: L[i].arr.name, gap, status: gap < 0 ? "RISK" : gap < own ? "WATCH" : "OK", fromLeg: L[i], toLeg: nx, arrPl: L[i].arr.platform, depPl: nx.dep.platform }; });
+  return { id: "preview", preview: true, phase: "before", legs: L, transfers };
+}
 function timeline(t) {
   // Fahrtverlauf als Kette: senkrechte Linie, Kreis je Halt, gepunktet beim Umsteigen; Planzeit + kleine Abweichung, Gleis rechts
   const rows = [], pl = (l, p) => (p ? esc(platWord(l, p).replace(/^Gleis /, "Gl. ")) : "");
@@ -1594,9 +1604,9 @@ function timeline(t) {
     const past = Date.parse(l.arr.rt) < Date.now(), open = openLeg === `${t.id}:${i}`, c = l.dep.cancelled || l.arr.cancelled;
     rows.push(`<li class="ch-leg${past ? " past" : ""}"><ol class="ch">
       ${stop(l, l.dep, l.dep.name, "first", l.dep.cancelled)}
-      <li class="ch-ride"><span></span><span class="ch-r line"></span><button class="ch-b" data-leg="${t.id}:${i}" aria-expanded="${open}">
-        <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">Richtung ${esc(cleanStop(l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">fällt aus</span>` : ""}${l.live ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}
-        <svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></li>
+      <li class="ch-ride"><span></span><span class="ch-r line"></span><${t.preview ? `div class="ch-b"` : `button class="ch-b" data-leg="${t.id}:${i}" aria-expanded="${open}"`}>
+        <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">Richtung ${esc(cleanStop(l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">fällt aus</span>` : ""}${l.live || t.preview ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}
+        ${t.preview ? "</div>" : `<svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`}</li>
       ${open ? `<li class="ch-detail"><span></span><span class="ch-r line"></span><div class="detail small">${isStreet(l) && !past ? `${spLine(l.dep)}<div class="stop-pin">${stopBtn(spStop(l.dep), l)}</div>` : ""}
         <div>Ab ${esc(l.dep.name)}: plan ${hm(l.dep.plan)}${l.dep.delay ? `, jetzt ${hm(l.dep.rt)}` : ""}${l.dep.platform ? `, ${esc(platWord(l, l.dep.platform))}` : ""}${!isStreet(l) && l.dep.platformPlan && l.dep.platform !== l.dep.platformPlan ? ` (statt ${esc(l.dep.platformPlan)})` : ""}</div>
         ${legStopsHtml(t, i)}
@@ -1615,13 +1625,13 @@ function timeline(t) {
       const same = tr.samePlace || plainStop(l.arr.name) === plainStop(nx.dep.name), walk = moved && !same;
       rows.push(`<li class="ch-xfer x-${tr.status === "DONE" ? "OK" : tr.status}"><span></span><span class="ch-r dots"></span>
       <span class="ch-x">${ic("walk", "i-in")} Umstieg${walk ? ` zu ${esc(cleanStop(nx.dep.name))} (Fußweg)` : moved && tr.walk ? ` (kurzer Fußweg, ca. ${tr.walk} Min.)` : ""} · ${transferText(tr)}
-      ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}${walk && tr.status !== "DONE" && !nx.walkAlt && !l.walkAlt ? rideSlot(l.arr, nx.dep) : ""}
+      ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}${walk && tr.status !== "DONE" && !nx.walkAlt && !l.walkAlt && !t.preview ? rideSlot(l.arr, nx.dep) : ""}
       ${nx.walkAlt && tr.status !== "DONE" ? `<span class="ride-alt muted">${ic("walk", "i-in")}<span>Bis ${esc(cleanStop(nx.arr.name))} geht es auch zu Fuß: ca. ${nx.walkAlt} Min.</span></span>` : ""}</span></li>`); }
   });
   // Tür zu Tür: Fußweg von der Startadresse und zur Zieladresse
   const f0 = t.legs[0], z = t.legs[t.legs.length - 1];
   const doorRow = (txt, a, b, show) => `<li class="ch-xfer x-OK ch-door"><span></span><span class="ch-r dots"></span><span class="ch-x">${ic("walk", "i-in")} ${txt}${show ? walkBtn(a, b) : ""}</span></li>`;
-  if (f0.walkFrom) rows.unshift(doorRow(`Ab <b>${esc(cleanStop(f0.walkFrom.name))}</b> · ${f0.walkFrom.min || ""} Min. zu Fuß zu ${esc(cleanStop(f0.dep.name))}${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before"));
+  if (f0.walkFrom) rows.unshift(doorRow(`Ab <b>${esc(cleanStop(f0.walkFrom.name))}</b> · ${f0.walkFrom.min || ""} Min. zu Fuß ${plainStop(f0.walkFrom.name) === plainStop(f0.dep.name) ? "zur Haltestelle" : `zu ${esc(cleanStop(f0.dep.name))}`}${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before"));
   if (z.walkTo) rows.push(doorRow(`Danach ${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß zu <b>${esc(cleanStop(z.walkTo.name))}</b> · an ca. <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
   return `<ol class="chain">${rows.join("")}</ol>`;
 }
@@ -3177,12 +3187,9 @@ function renderWizard() {
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Nach dem Anlegen zeige ich dir Verbindungen, die etwas früher losfahren oder mehr Luft haben, und beobachte sie mit.</div>` : ""}
-      <div class="card"><ol class="tl">${W.legs[0].walkFrom?.min ? `<li class="xfer-note small">${ic("walk", "i-in")} Ab <b>${esc(cleanStop(W.legs[0].walkFrom.name))}</b> · ${W.legs[0].walkFrom.min} Min. zu Fuß · los ca. <b>${hm(new Date(leaveAt(W.legs[0].from.plan, W.legs[0].walkFrom.min)).toISOString())}</b></li>` : ""}${W.legs.map((l, i) => `${i ? `<li class="xfer-note small">${gapTag(Math.round((Date.parse(l.from.plan) - Date.parse(W.legs[i - 1].to.plan)) / MIN), W.editId ? W.minT : MINT, W.legs[i - 1].to.name, false, W.legs[i - 1].walk || 0, localSame(W.legs[i - 1], l))}</li>` : ""}<li><span class="dot"></span><div class="stop">${esc(l.from.name)} → ${esc(l.to.name)}</div>
-        <div class="when"><span class="lbadge">${esc(l.label)}</span> ab ${hm(l.from.plan)}${l.from.platform ? ` · ${esc(platWord(l, l.from.platform))}` : ""} · an ${l.to.estimated ? "≈" : ""}${hm(l.to.plan)}${l.to.platform ? ` · ${esc(platWord(l, l.to.platform))}` : ""}</div>
-        ${dirLine(l)}
-        ${l.walkAlt ? `<div class="small muted">${ic("walk", "i-in")} geht auch zu Fuß: ca. ${l.walkAlt} Min.</div>` : ""}
-        ${l.kept ? `<div class="small"><b>wie bisher</b></div>` : l.jid || l.tid ? "" : `<div class="small muted">Live-Zeiten, soweit der Verkehrsbetrieb sie liefert</div>`}</li>`).join("")}${(() => { const z = W.legs[W.legs.length - 1], m = z.walkTo ? +z.walk || +z.walkTo.min || 0 : 0;
-        return m ? `<li class="xfer-note small">${ic("walk", "i-in")} Danach ${m} Min. zu Fuß zu <b>${esc(cleanStop(z.walkTo.name))}</b> · an der Tür ca. <b>${hm(new Date(Date.parse(z.to.plan) + m * MIN).toISOString())}</b></li>` : ""; })()}</ol></div>
+      <div class="card flat chain-card">${timeline(previewTrip(W.legs))}</div>
+      ${W.legs.some(l => l.walkAlt) ? `<p class="small muted">${ic("walk", "i-in")} ${W.legs.filter(l => l.walkAlt).map(l => `${esc(nice(l))} bis ${esc(cleanStop(l.to.name))}: geht auch zu Fuß, ca. ${l.walkAlt} Min.`).join(" · ")}</p>` : ""}
+      ${W.legs.some(l => l.kept) ? `<p class="small muted">${W.legs.filter(l => l.kept).map(l => esc(nice(l))).join(", ")}: wie bisher</p>` : ""}
       ${repeatBlock()}${pushTick()}
       <button class="btn" id="done">${W.editId ? "Fahrt so ändern" : W.multi || (W.legs.some(isFVc) && !W.quick) ? "Weiter" : W.reg ? "Regelmäßig anlegen" : "Fahrt anlegen"}</button>
       ${W.mode !== "train" ? "" : `<button class="btn sec" id="more">Umstieg in ${esc(W.legs[n - 1].to.name)} hinzufügen</button>`}
