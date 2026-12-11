@@ -36,7 +36,10 @@ export function transferMinutes(arrEva, arrPl, depEva, depPl) {
 // Ist der Zug schon verspätet, wächst die Verspätung oft weiter → mehr Puffer, je weiter die Ankunft entfernt ist.
 // Ohne Verspätung nur ein kleiner Puffer für weit entfernte Umstiege.
 // Gleiche Schwelle wie im Suchergebnis („Umstieg … – knapp“): mit Fußweg zählt die Zeit nach dem Laufen
-export const planKnapp = (g, walk, own) => { const ownM = Math.max(+own || 0, 2); return walk ? g - walk < Math.max(ownM + 3, 6) : g < Math.max(ownM + 5, 8); };
+// „Wie geplant“ (keine eigene Umstiegszeit): die Verbindungssuche (VBB/DB) hat die Mindest-Umstiegszeit schon eingerechnet →
+// nur „knapp“, wenn unsere Fußweg-Schätzung länger ist als der geplante Umstieg oder unter 3 Min. Mit eigener Zeit: wie bisher mit Reserve.
+export const planKnapp = (g, walk, own) => { if (!(+own > 0)) return walk ? g < walk : g < 3;
+  const ownM = Math.max(+own, 2); return walk ? g - walk < Math.max(ownM + 3, 6) : g < Math.max(ownM + 5, 8); };
 export const growthBuffer = (minutesUntilArrival, delay = 0) => (minutesUntilArrival <= 0 ? 0
   : delay >= 3 ? Math.min(10, delay, Math.floor(minutesUntilArrival / 20)) : minutesUntilArrival > 90 ? 1 : 0);
 

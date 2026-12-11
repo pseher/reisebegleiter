@@ -2624,6 +2624,8 @@ const LOCALM = /^(BUS|TRAM|SUBWAY|FERRY|TROLLEYBUS|CABLE_CAR)$/i;
 const localSame = (a, b) => !!a && !!b && LOCALM.test(a.mode || "") && LOCALM.test(b.mode || "") && !(a.walk > 0) && cleanStop(a.to?.name).toLowerCase() === cleanStop(b.from?.name).toLowerCase() ? (isStreet(a) && isStreet(b) ? 3 : 4) : 0;
 // Einstufung eines Umstiegs – gleich für Trefferliste und „Passt das so?“: "no" | "late" | "warn" | "ok"
 const gapLevel = (g, own, w = 0, loc = 0) => { const ownM = Math.max(+own || 0, 2), e = g - (w || 0);
+  // „Wie geplant“: Die Verbindungssuche hat die Umstiegszeit schon geprüft – knapp nur, wenn der Fußweg länger geschätzt ist als der Umstieg
+  if (!(+own > 0)) return g < 0 ? "no" : (w ? e < 0 : g < 3) ? "warn" : "ok";
   return g < 0 ? "no" : g < ownM || (w && e < 0) ? "late" : (loc ? g <= Math.max(loc, ownM) : g < Math.max(ownM + 5, 8) || (w && e < Math.max(ownM + 3, 6))) ? "warn" : "ok"; };
 const gapTag = (g, own, at, sit, w = 0, loc = 0) => { const where = at ? ` in ${esc(cleanStop(at))}` : "", lv = gapLevel(g, own, w, loc);
   const ft = w ? `, davon ca. ${w} zu Fuß` : "";
@@ -3187,7 +3189,7 @@ function renderWizard() {
 
   else if (W.step === "leg") {
     const tight = W.legs.slice(1).map((l, i) => ({ at: W.legs[i].to.name, gap: Math.round((Date.parse(l.from.plan) - Date.parse(W.legs[i].to.plan)) / MIN) }))
-      .filter(x => (MINT > 0 ? x.gap < MINT : x.gap < 5)).sort((a, b) => a.gap - b.gap)[0];
+      .filter(x => (MINT > 0 ? x.gap < MINT : W.mode !== "route" && x.gap < 5))   // „wie geplant“ aus der Suche: Umstiegszeit ist geprüft.sort((a, b) => a.gap - b.gap)[0];
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Nach dem Anlegen zeige ich dir Verbindungen, die etwas früher losfahren oder mehr Luft haben, und beobachte sie mit.</div>` : ""}

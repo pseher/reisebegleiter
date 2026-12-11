@@ -199,3 +199,12 @@ test("Zug ins Ausland: nach der Abfahrt kommt die Ankunft über Transitous (live
   assert.equal(t.obs[0].arr.live, true); assert.ok(t.legs[0].tid);
   const v = evaluate(t, T); assert.equal(v.legs[0].abroadLive, true);
 });
+
+test("„wie geplant“: 5 Min. am selben Bahnhof und 12 Min. mit ca. 10 Min. Fußweg sind entspannt", () => {
+  const mk = (gap, walk) => [
+    { jid: "a", label: "S 41", from: { eva: "1", name: "A", plan: iso(0), platform: "1" }, to: { eva: "8089047", name: "Westkreuz", plan: iso(10), platform: "11" }, ...(walk ? { walk } : {}) },
+    { jid: "b", label: "RE 1", from: { eva: "8089047", name: "Westkreuz", plan: iso(10 + gap), platform: "3" }, to: { eva: "2", name: "B", plan: iso(60), platform: "6" } }];
+  assert.equal(evaluate({ id: "g1", ticket: "flex", legs: mk(5), obs: [] }, T0 - 30 * 60e3).transfers[0].status, "OK");
+  assert.equal(evaluate({ id: "g2", ticket: "flex", legs: mk(12, 10), obs: [] }, T0 - 30 * 60e3).transfers[0].status, "OK");
+  assert.equal(evaluate({ id: "g3", ticket: "flex", legs: mk(8, 10), obs: [] }, T0 - 30 * 60e3).transfers[0].status, "WATCH");
+});
