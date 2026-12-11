@@ -175,7 +175,10 @@ export async function planB(env, trip, v, k, now) {
   // Gleicher Zug fährt auch direkt durch? Dann ist die Teilstrecke nur beim Sparpreis interessant (dein gebuchter Fernzug bleibt)
   // „ab da wie geplant“ nur, wenn dein restlicher Plan danach auch klappt (kein späterer Umstieg gefährdet/verpasst)
   const tailBad = x => v.transfers.some(t => t.i >= x.until && t.status !== "DONE" && SEV2[t.status] >= 2);
-  for (const x of rejoins.filter(x => !tailBad(x))) { const key = x.c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|"); if (key === current) continue;
+  // Teilstrecke = genau deine Züge bis zum Wiedereinstieg? Dann ist es keine Alternative, sondern dein Plan
+  const legKey = l => `${String(l.label || "").replace(/\s|\(.*\)/g, "").toUpperCase()}@${Math.round(Date.parse(l.from.plan) / MIN)}`;
+  const samePrefix = x => { const mine = trip.legs.slice(before ? 0 : k + 1, x.until); return mine.length === x.c.legs.length && mine.every((l, i) => legKey(l) === legKey(x.c.legs[i])); };
+  for (const x of rejoins.filter(x => !tailBad(x) && !samePrefix(x))) { const key = x.c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|"); if (key === current) continue;
     if (before && rtOf(x.c.legs[0].from) - (x.c.walkStart || 0) * MIN < now) continue;   // zu Fuß nicht mehr zu schaffen
     if (!seen.has(key) || trip.ticket === "spar") { seen.add(key); all.push(x); } }
   // Zeiten mit Echtzeit (falls bekannt), damit der Vergleich mit „Dein Plan“ fair ist
