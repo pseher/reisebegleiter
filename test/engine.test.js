@@ -208,3 +208,12 @@ test("„wie geplant“: 5 Min. am selben Bahnhof und 12 Min. mit ca. 10 Min. Fu
   assert.equal(evaluate({ id: "g2", ticket: "flex", legs: mk(12, 10), obs: [] }, T0 - 30 * 60e3).transfers[0].status, "OK");
   assert.equal(evaluate({ id: "g3", ticket: "flex", legs: mk(8, 10), obs: [] }, T0 - 30 * 60e3).transfers[0].status, "WATCH");
 });
+
+test("gleicher Bahnhof mit anderer Kennung (Regional → S-Bahn), +4, noch 10 Min.: nicht knapp", () => {
+  const legs = [
+    { jid: "a", label: "RE 1", from: { eva: "8010224", name: "Magdeburg Hbf", plan: iso(0), platform: "1" }, to: { eva: "8010403", name: "Berlin-Charlottenburg", plan: iso(96), platform: "1" } },
+    { jid: "b", label: "S 3", from: { eva: "8089021", name: "Berlin-Charlottenburg", plan: iso(110), platform: "6" }, to: { eva: "8011306", name: "Berlin-Friedrichstraße", plan: iso(116), platform: "5" } }];
+  const obs = [{ dep: { rt: iso(5), t: 1, live: true }, arr: { rt: iso(100), t: 1, live: true } }, {}];
+  const v = evaluate({ id: "c", ticket: "flex", legs, obs }, T0 + 25 * 60e3);   // wie im echten Fall: Ankunft in gut 75 Min.
+  assert.equal(v.transfers[0].gap, 10); assert.equal(v.transfers[0].need, 5); assert.equal(v.transfers[0].status, "OK");
+});

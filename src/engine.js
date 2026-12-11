@@ -83,7 +83,9 @@ export function evaluate(trip, now = Date.now()) {
     // Stadtverkehr an derselben Haltestelle (Bus ↔ Bus/Tram, mit U-Bahn 1 Min. mehr): wenige Meter – 3 bzw. 4 Min. reichen
     const local = [legs[i], legs[i + 1]].every(l => /^(BUS|TRAM|SUBWAY|FERRY|TROLLEYBUS|CABLE_CAR)$/i.test(String(l.mode || "")));
     const localSame = local && !walk && samePlace, street = isStreet(legs[i]) && isStreet(legs[i + 1]);
-    const usual = localSame ? (street ? 3 : 4) : walk ? Math.max(walk + (fv ? 4 : 2), 4) : Math.max(transferMinutes(a.eva, a.platform, d.eva, d.platform), fv ? 5 : 0);
+    // Gleicher Bahnhof, nur andere Kennung (z. B. S-Bahn-Teil aus VBB-Daten): kein „anderer Bahnhofsteil“ – außer oben ↔ tief
+    const sameHall = samePlace && !/tief/i.test(`${a.name} ${d.name}`);
+    const usual = localSame ? (street ? 3 : 4) : walk ? Math.max(walk + (fv ? 4 : 2), 4) : Math.max(transferMinutes(a.eva, a.platform, sameHall ? a.eva : d.eva, d.platform), fv ? 5 : 0);
     const need = Math.max(2, own, Math.min(usual, planGap));
     const tightPlan = own > 0 ? planGap < own : planGap < usual + 3;   // schon im Fahrplan knapp → Ausweichmöglichkeiten bereithalten (mit eigener Umstiegszeit: erst darunter)
     // Stadtverkehr (Bus, Tram, U-Bahn): kurze Wege, dichter Takt – kein Zusatzpuffer für „wachsende“ Verspätungen (sonst wird ein passender Umstieg rot)
