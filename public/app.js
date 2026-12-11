@@ -1587,12 +1587,12 @@ const kindWord = l => (MODE[l.mode] ? (MODE[l.mode][1] === "U-Bahn" ? "Diese U-B
 // Kompakter Verlauf: eine Zeile pro Zug, Umstiege als schmale Zeile, Details auf Antippen
 // „Passt das so?“: gewählte Teilstrecken wie eine Fahrt darstellen (gleicher Fahrtverlauf, ohne Live-Teile)
 function previewTrip(legs) {
-  const own = MINT > 0 ? MINT : 5;
   const L = legs.map((l, i) => ({ ...l, dir: l.dir || l.direction || "", live: false,
     dep: { ...l.from, rt: l.from.plan, delay: 0 }, arr: { ...l.to, rt: l.to.plan, delay: 0 },
     ...(i === legs.length - 1 && l.walkTo ? { walkEnd: +l.walk || +l.walkTo.min || 0 } : {}) }));
-  const transfers = L.slice(1).map((nx, i) => { const gap = Math.round((Date.parse(nx.dep.plan) - Date.parse(L[i].arr.plan)) / MIN);
-    return { at: L[i].arr.name, gap, status: gap < 0 ? "RISK" : gap < own ? "WATCH" : "OK", fromLeg: L[i], toLeg: nx, arrPl: L[i].arr.platform, depPl: nx.dep.platform }; });
+  const transfers = L.slice(1).map((nx, i) => { const gap = Math.round((Date.parse(nx.dep.plan) - Date.parse(L[i].arr.plan)) / MIN), w = +legs[i].walk || 0;
+    const lv = gapLevel(gap, MINT, w, localSame(legs[i], legs[i + 1]));   // wie in der Trefferliste
+    return { at: L[i].arr.name, gap, walkMin: w, status: lv === "ok" ? "OK" : lv === "warn" ? "WATCH" : "RISK", fromLeg: L[i], toLeg: nx, arrPl: L[i].arr.platform, depPl: nx.dep.platform }; });
   return { id: "preview", preview: true, phase: "before", legs: L, transfers };
 }
 function timeline(t) {
@@ -1645,7 +1645,8 @@ function transferText(tr) {
   if (tr.status === "RISK" && tr.own && tr.gap >= 0 && tr.gap < tr.own) return `<b>${tr.gap} Min., zu knapp für dich</b>${pl}`;
   if (tr.status === "WATCH" && tr.own && tr.gap >= 0 && tr.gap < tr.own) return `<b>${tr.gap} Min.</b> – etwas weniger als deine ${tr.own} Min.${pl}`;
   if (tr.status === "RISK") return tr.gap < 0 ? `<b>klappt wohl nicht</b> – Ankunft ${-tr.gap} Min. nach Abfahrt${pl}` : `<b>nur ${tr.gap} Min.</b>${pl}`;
-  if (tr.status === "WATCH") return `<b>${tr.gap} Min., knapp</b>${pl}`;
+  const ft = tr.walkMin ? `, davon ca. ${tr.walkMin} zu Fuß` : "";
+  if (tr.status === "WATCH") return `<b>${tr.gap} Min.${ft}, knapp</b>${pl}`;
   return `${tr.gap} Min.${pl}`;
 }
 
@@ -2621,12 +2622,15 @@ const isRef = (c, R) => { const K = keepInfo(), ph = keepPhase();
 // Stadtverkehr an derselben Haltestelle: Bus/Tram ↔ Bus/Tram 3 Min., mit U-Bahn 4 Min. – gleiche Regel wie die Überwachung
 const LOCALM = /^(BUS|TRAM|SUBWAY|FERRY|TROLLEYBUS|CABLE_CAR)$/i;
 const localSame = (a, b) => !!a && !!b && LOCALM.test(a.mode || "") && LOCALM.test(b.mode || "") && !(a.walk > 0) && cleanStop(a.to?.name).toLowerCase() === cleanStop(b.from?.name).toLowerCase() ? (isStreet(a) && isStreet(b) ? 3 : 4) : 0;
-const gapTag = (g, own, at, sit, w = 0, loc = 0) => { const ownM = Math.max(+own || 0, 2), where = at ? ` in ${esc(cleanStop(at))}` : "", e = g - (w || 0);
+// Einstufung eines Umstiegs – gleich für Trefferliste und „Passt das so?“: "no" | "late" | "warn" | "ok"
+const gapLevel = (g, own, w = 0, loc = 0) => { const ownM = Math.max(+own || 0, 2), e = g - (w || 0);
+  return g < 0 ? "no" : g < ownM || (w && e < 0) ? "late" : (loc ? g <= Math.max(loc, ownM) : g < Math.max(ownM + 5, 8) || (w && e < Math.max(ownM + 3, 6))) ? "warn" : "ok"; };
+const gapTag = (g, own, at, sit, w = 0, loc = 0) => { const where = at ? ` in ${esc(cleanStop(at))}` : "", lv = gapLevel(g, own, w, loc);
   const ft = w ? `, davon ca. ${w} zu Fuß` : "";
   if (sit) return `<span class="ok-t">${where ? `In ${esc(cleanStop(at))}` : "Hier"} im selben Zug sitzen bleiben</span>`;
-  if (g < 0) return `<span class="late">Umstieg${where} geht nicht</span>`;
-  if (g < ownM || (w && e < 0)) return `<span class="late">Umstieg${where} ${g} Min.${ft} – zu knapp${own > g ? ` (du brauchst ${own})` : ""}</span>`;
-  if (loc ? g <= Math.max(loc, ownM) : g < Math.max(ownM + 5, 8) || (w && e < Math.max(ownM + 3, 6))) return `<span class="warn-t">Umstieg${where} ${g} Min.${ft} – knapp</span>`;
+  if (lv === "no") return `<span class="late">Umstieg${where} geht nicht</span>`;
+  if (lv === "late") return `<span class="late">Umstieg${where} ${g} Min.${ft} – zu knapp${own > g ? ` (du brauchst ${own})` : ""}</span>`;
+  if (lv === "warn") return `<span class="warn-t">Umstieg${where} ${g} Min.${ft} – knapp</span>`;
   return `<span class="ok-t">Umstieg${where} ${dur(g)}${ft} – entspannt</span>`; };
 // „Einmal oder öfter?“ als kleine Auswahl unter der Verbindung (Standard: nur diesmal)
 function repInfo() {
