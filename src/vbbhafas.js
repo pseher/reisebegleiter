@@ -28,7 +28,7 @@ export const hafasReset = () => { PAUSE = 0; ERR = []; SHARED.clear(); USE.m = 0
 // Gemeinsamer Zwischenspeicher für alle Nutzer: gleiche Abfrage (ohne Schlüssel) innerhalb der Haltbarkeit → eine VBB-Abfrage.
 // Erst im Speicher dieser Worker-Instanz, dann im Cloudflare-Cache (gilt über Instanzen hinweg, wo verfügbar).
 // laut VBB-Doku: Abfahrtstafeln höchstens 30 s, Haltestellen Stunden, Verbindungen gar nicht
-const TTL = { departureBoard: 30, arrivalBoard: 30, journeyDetail: 30, himsearch: 300, "location.nearbystops": 86400 };
+const TTL = { departureBoard: 30, arrivalBoard: 30, journeyDetail: 30, himsearch: 300, "location.nearbystops": 86400, "location.name": 6 * 3600 };
 const SHARED = new Map();
 const ckey = (service, params) => `https://cache.umstiegsheld.de/vbb/${service}?${new URLSearchParams(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)))}`;
 async function cacheGet(k) {
@@ -273,4 +273,20 @@ export async function hafasLeg(env, leg, prev = {}, now = Date.now(), cache) {
     ref, refPlan: leg.from.plan, pos: { ...position(st, fi, ti, now), t: now },
     mm: [...new Set(st.slice(fi, ti + 1).map(x => x.mm).filter(Boolean))].slice(0, 80),
   };
+}
+
+// Orte (POIs wie „Mall of Berlin“) und Adressen über die VBB-Ortssuche – Transitous kennt viele POIs nicht.
+// VBB liefert sie als CoordLocation mit type "POI" bzw. "ADR"; nur im VBB-Gebiet.
+export async function vbbPlaces(env, q, max = 6) {
+  if (!env.VBB_ACCESS_ID || env.VBB_HAFAS_LIVE !== "1" || !q || q.trim().length < 3) return [];
+  const d = await hafasGet(env, "location.name", { input: q.trim(), type: "AP", maxNo: String(max), withProducts: "0" }).catch(() => null);
+  const out = [];
+  for (const x of d?.stopLocationOrCoordLocation || []) {
+    const c = x.CoordLocation; if (!c || c.lat == null || c.lon == null || !c.name) continue;
+    // „Berlin, Mall of Berlin“ / „Berlin - Mitte, Leipziger Platz 12“ → Name + Ort
+    const m = /^([^,]{2,40}),\s*(.+)$/.exec(String(c.name)), name = m ? m[2] : String(c.name), area = m ? m[1].replace(/\s*-\s*/g, "-") : "";
+    const poi = c.type === "POI", needNum = !poi && !/\d/.test(name);
+    out.push({ eva: "", name, area, lat: +(+c.lat).toFixed(5), lon: +(+c.lon).toFixed(5), addr: true, ...(poi ? { poi: true } : {}), ...(needNum ? { needNum: true, street: name } : {}) });
+  }
+  return out;
 }

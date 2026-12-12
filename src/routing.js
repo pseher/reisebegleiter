@@ -6,7 +6,7 @@ import { board, findJourney, isoBerlin, trainLabel } from "./openboards.js";
 import { nearest, byEva } from "./stations.js";
 import { mockPlan } from "./mock.js";
 import { isBerlinTest, nearStop, walkTo, berlinPlan, berlinSearch, berlinTripStops, berlinDepartures } from "./mockberlin.js";
-import { hafasTrips } from "./vbbhafas.js";
+import { hafasTrips, vbbPlaces } from "./vbbhafas.js";
 
 const MIN = 60e3;
 const RAIL = new Set(["RAIL", "HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN"]);
@@ -385,16 +385,16 @@ export async function searchPlaces(env, q, limit = 8) {
   }
 
   const qs = new URLSearchParams({ text: q.trim(), numResults: String(limit + 4), language: "de" });
-  const r = await geoFetch(env, `/api/v1/geocode?${qs}`);
-  if (!r || !r.ok) return [];
-  const list = await r.json().catch(() => []), seen = new Set();
-  return (Array.isArray(list) ? list : []).filter(m => m.lat != null && m.lon != null).map(m => {
+  const [r, vbb] = await Promise.all([geoFetch(env, `/api/v1/geocode?${qs}`), vbbPlaces(env, q).catch(() => [])]);
+  const list = r?.ok ? await r.json().catch(() => []) : [], seen = new Set();
+  // Orte (POIs wie „Mall of Berlin“) vom VBB zuerst, dann Transitous (Haltestellen, Adressen), dann VBB-Adressen als Ergänzung
+  return [...vbb.filter(x => x.poi), ...(Array.isArray(list) ? list : []).filter(m => m.lat != null && m.lon != null).map(m => {
     const area = (m.areas || []).find(a => a.default)?.name || (m.areas || []).find(a => a.adminLevel <= 8)?.name || "";
     const name = m.type === "ADDRESS" && m.street ? `${m.street}${m.houseNumber ? ` ${m.houseNumber}` : ""}` : m.name;
     // Straße ohne Hausnummer: die App fragt danach (sonst landet der Punkt irgendwo in der Straße)
     const needNum = m.type === "ADDRESS" && !!m.street && !m.houseNumber;
     return { eva: "", name, area, lat: +(+m.lat).toFixed(5), lon: +(+m.lon).toFixed(5), ...(m.type === "STOP" ? { stop: true, id: m.id || "" } : { addr: true, ...(needNum ? { needNum: true, street: m.street } : {}) }) };
-  }).filter(x => { const k = `${x.name}|${x.area}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, limit);
+  }), ...vbb.filter(x => !x.poi)].filter(x => { const k = `${x.name.toLowerCase()}|${x.area.toLowerCase()}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, limit);
 }
 
 // ---------- Bausteine: andere Fahrten für genau eine Teilstrecke (Fahrt ändern) ----------
