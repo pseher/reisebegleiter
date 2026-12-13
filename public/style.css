@@ -37,7 +37,7 @@ input[type=search], input[type=datetime-local] { width: 100%; min-height: var(--
 .list li:first-child button { border-radius: 12px 12px 0 0; }
 .list li:last-child button { border-radius: 0 0 12px 12px; border-bottom: 0; }
 .list li:only-child button { border-radius: 12px; }
-.train { display: grid; grid-template-columns: 58px 1fr auto; gap: 2px 10px; align-items: baseline; }
+.train { display: grid; grid-template-columns: minmax(3.6em, max-content) 1fr auto; gap: 2px 10px; align-items: baseline; }
 .train .t { font-weight: 700; font-variant-numeric: tabular-nums; }
 .train .l { font-weight: 600; }
 .train .pl { color: var(--muted); font-size: 0.875rem; }
@@ -994,3 +994,4 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .qchip small { font-size: 0.78rem; font-weight: 400; }
 div.ch-b { cursor: default; }
 .hero .jpb { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; font-size: 0.875rem; }
+.train .t { white-space: nowrap; }

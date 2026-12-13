@@ -28,7 +28,7 @@ HILFETEXT:
 `;
 
 export async function answer(env, origin, q, where = "") {
-  if (!env.ANTHROPIC_KEY) return { a: "Die Hilfe-Antworten sind gerade nicht verfügbar. Schau unten in die Themen oder schick deine Frage an Umstiegsheld.", unsure: true };
+  if (!env.ANTHROPIC_KEY) return { a: "Die Hilfe-Antworten sind gerade nicht verfügbar. Schau bitte unten in die Themen.", unsure: true };
   const ctx = await helpText(env, origin);
   count("ai"); count("help_ask");
   const r = await fetch("https://api.anthropic.com/v1/messages", {
