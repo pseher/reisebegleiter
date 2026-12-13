@@ -995,3 +995,14 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 div.ch-b { cursor: default; }
 .hero .jpb { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; font-size: 0.875rem; }
 .train .t { white-space: nowrap; }
+.ios-card summary { cursor: pointer; list-style: none; line-height: 1.45; } .ios-card summary::-webkit-details-marker { display: none; } .ios-card[open] summary .link { display: none; }
+/* Beispiel für Neue auf der Startseite */
+.demo-card .k { margin-bottom: 8px; }
+.demo-alert { border-left: 4px solid var(--lost); background: var(--lost-bg); border-radius: 10px; padding: 10px 12px; }
+.demo-alert.ok { border-left-color: var(--ok); background: var(--ok-bg); }
+.demo-alert p { margin: 4px 0; }
+.demo-tag { font-size: 0.75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--lost); }
+.demo-alert.ok .demo-tag { color: var(--ok); }
+.demo-pb { display: flex; gap: 6px; align-items: flex-start; }
+.demo-btn { display: inline-block; margin-top: 6px; padding: 6px 14px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; font-size: 0.9rem; }
+.demo-push { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 0.95rem; }

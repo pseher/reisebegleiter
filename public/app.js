@@ -389,15 +389,15 @@ function renderList(active) {
       <div class="row"><button class="btn sec small-btn" data-go="settings">Code anzeigen</button><a class="btn small-btn" href="https://umstiegsheld.de/" target="_blank" rel="noopener">umstiegsheld.de öffnen</a></div></section>` : "";
   $app.innerHTML = `${flashBox()}${moved}
     ${fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>
-      <ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>` : ""}
+      <ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>${demoCard()}` : ""}
     ${nowShown.map((t, i) => jetztCard(t, i > 0 || nowList.length > 1)).join("")}
     ${nowList.length > 3 ? `<button class="link small now-more" data-nowmore>${NOW_MORE ? "Weniger zeigen" : `+ ${nowList.length - 3} weitere jetzt`}</button>` : ""}
     ${tiles(cur, nowShown)}
-    ${fresh && isIOS ? iosFirst() : iosCard()}
     ${justDone.length ? `<div class="sec-row"><span>Gerade angekommen</span></div><ul class="trips compact">${justDone.map(row).join("")}</ul>` : ""}
     ${justDone.map(x => fbTripCard(x.t)).find(Boolean) || ""}
     ${!nowList.length && !justDone.some(x => x.t.helped) ? fbTopCard() : ""}
     ${soon.length ? `<div class="sec-row"><span>Demnächst</span></div><ul class="trips compact">${grouped(soon)}</ul>` : ""}
+    ${iosCard()}
     ${later.length ? `<div class="sec-row"><span>Später · ${later.length} ${later.length === 1 ? "Fahrt" : "Fahrten"}</span>${later.length > 2 ? `<button class="link" data-later>${LATER_OPEN ? "Weniger" : `Alle ${later.length} zeigen ›`}</button>` : ""}</div>
       <ul class="trips compact">${grouped(LATER_OPEN ? later : later.slice(0, 2))}</ul>${LATER_OPEN || later.length <= 2 ? `<p class="small muted" style="margin:2px 2px 6px">Live geprüft wird ab ca. 3 Std. vor der Abfahrt.</p>` : ""}` : ""}
     ${pendL.length ? `<div class="sec-row"><span>Regelmäßige Fahrten demnächst · ${pendL.length}</span><button class="link" data-pendopen>${PEND_OPEN ? "Weniger" : "Zeigen ›"}</button></div>
@@ -548,6 +548,7 @@ function tiles(cur, shown = []) {
   </div>`;
 }
 function bindTiles() {
+  $app.querySelector("[data-demo]")?.addEventListener("click", demoPlay);
   $app.querySelectorAll("[data-tnear]").forEach(b => b.onclick = () => { startWizard(); W.mode = "train"; W.step = "station"; W.nearAuto = true; W.nearTile = true; go("add"); });
   $app.querySelectorAll("[data-sosopen]").forEach(b => b.addEventListener("click", () => { openId = b.dataset.sos; }, true));
   $app.querySelectorAll("[data-quick]").forEach(b => b.onclick = quickAway);
@@ -2073,14 +2074,15 @@ function iosCard() {
   const saf = BROWSER === "Safari", cr = /^(Chrome|Edge)$/.test(BROWSER), sh = `<span class="ios-share" aria-hidden="true">⬆︎</span>`;
   const s1 = saf ? `Unten auf „Teilen“ ${sh} tippen – bei neuerem iOS zuerst auf „⋯“.` : cr ? `Oben in der Adresszeile auf „Teilen“ ${sh} tippen.` : `Auf „Teilen“ ${sh} tippen.`;
   const codeOk = DEV.code && Date.parse(DEV.until) > Date.now();
-  return `<section class="card ios-card"><div class="k">Damit ich dich warnen kann</div>
-    <p>Auf dem iPhone kommen Warnungen nur, wenn Umstiegsheld als App auf dem Home-Bildschirm liegt. Das dauert eine Minute:</p>
+  // kurz und zugeklappt: eine Zeile, die Anleitung erst auf Tipp
+  return `<details class="card ios-card"><summary><b>📱 Damit ich dich warnen kann:</b> Umstiegsheld auf den Home-Bildschirm legen · <span class="link">So geht's</span></summary>
+    <p class="small" style="margin-top:8px">Auf dem iPhone kommen Warnungen nur, wenn Umstiegsheld als App auf dem Home-Bildschirm liegt. Das dauert eine Minute:</p>
     <ol class="ios-steps"><li>${s1}</li>
       <li>„Zum Home-Bildschirm“ wählen (evtl. etwas nach unten scrollen), dann „Hinzufügen“.</li>
       <li>Umstiegsheld über das neue Symbol öffnen und „Mitteilungen einschalten“.</li>
       <li>Fahrten mitnehmen: in der App „Code eingeben“ ${codeOk ? `– dein Code: <b class="code-inline">${fmtCode(DEV.code)}</b> <span class="small muted">(gilt bis ${hm(DEV.until)} Uhr)</span>` : `– <button class="link" data-ioscode>Code anzeigen</button>`}</li></ol>
     ${saf ? "" : `<p class="small muted" style="margin:8px 0 0">Fehlt „Zum Home-Bildschirm“ im Teilen-Menü? Dann kann ${BROWSER === "Browser" ? "dieser Browser" : esc(BROWSER)} das nicht – öffne umstiegsheld.de in Safari. <button class="link small" data-ioscopy>Link kopieren</button></p>`}
-    <div class="hint-foot"><button class="link small" data-later-ios>In 3 Tagen erinnern</button></div></section>`;
+    <div class="hint-foot"><button class="link small" data-later-ios>In 3 Tagen erinnern</button></div></details>`;
 }
 // iPhone in Safari, noch nichts angelegt: zuerst installieren – sonst landen die Fahrten in Safari statt in der App
 const iosFirst = () => (isIOS && !standalone && !later("iosfirst") ? `<div class="banner info hint row" style="align-items:center"><span><b>Tipp fürs iPhone:</b> Erst auf den Home-Bildschirm legen – Safari „Teilen“ <span aria-hidden="true">⬆︎</span> → „Zum Home-Bildschirm“ – und Umstiegsheld von dort öffnen.
@@ -3525,12 +3527,41 @@ async function askPush() {
   }
   notNow();
   if (ps === "blocked") return alert(`Mitteilungen sind blockiert\n\nDamit ich dir Bescheid geben kann: ${unblockHow()}`);
-  if (isIOS) return infoDlg("Mitteilungen auf dem iPhone", `<p>Die gibt es nur, wenn Umstiegsheld als App auf dem Home-Bildschirm liegt:</p><p class="small">${installHow()}</p>
-    <p class="small muted">Die App startet leer. Deine Fahrten nimmst du mit: auf der Startseite „Code anzeigen“ und in der App eingeben.</p>`);
+  if (isIOS) return;   // iPhone: die Startseite zeigt unter deinen Fahrten einmal kurz, wie es geht – kein zusätzliches Fenster
   return infoDlg("Mitteilungen in diesem Browser nicht möglich", `<p>${esc(BNAME() === "diesem Browser" ? "Dieser Browser" : BNAME())} kann keine Mitteilungen anzeigen. Warnungen siehst du, sobald du Umstiegsheld öffnest.</p>
     <p class="small muted" style="margin:8px 0 6px">Für Mitteilungen aufs Handy hier öffnen – deine Fahrten nimmst du über „Gerät hinzufügen“ mit:</p>${browserGrid()}`);
 }
 // Schlichtes Fenster mit eigenem Inhalt (z. B. Browser-Knöpfe)
+// Beispiel für Neue: zeigt in 5 Sekunden, was eine Fahrplan-App nicht kann – „Ausprobieren“ spielt es Schritt für Schritt vor (nur Anzeige, nichts wird angelegt)
+const DEMO = { plan: "Bus 115 15:20 → U 7 → Bus 248", arr: "15:56", at: "Mehringdamm", late: "U 7 kommt 6 Min. später an", nb: "Bus 248 um 16:00", nArr: "16:06" };
+function demoCard() {
+  return `<section class="card demo-card" aria-label="Beispiel">
+    <p class="k">So sieht das aus</p>
+    <div class="demo-alert"><span class="demo-tag">Anschluss klappt nicht</span>
+      <p><b>${DEMO.late}</b> – dein Bus 248 in ${DEMO.at} ist dann weg.</p>
+      <p class="demo-pb">${ic("swap", "i-in")} <span><b>Plan B:</b> ${DEMO.nb} · an ${DEMO.nArr}</span></p>
+      <span class="demo-btn" aria-hidden="true">Die nehme ich</span></div>
+    <p class="small muted" style="margin:8px 0 10px">Das schickt dir Umstiegsheld von selbst aufs Handy – du musst nicht nachschauen.</p>
+    <button class="btn sec" data-demo>▶ Ausprobieren (30 Sek.)</button></section>`;
+}
+function demoPlay() {
+  const steps = [
+    ["Du legst deine Fahrt an", `<div class="demo-alert ok"><span class="demo-tag">Alles läuft</span><p><b>${DEMO.plan}</b></p><p>Ankunft ${DEMO.arr}. Ich passe auf – du musst nichts tun.</p></div>`],
+    ["Unterwegs passiert etwas", `<div class="demo-push">🔔 <b>Umstiegsheld</b><br>Anschluss in ${DEMO.at} klappt nicht – ${DEMO.late}. Plan B: ${DEMO.nb}.</div><p class="small muted" style="margin-top:8px">Diese Mitteilung kommt von allein, sobald die Verspätung bekannt ist – oft lange bevor du umsteigst.</p>`],
+    ["Ein Tipp, und weiter geht's", `<div class="demo-alert"><span class="demo-tag">Plan B</span><p><b>${DEMO.nb}</b> ab ${DEMO.at}</p><p>Ankunft ${DEMO.nArr} statt ${DEMO.arr}. Ich habe geprüft, dass es klappt.</p><span class="demo-btn" aria-hidden="true">Die nehme ich</span></div><p class="small muted" style="margin-top:8px">Danach passe ich auf die neue Verbindung auf. Den alten Plan holst du mit einem Tipp zurück.</p>`],
+    ["Das macht keine Fahrplan-App von allein", `<p>Fahrplan-Apps zeigen dir Verbindungen, wenn du nachschaust. Umstiegsheld <b>schaut für dich</b>: vor der Abfahrt, beim Umsteigen, bis zur Haustür – und sagt dir sofort, was jetzt zu tun ist.</p>`]];
+  let i = 0;
+  const w = document.createElement("div"); w.className = "dlg-wrap";
+  const draw = () => { const [h, b] = steps[i], last = i === steps.length - 1;
+    w.innerHTML = `<div class="dlg demo-dlg" role="dialog" aria-modal="true" aria-label="Beispiel"><p class="small muted">Beispiel · Schritt ${i + 1} von ${steps.length}</p><h2>${h}</h2>${b}
+      <div class="dlg-btns" style="margin-top:14px"><button class="btn sec" data-no>${last ? "Schließen" : "Abbrechen"}</button><button class="btn" data-next>${last ? "Eigene Fahrt anlegen" : "Weiter"}</button></div></div>`; };
+  const done = () => { w.remove(); };
+  w.addEventListener("click", e => {
+    if (e.target === w || e.target.closest("[data-no]")) return done();
+    if (e.target.closest("[data-next]")) { if (i < steps.length - 1) { i++; draw(); } else { done(); startWizard(); go("add"); } }
+  });
+  draw(); document.body.appendChild(w); w.querySelector("[data-next]").focus();
+}
 function infoDlg(title, html) {
   return new Promise(res => {
     const w = document.createElement("div"); w.className = "dlg-wrap";
