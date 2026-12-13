@@ -124,7 +124,19 @@ export async function observe(env, checks, now, cache) {
 // Kleinster geplanter Umstieg einer Verbindung (Minuten)
 const minGapOf = legs => legs.slice(1).reduce((m, l, i) => Math.min(m, Math.round((Date.parse(l.from.plan) - Date.parse(legs[i].to.plan)) / MIN)), Infinity);
 
+// Vor der Abfahrt mit gefährdetem späterem Umstieg: zusätzlich „wie geplant bis zum Umstieg, dann die nächste Möglichkeit“
+// (z. B. den nächsten Bus 248 nehmen) – oft die naheliegendste und beste Lösung, die eine Suche ab der Haustür nicht findet
 export async function planB(env, trip, v, k, now) {
+  const res = await planB0(env, trip, v, k, now);
+  const t = v.transfers[k], before = now < v.legs[0].dep.rt - MIN;
+  if (!before || !t || !["RISK", "LOST"].includes(t.status) || trip.legs.findIndex(l => l.must) > k) return res;
+  const tail = await planB0(env, trip, v, k, now, true).catch(e => { console.log("Plan B ab Umstieg:", e.message); return []; });
+  const best = tail.filter(a => a.kind !== "stay" && a.kind !== "rejoin").sort((a, b) => Date.parse(a.arr) - Date.parse(b.arr))[0];
+  if (!best) return res;
+  const key = a => (a.legs || []).map(l => `${l.label}@${l.from?.plan}`).join("|");
+  return [{ ...best, kind: "next" }, ...res.filter(a => key(a) !== key(best))].slice(0, 4);
+}
+async function planB0(env, trip, v, k, now, after = false) {
   const t = v.transfers[k], last = trip.legs[trip.legs.length - 1], own = +trip.legs[0]?.minT || 0;
   // Pflichtzug hinter dem gefährdeten Umstieg? Dann gezielt rechtzeitig dorthin.
   const mi = trip.legs.findIndex(l => l.must);
@@ -133,7 +145,7 @@ export async function planB(env, trip, v, k, now) {
   // Tür zu Tür: Ziel ist die Haustür (Zieladresse), vor der Abfahrt startet die Suche an der Startadresse
   const finalEva = (last.walkTo?.lat != null ? placeOf(last.walkTo) : null) || placeOf(last.to) || nearestEvaByName(last.to.name);
   if (!finalEva) return [];
-  const before = now < v.legs[0].dep.rt - MIN, home = trip.legs[0].walkFrom;
+  const before = !after && now < v.legs[0].dep.rt - MIN, home = trip.legs[0].walkFrom;
   const fromEva = before ? (home?.lat != null ? placeOf(home) : placeOf(trip.legs[0].from)) : placeOf(trip.legs[k].to);
   if (!fromEva) return [];
   // Vor der Abfahrt auch frühere Abfahrten zulassen (bis 75 Min. vor Plan) – „ein paar Minuten eher los“
