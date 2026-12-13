@@ -1161,6 +1161,7 @@ async function api(req, env, url) {
   if (p === "/api/prefs" && method === "PUT") {
     const b = await jsonBody(req), a = await db.get(env, "rb_accounts", dev.account_id), prefs = { ...(a?.prefs || {}) };
     if (b.minT != null) prefs.minT = Math.min(30, Math.max(0, Math.round(+b.minT) || 0));
+    if (typeof b.eve === "boolean") prefs.eve = b.eve;   // abends Bescheid für morgen
     await db.update(env, "rb_accounts", dev.account_id, { prefs });
     return json(prefs);
   }

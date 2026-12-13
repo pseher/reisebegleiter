@@ -110,10 +110,12 @@ async function api0(path, { method = "GET", body } = {}, retry = true) {
 const MINT_OPTS = [[0, "wie geplant"], [5, "5 Min."], [8, "8 Min."], [10, "10 Min."], [15, "15 Min."]];
 // Standard: „wie geplant“ (0). Bis Dezember 2026 war 5 Min. Standard – einmalig auf „wie geplant“ umstellen.
 let MINT = 0, MINT_MIG = false; try { MINT_MIG = !!localStorage.getItem("rb_mint_v2"); const v = localStorage.getItem("rb_mint"); if (v != null) MINT = MINT_MIG || +v !== 5 ? +v : 0; } catch {}
+let EVE = (() => { try { return localStorage.getItem("rb_eve") !== "0"; } catch { return true; } })();   // abends Bescheid für morgen (Standard: an)
 const setMinT = (m, sync = true) => { MINT = m; try { localStorage.setItem("rb_mint", String(m)); } catch {} if (sync) api("/api/prefs", { method: "PUT", body: { minT: m } }).catch(() => {}); };
 // Einstellungen des Kontos (gleich auf allen verbundenen Geräten)
 async function syncPrefs() { try { const p = await api("/api/prefs");
   if (p && Array.isArray(p.places) && JSON.stringify(p.places) !== JSON.stringify(PLACES)) { PLACES = p.places; try { localStorage.setItem("rb_places", JSON.stringify(PLACES)); } catch {} if (view === "add" && W?.step === "route") render(); }
+  if (p && typeof p.eve === "boolean" && p.eve !== EVE) { EVE = p.eve; try { localStorage.setItem("rb_eve", EVE ? "1" : "0"); } catch {} }
   if (p && !MINT_MIG) { MINT_MIG = true; try { localStorage.setItem("rb_mint_v2", "1"); } catch {} if (p.minT === 5 || p.minT == null) { setMinT(0); return true; } }
   if (p && Number.isFinite(p.minT) && p.minT !== MINT) { setMinT(p.minT, false); return true; }
   if (p && p.minT == null && AUTH) api("/api/prefs", { method: "PUT", body: { minT: MINT } }).catch(() => {}); } catch {} return false; }
@@ -1834,7 +1836,9 @@ function renderSettings() {
       <div class="chips">${[["auto", "Automatisch"], ["light", "Hell"], ["dark", "Dunkel"]].map(([k, l]) => `<button class="chip" data-theme-set="${k}" aria-pressed="${THEME === k}">${l}</button>`).join("")}</div>
       <p class="small muted">Automatisch folgt der Einstellung deines Geräts.</p></section>
     <section class="card"><div class="k">Meine übliche Umstiegszeit</div>${minTChips()}
-      <p class="small muted">Gilt für neue Reisen. Bei einer Reise änderst du sie unter „Einstellungen dieser Fahrt“.</p></section>
+      <p class="small muted">„Wie geplant“: Ich übernehme die Umstiegszeit, mit der die Bahn bzw. der Verkehrsverbund die Verbindung plant. Gilt für neue Fahrten; bei einer Fahrt änderst du sie unter „Einstellungen dieser Fahrt“.</p></section>
+    <section class="card"><div class="k">Abends Bescheid für morgen</div>
+      <label class="small chk"><input type="checkbox" id="eveTick" ${EVE ? "checked" : ""}> <span>Um 20 Uhr kurz Bescheid, wann morgen deine erste regelmäßige Fahrt ist – und ob schon eine Störung gemeldet ist</span></label></section>
     <section class="card" id="places"><div class="k">Meine Orte</div>
       ${PLACES.length ? `<ul class="list">${PLACES.map((pl, i) => `<li><button data-setpl="${i}"><b>${esc(pl.icon)} ${esc(pl.name)}</b><br><span class="small muted">${esc(pl.place?.name || "")}${pl.place?.area ? ` · ${esc(pl.place.area)}` : ""} · ändern oder löschen ›</span></button></li>`).join("")}</ul>`
         : `<p class="small muted">Noch keine. Mit Orten wie 🏠 Zuhause oder 💼 Arbeit geht das Anlegen von Fahrten und Paketen mit ein paar Tipps.</p>`}
@@ -1851,6 +1855,7 @@ function renderSettings() {
     recovery: REC.has === true && !REC.lost ? "gesichert" : REC.has === false || REC.lost ? "noch nicht gesichert" : "", appcard: on ? "Mitteilungen an" : !pushHere() ? "Mitteilungen hier nicht möglich" : "Mitteilungen aus" });
   $app.querySelectorAll("[data-theme-set]").forEach(b => b.onclick = () => { THEME = b.dataset.themeSet; try { localStorage.setItem("rb_theme", THEME); } catch {} applyTheme(); render(); });
   $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
+  $app.querySelector("#eveTick")?.addEventListener("change", e => { EVE = e.target.checked; try { localStorage.setItem("rb_eve", EVE ? "1" : "0"); } catch {} api("/api/prefs", { method: "PUT", body: { eve: EVE } }).catch(() => {}); });
   document.getElementById("pushTest")?.addEventListener("click", () => api("/api/push/test", { method: "POST" }).then(r => alert(r.ok ? "Gesendet – kommt gleich an." : "Konnte nicht gesendet werden.")).catch(e => alert(e.message)));
   // Meine Orte: Bearbeiten/Löschen im Ort-Schritt, danach zurück in die Einstellungen
   const plEdit = i => { startWizard(); W.step = "@settings"; view = "add"; startPlace(i); };

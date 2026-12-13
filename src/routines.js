@@ -26,7 +26,7 @@ export function wallToMs(date, hhmm) {
   const [y, m, d] = date.split("-").map(Number), [h, mi] = hhmm.split(":").map(Number), guess = Date.UTC(y, m - 1, d, h, mi);
   let ms = guess - offset(guess); ms = guess - offset(ms); return ms;
 }
-const addDays = (date, n) => { const [y, m, d] = date.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+export const addDays = (date, n) => { const [y, m, d] = date.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 export const isoDow = date => { const [y, m, d] = date.split("-").map(Number); return ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1; };
 
 // Gesetzliche Feiertage in Berlin

@@ -10,6 +10,7 @@ import { busLive, abroadLive } from "./buslive.js";
 import { himCheck } from "./vbbhim.js";
 import { vbbBusy } from "./vbbhafas.js";
 import { makeDue, refreshWindow } from "./routines.js";
+import { eveningCheck } from "./evening.js";
 
 const MIN = 60e3;
 // Wie oft ein Halt geprüft wird – je näher, desto öfter (Minuten)
@@ -571,6 +572,8 @@ export async function runMonitor(env, now = Date.now()) {
     if (msgs.length) out.set(acc, [...(out.get(acc) || []), { ...bundle(msgs), url: `/?trip=${encodeURIComponent(t.id)}${msgs.some(m => /Vorschlag:|klappt|gefährdet|fällt aus|Plan B/.test(`${m.title} ${m.body}`)) ? "&pb=1" : ""}` }]);
   } catch (e) { console.log("Fahrt", t.id, e.message); count("err_run"); }   // eine kaputte Fahrt darf nicht alle anderen aufhalten
   for (const m of rMsgs) { const { acc, ...msg } = m; count("p_regel"); out.set(acc, [...(out.get(acc) || []), msg]); }
+  // Abends Bescheid für morgen (20 Uhr, einmal am Tag)
+  for (const m of await eveningCheck(env, now).catch(e => (console.log("Abends:", e.message), []))) { const { acc, ...msg } = m; out.set(acc, [...(out.get(acc) || []), msg]); }
   let sent = 0;
   if (out.size) {
     const devs = await db.devicesOf(env, [...out.keys()], "id,push,account_id");

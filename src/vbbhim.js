@@ -10,7 +10,7 @@ const km = (a, b) => (a?.lat == null || b?.lat == null ? Infinity : Math.hypot((
 const plain = t => String(t || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const LINES = new Map();   // Linie|Tag → { at, list } (20 Min. gemerkt, gilt für alle Fahrten eines Laufs und darüber hinaus)
 
-async function lineMsgs(env, line, date) {
+export async function lineMsgs(env, line, date) {
   const key = `${line}|${date}`, hit = LINES.get(key);
   if (hit && Date.now() - hit.at < 20 * MIN) return hit.list;
   const d = await hafasGet(env, "himsearch", { lines: line, dateB: date, dateE: date });
