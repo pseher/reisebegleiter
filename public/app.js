@@ -378,7 +378,7 @@ function renderList(active) {
       <span class="tr-main"><b>${x.r.win ? `${esc(x.r.win[0])}–${esc(x.r.win[1])}` : x.r.next.arrBy ? `an ${esc(x.r.next.arrBy)}` : x.r.week ? `ab ${esc(x.r.next.time || hm(x.r.next.at))}` : hm(x.r.next.at)} ${ic("repeat", "i-in")} ${esc(x.r.name)}${x.r.pkg ? ` → ${esc(cleanStop(x.r.to))}` : ""}</b>${x.r.win ? `<span class="muted small">eine Fahrt in diesem Zeitfenster</span>` : x.r.next.arrBy ? `<span class="muted small">Verbindung zur Ankunft suche ich kurz vorher</span>` : ""}</span>
       <span class="tr-state small">${pendText(x.r)}</span></button></li>`
     : `<li class="crow-li"><button data-open="${x.t.id}" class="crow"><span class="sdot d-${planOnly(x.t) ? "PLAN" : x.t.status}"></span>
-      <span class="tr-main"><b>${hm(x.t.legs[0].dep.rt)} ${x.t.follow === true ? `${ic("eye", "i-in")} ` : ""}${x.t.rname ? `${ic("repeat", "i-in")} ${esc(x.t.rname)}` : `${esc(cleanStop(x.t.legs[0].dep.name))} → ${esc(cleanStop(x.t.legs[x.t.legs.length - 1].arr.name))}`}</b></span>
+      <span class="tr-main"><b>${hm(x.t.legs[0].dep.rt)} ${x.t.follow === true ? `${ic("eye", "i-in")} ` : ""}${x.t.rname ? `${ic("repeat", "i-in")} ${esc(x.t.rname)}` : `${esc(cleanStop(x.t.legs[0].walkFrom?.name || x.t.legs[0].dep.name))} → ${esc(cleanStop(x.t.legs[x.t.legs.length - 1].walkTo?.name || x.t.legs[x.t.legs.length - 1].arr.name))}`}</b></span>
       <span class="tr-state small">${esc(listState(x.t))}</span></button></li>`;
   // Alte Adresse (…workers.dev): Hinweis auf den Umzug mit Anleitung zum Mitnehmen
   const moved = /workers\.dev$/.test(location.hostname) ? `<section class="card move"><div class="k">Neue Adresse</div>

@@ -336,7 +336,12 @@ async function api(req, env, url) {
       changed: !!st.origArr, planArr: v.planArr, checkedAt: v.checkedAt,
       legs: L.map(l => ({ label: l.label, mode: l.mode, live: !!(l.dep.live || l.arr.live), dep: { name: l.dep.name, plan: l.dep.plan, rt: l.dep.rt, platform: l.dep.platform, cancelled: l.dep.cancelled },
         arr: { name: l.arr.name, plan: l.arr.plan, rt: l.arr.rt, platform: l.arr.platform, cancelled: l.arr.cancelled } })),
-      transfers: v.transfers.map(x => ({ at: x.at, gap: x.gap, status: x.status })) });
+      transfers: v.transfers.map(x => ({ at: x.at, gap: x.gap, status: x.status })),
+      // Tür zu Tür: Ankunft an der Zieladresse. Den Namen nur, wenn es ein eigener Ort ist („🏫 Schule“) – keine Adresse weitergeben
+      ...(() => { const z = L[L.length - 1], m = z.walkTo ? Math.round(+z.walkEnd || 0) : 0; if (!m) return {};
+        const nm = String(z.walkTo.name || ""), own = /^\p{Extended_Pictographic}/u.test(nm);
+        return { door: { min: m, rt: new Date(Date.parse(z.arr.rt) + m * 60e3).toISOString(), plan: new Date(Date.parse(z.arr.plan) + m * 60e3).toISOString(), ...(own ? { name: nm.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "") } : {}) } }; })(),
+      ...(st.origArr ? { origArr: st.origArr } : {}) });
   }
 
   // Geteilte Verbindung abrufen – ohne Konto, damit auch neue Nutzer sie sehen können
