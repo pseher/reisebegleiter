@@ -549,6 +549,7 @@ function tiles(cur, shown = []) {
 }
 function bindTiles() {
   $app.querySelector("[data-demo]")?.addEventListener("click", demoPlay);
+  $app.querySelector("[data-demohide]")?.addEventListener("click", () => { demoHide(); render(); });
   $app.querySelectorAll("[data-tnear]").forEach(b => b.onclick = () => { startWizard(); W.mode = "train"; W.step = "station"; W.nearAuto = true; W.nearTile = true; go("add"); });
   $app.querySelectorAll("[data-sosopen]").forEach(b => b.addEventListener("click", () => { openId = b.dataset.sos; }, true));
   $app.querySelectorAll("[data-quick]").forEach(b => b.onclick = quickAway);
@@ -1801,6 +1802,7 @@ function appCard() {
     ${row("Browser", esc(bShown) + (isIOS ? " (iPhone/iPad)" : isAndroid ? " (Android)" : ""))}
     ${row("Als App", standalone ? "installiert" : "nicht installiert – läuft im Browser", standalone ? "ok-t" : "")}
     ${row("Mitteilungen", pushTxt, ps === "on" ? "ok-t" : ps === "off" ? "" : "late")}
+    <div class="kv"><span>Abends Bescheid für morgen<br><small class="muted">20 Uhr: erste regelmäßige Fahrt und gemeldete Störungen</small></span><button class="chip" id="eveTick" style="flex:0 0 auto;min-width:56px;height:auto;align-self:center" aria-pressed="${EVE}">${EVE ? "an" : "aus"}</button></div>
     ${standalone ? "" : weakBrowser() ? `<p class="small" style="margin:10px 0 6px">In ${esc(BNAME())} gehen keine Mitteilungen aufs Handy, und „Zum Startbildschirm“ legt nur eine Verknüpfung an. Die App selbst funktioniert – Warnungen siehst du beim Öffnen.
         Mitteilungen gehen z. B. in <b>Firefox</b>, <b>Samsung Internet</b>, <b>Edge</b> oder <b>Chrome</b>. Deine Fahrten nimmst du mit: bei „Deine Geräte“ einen Code anzeigen und im anderen Browser eingeben.</p>
         ${isAndroid ? `<div class="chips">${openerBtns("chip")}</div>` : ""}`
@@ -1838,8 +1840,6 @@ function renderSettings() {
       <p class="small muted">Automatisch folgt der Einstellung deines Geräts.</p></section>
     <section class="card"><div class="k">Meine übliche Umstiegszeit</div>${minTChips()}
       <p class="small muted">„Wie geplant“: Ich übernehme die Umstiegszeit, mit der die Bahn bzw. der Verkehrsverbund die Verbindung plant. Gilt für neue Fahrten; bei einer Fahrt änderst du sie unter „Einstellungen dieser Fahrt“.</p></section>
-    <section class="card"><div class="k">Abends Bescheid für morgen</div>
-      <label class="small chk"><input type="checkbox" id="eveTick" ${EVE ? "checked" : ""}> <span>Um 20 Uhr kurz Bescheid, wann morgen deine erste regelmäßige Fahrt ist – und ob schon eine Störung gemeldet ist</span></label></section>
     <section class="card" id="places"><div class="k">Meine Orte</div>
       ${PLACES.length ? `<ul class="list">${PLACES.map((pl, i) => `<li><button data-setpl="${i}"><b>${esc(pl.icon)} ${esc(pl.name)}</b><br><span class="small muted">${esc(pl.place?.name || "")}${pl.place?.area ? ` · ${esc(pl.place.area)}` : ""} · ändern oder löschen ›</span></button></li>`).join("")}</ul>`
         : `<p class="small muted">Noch keine. Mit Orten wie 🏠 Zuhause oder 💼 Arbeit geht das Anlegen von Fahrten und Paketen mit ein paar Tipps.</p>`}
@@ -1856,7 +1856,7 @@ function renderSettings() {
     recovery: REC.has === true && !REC.lost ? "gesichert" : REC.has === false || REC.lost ? "noch nicht gesichert" : "", appcard: on ? "Mitteilungen an" : !pushHere() ? "Mitteilungen hier nicht möglich" : "Mitteilungen aus" });
   $app.querySelectorAll("[data-theme-set]").forEach(b => b.onclick = () => { THEME = b.dataset.themeSet; try { localStorage.setItem("rb_theme", THEME); } catch {} applyTheme(); render(); });
   $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
-  $app.querySelector("#eveTick")?.addEventListener("change", e => { EVE = e.target.checked; try { localStorage.setItem("rb_eve", EVE ? "1" : "0"); } catch {} api("/api/prefs", { method: "PUT", body: { eve: EVE } }).catch(() => {}); });
+  $app.querySelector("#eveTick")?.addEventListener("click", e => { EVE = !EVE; e.currentTarget.setAttribute("aria-pressed", EVE); e.currentTarget.textContent = EVE ? "an" : "aus"; try { localStorage.setItem("rb_eve", EVE ? "1" : "0"); } catch {} api("/api/prefs", { method: "PUT", body: { eve: EVE } }).catch(() => {}); });
   document.getElementById("pushTest")?.addEventListener("click", () => api("/api/push/test", { method: "POST" }).then(r => alert(r.ok ? "Gesendet – kommt gleich an." : "Konnte nicht gesendet werden.")).catch(e => alert(e.message)));
   // Meine Orte: Bearbeiten/Löschen im Ort-Schritt, danach zurück in die Einstellungen
   const plEdit = i => { startWizard(); W.step = "@settings"; view = "add"; startPlace(i); };
@@ -3534,9 +3534,12 @@ async function askPush() {
 // Schlichtes Fenster mit eigenem Inhalt (z. B. Browser-Knöpfe)
 // Beispiel für Neue: zeigt in 5 Sekunden, was eine Fahrplan-App nicht kann – „Ausprobieren“ spielt es Schritt für Schritt vor (nur Anzeige, nichts wird angelegt)
 const DEMO = { plan: "Bus 115 15:20 → U 7 → Bus 248", arr: "15:56", at: "Mehringdamm", late: "U 7 kommt 6 Min. später an", nb: "Bus 248 um 16:00", nArr: "16:06" };
+const demoGone = () => { try { return localStorage.getItem("rb_demo") === "1"; } catch { return false; } };
+const demoHide = () => { try { localStorage.setItem("rb_demo", "1"); } catch {} };
 function demoCard() {
+  if (demoGone()) return "";
   return `<section class="card demo-card" aria-label="Beispiel">
-    <p class="k">So sieht das aus</p>
+    <div class="row" style="justify-content:space-between;align-items:center"><p class="k" style="margin:0">So sieht das aus</p><button class="link small" data-demohide aria-label="Beispiel ausblenden">Ausblenden ✕</button></div>
     <div class="demo-alert"><span class="demo-tag">Anschluss klappt nicht</span>
       <p><b>${DEMO.late}</b> – dein Bus 248 in ${DEMO.at} ist dann weg.</p>
       <p class="demo-pb">${ic("swap", "i-in")} <span><b>Plan B:</b> ${DEMO.nb} · an ${DEMO.nArr}</span></p>
@@ -3555,10 +3558,10 @@ function demoPlay() {
   const draw = () => { const [h, b] = steps[i], last = i === steps.length - 1;
     w.innerHTML = `<div class="dlg demo-dlg" role="dialog" aria-modal="true" aria-label="Beispiel"><p class="small muted">Beispiel · Schritt ${i + 1} von ${steps.length}</p><h2>${h}</h2>${b}
       <div class="dlg-btns" style="margin-top:14px"><button class="btn sec" data-no>${last ? "Schließen" : "Abbrechen"}</button><button class="btn" data-next>${last ? "Eigene Fahrt anlegen" : "Weiter"}</button></div></div>`; };
-  const done = () => { w.remove(); };
+  const done = () => { w.remove(); if (demoGone() && view === "home") render(); };   // einmal durchlaufen → Karte weg
   w.addEventListener("click", e => {
     if (e.target === w || e.target.closest("[data-no]")) return done();
-    if (e.target.closest("[data-next]")) { if (i < steps.length - 1) { i++; draw(); } else { done(); startWizard(); go("add"); } }
+    if (e.target.closest("[data-next]")) { if (i < steps.length - 1) { i++; draw(); if (i === steps.length - 1) demoHide(); } else { done(); startWizard(); go("add"); } }
   });
   draw(); document.body.appendChild(w); w.querySelector("[data-next]").focus();
 }
