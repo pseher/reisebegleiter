@@ -3192,7 +3192,8 @@ function renderWizard() {
 
   else if (W.step === "leg") {
     const tight = W.legs.slice(1).map((l, i) => ({ at: W.legs[i].to.name, gap: Math.round((Date.parse(l.from.plan) - Date.parse(W.legs[i].to.plan)) / MIN) }))
-      .filter(x => (MINT > 0 ? x.gap < MINT : W.mode !== "route" && x.gap < 5))   // „wie geplant“ aus der Suche: Umstiegszeit ist geprüft.sort((a, b) => a.gap - b.gap)[0];
+      // „wie geplant“ aus der Suche: Umstiegszeit ist geprüft
+      .filter(x => (MINT > 0 ? x.gap < MINT : W.mode !== "route" && x.gap < 5)).sort((a, b) => a.gap - b.gap)[0];
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Nach dem Anlegen zeige ich dir Verbindungen, die etwas früher losfahren oder mehr Luft haben, und beobachte sie mit.</div>` : ""}
