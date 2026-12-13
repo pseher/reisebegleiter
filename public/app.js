@@ -84,7 +84,7 @@ function deviceLabel() {
 }
 async function register() {
   const r = await fetch("/api/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: `${deviceLabel()}${typeof BROWSER === "string" && BROWSER !== "Browser" ? ` · ${BROWSER}` : ""}` }) });
-  if (!r.ok) throw new Error("Anmeldung des Geräts fehlgeschlagen");
+  if (!r.ok) { const m = await r.json().catch(() => null); throw new Error(m?.error || "Anmeldung des Geräts fehlgeschlagen – bitte gleich noch einmal versuchen."); }
   AUTH = await r.json();
   try { localStorage.setItem("rb_auth", JSON.stringify(AUTH)); } catch {}
 }
@@ -1176,7 +1176,7 @@ function planBCard(t) {
       <button class="btn sec mini" data-cmp="calm:${t.id}">${open ? "Möglichkeiten zuklappen" : "Möglichkeiten zeigen"}</button></section>${open ? `<div class="pb-list">${zb}${rows}</div>` : ""}`;
   }
   // im Rahmen wie Plan B, mit ✕ zum Ausblenden (kommt von selbst wieder, wenn es schlimmer wird)
-  return `${curRow}${top.length ? `<div class="pb-sub">${lost ? "So kommst du jetzt weiter" : top.length > 1 ? "Diese Möglichkeiten klappen eher" : "Diese Möglichkeit klappt eher"}</div>` : ""}<div class="pb-list">${zb}${rows}</div>`;
+  return `${curRow}${top.length ? `<div class="pb-sub">${lost ? "So kommst du jetzt weiter" : top.length > 1 ? "Diese Möglichkeiten sind sicherer" : "Diese Möglichkeit ist sicherer"}</div>` : ""}<div class="pb-list">${zb}${rows}</div>`;
 }
 // Kurz: Umstiege und Übernachtung in einer Zeile, die Züge erst auf Antippen
 function altSummary(a, id, isOpen) {
@@ -3050,10 +3050,11 @@ function renderWizard() {
       ${ph === "none" ? "" : `${err}${W.conns && (ph === "pre" ? true : !K && W.when > Date.now() + 5 * MIN) ? `<button class="btn sec mini" id="earlierC">↑ Frühere Verbindungen</button>` : ""}
       ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `${ic("check", "i-in")} Mehr Puffer (mind. ${searchMin()} Min.)` : `${ic("clock", "i-in")} Mehr Puffer beim Umsteigen`}</button>
         ${W.buf ? `<p class="small muted" style="margin:4px 2px 10px">Oft dieselbe Ankunft, nur früher los. Deine eingestellte Umstiegszeit für die Überwachung bleibt.</p>` : ""}` : ""}
-      ${ph === "none" ? "" : flixNote()}<div>${!W.conns ? `<div class="spinner"></div>` : ph === "pre" && !W.conns.length ? `<p class="muted">${W.depMin ? `Später erreichst du den ${esc(K.first.label)} um ${hm(K.first.dep)} nicht mehr.` : "Keine passende Verbindung gefunden."}</p>` : !W.conns.length ? `<p class="muted">Keine passende Verbindung gefunden.${REGIONAL ? " „Nur Nahverkehr“ ist an – vielleicht fährt hier nur ein Fernzug." : W.byArr ? " Probier eine spätere Ankunftszeit." : ""}</p>` : connList(W.conns)}</div>
+      ${ph === "none" ? "" : flixNote()}<div>${!W.conns ? `<div class="spinner"></div>` : ph === "pre" && !W.conns.length ? `<p class="muted">${W.depMin ? `Später erreichst du den ${esc(K.first.label)} um ${hm(K.first.dep)} nicht mehr.` : "Keine passende Verbindung gefunden."}</p>` : !W.conns.length && W.connErr ? `<button class="btn sec" data-retry>Erneut suchen</button>` : !W.conns.length ? `<p class="muted">Keine passende Verbindung gefunden.${REGIONAL ? " „Nur Nahverkehr“ ist an – vielleicht fährt hier nur ein Fernzug." : W.byArr ? " Probier eine spätere Ankunftszeit." : ""}</p>` : connList(W.conns)}</div>
       ${W.conns && (W.conns.length || K) ? `${ph === "pre" && (!W.conns.length || W.conns.length < 4) && W.depMin ? "" : ph === "pre" && !W.conns.length ? "" : `<button class="btn sec mini" id="laterC">↓ Spätere Verbindungen</button>`}` : ""}`}
       ${ph === "post" && K.pre ? `<button class="btn quiet" id="backPre">Zurück zu Teil 1</button>` : ""}
       ${W.conns || ph === "none" ? (W.editId ? `<button class="btn quiet" id="otherRoute">Anderer Tag, Start oder Ziel …</button>` : SPECIAL) : ""}${back}`;
+    $app.querySelector("[data-retry]")?.addEventListener("click", () => { W.conns = null; W.connErr = false; W.error = ""; render(); });
     if (!W.conns && ph !== "none") api(ph === "pre" && W.depMin ? `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}&time=${encodeURIComponent(new Date(W.depMin).toISOString())}`
       : ph === "pre" ? `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}&arrive=1&time=${encodeURIComponent(new Date(W.arrBy || K.latest).toISOString())}`
       : `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}${!K && W.byArr ? "&arrive=1" : ""}${REGIONAL ? "&regional=1" : ""}&time=${encodeURIComponent(new Date(ph === "post" ? (W.postWhen || Date.parse(K.last.arr) - MIN) : W.when).toISOString())}`)
@@ -3068,7 +3069,7 @@ function renderWizard() {
             .sort((a, b) => Date.parse(a.legs[0].from.plan) - Date.parse(b.legs[0].from.plan)); }
         else if (ph === "post") { const k = s => String(s || "").replace(/\s/g, "").toUpperCase(), sit = x => k(x.legs[0].label) === k(K.last.label);
           c = c.filter(x => sit(x) || Date.parse(x.legs[0].from.plan) >= K.earliest - MIN).sort((a, b) => (sit(b) - sit(a)) || (Date.parse(a.legs[0].from.plan) - Date.parse(b.legs[0].from.plan))); }   // im festen Zug sitzen bleiben zuerst, sonst erst nach Ankunft + Umstiegszeit
-        W.conns = W.fav ? [...c.filter(x => sameTrains(x, W.fav)), ...c.filter(x => !sameTrains(x, W.fav))] : c; W.error = ""; }).catch(e => { W.conns = []; W.error = e.message; }).then(render);
+        W.conns = W.fav ? [...c.filter(x => sameTrains(x, W.fav)), ...c.filter(x => !sameTrains(x, W.fav))] : c; W.error = ""; W.connErr = false; }).catch(e => { W.conns = []; W.connErr = true; W.error = e.message; }).then(render);
     const ec = document.getElementById("earlierC");
     if (ec && ph === "pre") ec.onclick = () => { const a = Math.min(...W.conns.map(c => Date.parse(c.legs[c.legs.length - 1].to.plan))), d = Math.min(...W.conns.map(c => Date.parse(c.legs[0].from.plan)));
       if (Number.isFinite(d)) { W.arrBy = a - MIN; W.depMax = d - MIN; } else { W.arrBy = null; W.depMax = W.depMin ? W.depMin - MIN : null; }

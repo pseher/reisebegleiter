@@ -307,9 +307,9 @@ async function api(req, env, url) {
   if (p === "/api/register" && method === "POST") {
     // Vorschau-Dienste, Suchmaschinen und Testautomaten legen keine Konten an
     if (/bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|whatsapp|telegram/i.test(req.headers.get("User-Agent") || "")) return fail(403, "Kein Konto für automatische Aufrufe");
-    if (!(await db.guard(env, `reg-ip:${(await sha(`rb-ip|${req.headers.get("CF-Connecting-IP") || "?"}`)).slice(0, 12)}`, 3600, 60))) return fail(429, "Gerade zu viele neue Geräte von diesem Anschluss. Bitte später noch einmal.");
+    if (!(await db.guard(env, `reg-ip:${(await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12)}`, 3600, 200))) return fail(429, "Gerade zu viele neue Geräte von diesem Anschluss. Bitte später noch einmal.");
     const token = b64u(crypto.getRandomValues(new Uint8Array(24)));
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     const acc = await db.insert(env, "rb_accounts", { favs: [] });
     const d = await db.insert(env, "rb_devices", { token_hash: await sha(token), account_id: acc.id, label: LABEL(b.label) });
     return json({ id: d.id, token });
@@ -322,6 +322,7 @@ async function api(req, env, url) {
   if (p === "/api/mock/tick" && env.MOCK === "1") { const sh = (+url.searchParams.get("plus") || 0) * MIN; globalThis.RB_MOCK_SHIFT = sh; return json(await runMonitor(env, Date.now() + sh)); }
 
   // Live-Link für Abholer: aktueller Stand einer Reise zum Ansehen – ohne Konto, ohne Namen, nur Fahrtdaten
+  if (/^\/api\/live\//.test(p) && !/^\/api\/live\/[A-Za-z0-9_-]{8,16}$/.test(p)) return fail(404, "Diesen Link gibt es nicht (mehr).");
   const ml = /^\/api\/live\/([A-Za-z0-9_-]{8,16})$/.exec(p);
   if (ml && method === "GET") {
     const sh = await db.get(env, "rb_shares", ml[1]).catch(() => null);
@@ -355,9 +356,9 @@ async function api(req, env, url) {
 
   // Rückmeldung: „Hat dir Umstiegsheld heute geholfen?“ (trip), „Was ist dir am wichtigsten?“ (top), freier Text (free)
   if (p === "/api/feedback" && method === "POST") {
-    const b = await req.json().catch(() => ({})), kind = String(b.kind || "");
+    const b = await jsonBody(req), kind = String(b.kind || "");
     const VALS = { trip: ["yes", "no"], top: ["warn", "planb", "pakete", "teilen", "ticket", "other"], free: [""] };
-    if (!VALS[kind]) return fail(400, "Unbekannte Rückmeldung");
+    if (!Object.hasOwn(VALS, kind)) return fail(400, "Unbekannte Rückmeldung");
     const value = String(b.value || ""), text = String(b.text || "").replace(/[<>]/g, "").trim().slice(0, 1000);
     if (kind !== "free" && !VALS[kind].includes(value)) return fail(400, "Unbekannte Antwort");
     if (kind === "free" && text.length < 3) return fail(400, "Schreib bitte ein paar Worte.");
@@ -369,7 +370,7 @@ async function api(req, env, url) {
 
   // Hilfe: Frage in eigenen Worten → Antwort aus dem Hilfetext; nicht geholfen → an Umstiegsheld schicken
   if (p === "/api/help/ask" && method === "POST") {
-    const b = await req.json().catch(() => ({})), q = String(b.q || "").trim().slice(0, 500);
+    const b = await jsonBody(req), q = String(b.q || "").trim().slice(0, 500);
     if (q.length < 3) return fail(400, "Bitte stell deine Frage in ein paar Worten.");
     if (!(await db.guard(env, `help:${dev.account_id}`, 86400, 30)) || !(await db.guard(env, "help-all", 86400, 1500))) return fail(429, "Heute sind schon viele Fragen gestellt worden. Schau unten in die Themen – oder morgen wieder.");
     const ctx = String(b.ctx || "").replace(/[<>]/g, "").slice(0, 80);   // Seite in der App, von der aus gefragt wurde
@@ -381,7 +382,7 @@ async function api(req, env, url) {
   if (mhelp && method === "POST") {
     const h = await db.get(env, "rb_help", mhelp[1]);
     if (!h || h.account_id !== dev.account_id) return fail(404, "Frage nicht gefunden");
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     if (mhelp[2] === "rate") { await db.update(env, "rb_help", h.id, { helpful: !!b.helpful }); count(b.helpful ? "help_yes" : "help_no"); return json({ ok: true }); }
     if (h.sent_at) return json({ ok: true, mailed: !!h.mailed });
     if (!(await db.guard(env, `helpsend:${dev.account_id}`, 86400, 10))) return fail(429, "Du hast heute schon einiges geschickt – danke! Morgen geht wieder mehr.");
@@ -442,7 +443,7 @@ async function api(req, env, url) {
 
   // Reise einlesen (Screenshot, PDF, Text/Link) – mit Tageslimit pro Gerät
   if (p === "/api/import" && method === "POST") {
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     const files = (Array.isArray(b.files) ? b.files : []).filter(f => f && typeof f.data === "string" && f.data.length < 7e6).slice(0, 3);
     const text = String(b.text || "").slice(0, 8000);
     if (!files.length && text.trim().length < 10) return fail(400, "Bitte einen Screenshot, ein PDF oder einen Text mit der Verbindung einfügen.");
@@ -471,14 +472,14 @@ async function api(req, env, url) {
   }
   // Gewählte Verbindung → Teilstrecken mit DB-Fahrtkennungen
   if (p === "/api/resolve" && method === "POST") {
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     if (!Array.isArray(b.legs) || !b.legs.length) return fail(400, "Verbindung fehlt");
     return json(await resolveConnection(env, b.legs));
   }
 
   // Ankunft eines gewählten Zugs am Ausstiegsbahnhof ermitteln → fertige Teilstrecke
   if (p === "/api/leg" && method === "POST") {
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     if (!b.jid || !/^\d{6,9}$/.test(b.toEva || "") || !b.from?.plan) return fail(400, "Angaben unvollständig");
     // Halt nicht auf der Strecke des Zugs: gar nicht erst suchen
     if (b.onRoute === false) return fail(400, `${b.label} hält laut Fahrplan nicht in ${b.toName || "diesem Bahnhof"}. Wähle einen Halt aus der Liste – oder suche die ganze Verbindung über „Neue Reise → Von / Nach“.`);
@@ -517,7 +518,7 @@ async function api(req, env, url) {
   }
 
   if (p === "/api/trips" && method === "POST") {
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     const legs = Array.isArray(b.legs) ? b.legs : [];
     const bad = checkLegs(legs); if (bad) return fail(400, bad);
     const ticket = ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex";
@@ -540,7 +541,7 @@ async function api(req, env, url) {
 
   // Mitverfolgen (vom Live-Link): eigene Kopie der Fahrt, die sich mit dem Original abgleicht – mit ganz normalen Mitteilungen
   if (p === "/api/follow" && method === "POST") {
-    const b = await req.json().catch(() => ({})), code = String(b.id || "");
+    const b = await jsonBody(req), code = String(b.id || "");
     const sh = /^[A-Za-z0-9_-]{8,16}$/.test(code) ? await db.get(env, "rb_shares", code).catch(() => null) : null;
     const src = sh?.trip_id ? await db.get(env, "rb_trips", sh.trip_id).catch(() => null) : null;
     if (!src || Date.parse(src.ends_at) < Date.now() - 30 * MIN) return fail(410, "Diese Fahrt ist schon vorbei oder wurde gelöscht.");
@@ -594,7 +595,7 @@ async function api(req, env, url) {
     if (!t) return fail(404, "Reise nicht gefunden");
     const now = Date.now();
     if (method === "DELETE") { t.state = { ...(t.state || {}), sos: null }; await db.update(env, "rb_trips", t.id, { state: t.state }); return json(view(t, now)); }
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     const lat = +b.lat, lon = +b.lon, here = lat > 45 && lat < 56 && lon > 4 && lon < 18 ? { lat, lon } : null;   // Standort nur für diese Suche
     count("pb_sos"); t.state = { ...(t.state || {}), sos: await sos(env, t, here, now) };
     await db.update(env, "rb_trips", t.id, { state: t.state });
@@ -608,7 +609,7 @@ async function api(req, env, url) {
     if (!t) return fail(404, "Reise nicht gefunden");
     const now = Date.now();
     if (method === "DELETE") { t.state = { ...(t.state || {}), missed: null, here: null }; await db.update(env, "rb_trips", t.id, { state: t.state }); return json(view(t, now)); }
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     const i = Math.max(0, Math.min(t.legs.length - 1, +b.i || 0));
     const f = withCoords(t.legs[i].from);
     if (f.lat == null && !f.eva) return fail(400, "Für diesen Halt kenne ich keinen Ort.");
@@ -626,7 +627,7 @@ async function api(req, env, url) {
   if (mw && method === "POST") {
     const t = await ownTrip(env, dev, mw[1]);
     if (!t) return fail(404, "Reise nicht gefunden");
-    const b = await req.json().catch(() => ({})), lat = +b.lat, lon = +b.lon, mode = b.mode === "CAR" ? "CAR" : "WALK";
+    const b = await jsonBody(req), lat = +b.lat, lon = +b.lon, mode = b.mode === "CAR" ? "CAR" : "WALK";
     if (!(lat > 35 && lat < 72 && lon > -12 && lon < 35)) return fail(400, "Standort unbekannt");
     const to = withCoords(b.to === "arr" ? t.legs[t.legs.length - 1].to : t.legs[0].from);   // „arr“: Weg zum Ziel (Abholen)
     if (to.lat == null) return fail(400, b.to === "arr" ? "Für das Ziel kenne ich keine Lage." : "Für den Start kenne ich keine Lage.");
@@ -643,7 +644,7 @@ async function api(req, env, url) {
   if (mh && method === "POST") {
     const t = await ownTrip(env, dev, mh[1]);
     if (!t) return fail(404, "Reise nicht gefunden");
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     const now = Date.now(), mode = ["now", "start", "next"].includes(b.mode) ? b.mode : "trip";
     let here;
     if (mode === "start" || mode === "next") {
@@ -668,7 +669,7 @@ async function api(req, env, url) {
   if (mseg && method === "POST") {
     const t = await ownTrip(env, dev, mseg[1]);
     if (!t) return fail(404, "Reise nicht gefunden");
-    const b = await req.json().catch(() => ({})), i = +b.i;
+    const b = await jsonBody(req), i = +b.i;
     if (!Number.isInteger(i) || i < 0 || i >= t.legs.length) return fail(400, "Teilstrecke unbekannt");
     const legs = t.legs.map(l => ({ ...l, from: withCoords(l.from), to: withCoords(l.to) }));
     const at = Number.isFinite(+b.at) && +b.at > 0 ? +b.at : null;   // weitere Seite (früher/später)
@@ -710,7 +711,7 @@ async function api(req, env, url) {
   if (ma && method === "POST") {
     const t = await ownTrip(env, dev, ma[1]);
     if (!t) return fail(404, "Reise nicht gefunden");
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     const nat = x => x != null && x !== "" && Number.isInteger(+x) && +x >= 0 && +x < 50;
     if (ma[2] === "adopt" && (!nat(b.idx) || (!(b.here || b.sos || b.win) && !nat(b.k)))) return fail(400, "Ungültige Auswahl");
     count(ma[2] === "undo" ? "pb_undo" : b.win ? "pb_win" : "pb_adopt");
@@ -741,7 +742,7 @@ async function api(req, env, url) {
   if (mp && (method === "POST" || method === "DELETE")) {
     const t = await ownTrip(env, dev, mp[1]);
     if (!t?.state?.win) return fail(404, "Reise nicht gefunden");
-    const bp = method === "POST" ? await req.json().catch(() => ({})) : {}, pv = t.state.win.prev;
+    const bp = method === "POST" ? await jsonBody(req) : {}, pv = t.state.win.prev;
     if (bp.prev && pv?.legs?.length) {   // „Ich sitze doch in der 07:05“: zurück zur abgefahrenen Fahrt
       t.legs = pv.legs; t.obs = []; t.ends_at = pv.arr;
       t.state = { ...t.state, tr: [], alt: {}, altAt: {}, rem: {}, legC: {}, pl: {}, win: { ...t.state.win, prev: null, picked: true, list: [] } };
@@ -758,7 +759,7 @@ async function api(req, env, url) {
     if (!t) return fail(404, "Reise nicht gefunden");
     if (method === "GET") { const i = +url.searchParams.get("leg"); if (!(i >= 0 && i < t.legs.length)) return fail(400, "Teilstrecke fehlt"); return json(await earlierFor(env, t, i)); }
     if (method === "POST") {
-      const b = await req.json().catch(() => ({})), i = +b.leg;
+      const b = await jsonBody(req), i = +b.leg;
       if (!(i >= 0 && i < t.legs.length)) return fail(400, "Teilstrecke fehlt");
       // nur aus der frisch ermittelten Liste übernehmen (nichts vom Gerät ungeprüft speichern)
       const c = (await earlierFor(env, t, i)).find(x => x.tid === b.tid && Math.abs(Date.parse(x.from.plan) - Date.parse(b.dep)) <= MIN);
@@ -783,7 +784,7 @@ async function api(req, env, url) {
     }
     // Reise ändern: neue Verbindung (andere Zeit, anderer Start/Ziel) – Ticket bleibt, Überwachung beginnt neu
     if (method === "PUT") {
-      const b = await req.json().catch(() => ({}));
+      const b = await jsonBody(req);
       let legs = Array.isArray(b.legs) ? b.legs : [];
       // feste Fahrt: neue Anreise + Rest der bisherigen Reise ab dieser Fahrt (unverändert)
       const kf = Number.isInteger(b.keepFrom) && b.keepFrom > 0 && b.keepFrom < t.legs.length ? b.keepFrom : null;
@@ -809,7 +810,7 @@ async function api(req, env, url) {
       return json(await replaceLegs(env, t, legs, b.ticket));
     }
     if (method === "PATCH") {
-      const b = await req.json().catch(() => ({}));
+      const b = await jsonBody(req);
       if (["spar", "flex", "dticket", "bc100"].includes(b.ticket)) await db.update(env, "rb_trips", t.id, { ticket: b.ticket });
       if ("notBefore" in b) { t.state = { ...(t.state || {}), notBefore: notBeforeOf(b.notBefore, t.legs).notBefore || null, alt: {}, altAt: {}, altSt: {}, here: null }; await db.update(env, "rb_trips", t.id, { state: t.state }); }
       if (typeof b.bought === "boolean") { t.state = { ...(t.state || {}), bought: b.bought }; await db.update(env, "rb_trips", t.id, { state: t.state }); }   // „Ticket schon gekauft“ → Kaufen-Knopf aus
@@ -829,7 +830,7 @@ async function api(req, env, url) {
   // ---------- Pakete: z. B. „Früh“ = Hinweg + Rückweg mit eigenen Zeiten; einem Tag können mehrere Pakete zugeordnet sein ----------
   // Ein Paket sind 1–2 regelmäßige Fahrten mit derselben pkg-Kennung und denselben Tagen. Tage ändern = Tage aller Fahrten des Pakets ändern.
   if (p === "/api/packages" && method === "POST") {
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     // aus einem geteilten Link übernehmen: Wege und Zeiten aus dem Link, Name und Tage dürfen angepasst sein
     if (b.share) { const sh = await db.get(env, "rb_shares", String(b.share)).catch(() => null);
       if (!sh?.routine?.pkg) return fail(404, "Diesen Link gibt es nicht (mehr).");
@@ -840,6 +841,7 @@ async function api(req, env, url) {
     if (!ways.length || ways.length > 2) return fail(400, "Ein Paket hat einen oder zwei Wege (hin und zurück).");
     const pl = s => ({ name: String(s?.name || "").slice(0, 80), eva: /^\d{6,9}$/.test(String(s?.eva || "")) ? String(s.eva) : "", ...coord(s || {}), ...sid(s || {}) });
     const rows = [];
+    if (ways.some(w => !w || typeof w !== "object")) return fail(400, "Weg ungültig.");
     for (const [i, w] of ways.entries()) {
       const from = pl(w.from), to = pl(w.to), kind = ["win", "dep", "arr"].includes(w.kind) ? w.kind : "win", a = hhmm(w.a), z = hhmm(w.b);
       const wn = ways.length > 1 ? (i ? "zurück" : "hin") : "";
@@ -899,7 +901,7 @@ async function api(req, env, url) {
     }
     if (method === "PATCH") {
       // Tage zuordnen (auch keine: Paket ruht), Feiertage, Name
-      const b = await req.json().catch(() => ({})), out = [];
+      const b = await jsonBody(req), out = [];
       if (b.days != null && !Array.isArray(b.days)) return fail(400, "Tage ungültig");
       const days = b.days != null ? cleanDays(b.days) : null, name = b.name != null ? cleanName(b.name).replace(/\s*\((hin|zurück)\)$/i, "") : null;
       if (name && (await db.routinesOf(env, dev.account_id)).some(r => r.pkg && r.pkg !== mpk[1] && String(r.pkg_name || "").toLowerCase() === name.toLowerCase())) return fail(409, `Ein Paket „${name}“ gibt es schon.`);
@@ -928,7 +930,7 @@ async function api(req, env, url) {
   if (p === "/api/routines" && method === "GET") return json((await db.routinesOf(env, dev.account_id)).map(r => routineView(r)));
   if (p === "/api/routines" && method === "POST") {
     // aus einer angelegten Reise: gleiche Strecke, gleiche Abfahrtszeit, gewählte Tage
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     const days = cleanDays(b.days); if (!days.length) return fail(400, "Bitte mindestens einen Tag wählen.");
     // „Alle Fahrten ändern“: die neue Fassung ersetzt die alte (alte zählt nicht als doppelt und wird danach entfernt)
     const allR = await db.routinesOf(env, dev.account_id), oldR = b.replace ? allR.find(r => r.id === String(b.replace)) : null;
@@ -1022,7 +1024,7 @@ async function api(req, env, url) {
     if (!r || r.account_id !== dev.account_id) return fail(404, "Regelmäßige Fahrt nicht gefunden");
     if (mr[2] && method === "POST") {
       // einen Tag aussetzen bzw. wieder fahren; ist die Reise für den Tag schon angelegt, wird sie beendet
-      const b = await req.json().catch(() => ({})), date = /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : null;
+      const b = await jsonBody(req), date = /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : null;
       if (!date) return fail(400, "Datum fehlt");
       const real = new Date(date + "T12:00:00Z"), today0 = berlinDate(Date.now());
       if (isNaN(real) || real.toISOString().slice(0, 10) !== date) return fail(400, "Ungültiges Datum");
@@ -1040,7 +1042,7 @@ async function api(req, env, url) {
       return json(routineView({ ...r, skip }));
     }
     if (method === "PATCH") {
-      const b = await req.json().catch(() => ({})), patch = {};
+      const b = await jsonBody(req), patch = {};
       // Fahrt aus einem Paket: Name, Tage und Zeiten nur über das Paket ändern (sonst passen Hin- und Rückweg nicht mehr zusammen)
       if (r.pkg && (b.name != null || b.days != null || b.winFrom || b.winTo)) return fail(400, `Diese Fahrt gehört zum Paket „${r.pkg_name || r.name}“. Ändere sie unter „Regelmäßige Fahrten“ → Pakete.`);
       if (b.name != null) patch.name = cleanName(b.name) || r.name;
@@ -1061,7 +1063,7 @@ async function api(req, env, url) {
     }
     if (method === "DELETE") {
       // Überwachung beenden: keine neuen Fahrten mehr. Schon angelegte bleiben als normale Reisen (ohne Verweis), auf Wunsch ganz weg.
-      const b = await req.json().catch(() => ({}));
+      const b = await jsonBody(req);
       await db.remove(env, "rb_routines", r.id);
       for (const t of await db.tripsOf(env, dev.account_id)) {
         if (t.state?.routine !== r.id) continue;
@@ -1079,7 +1081,7 @@ async function api(req, env, url) {
     return json(list.map(d => ({ id: d.id, label: d.label || "Gerät", me: d.id === dev.id, push: !!d.push, since: d.created_at, seen: d.last_seen })));
   }
   if (p === "/api/devices/label" && method === "POST") {
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     await db.update(env, "rb_devices", dev.id, { label: LABEL(b.label) });
     return json({ ok: true });
   }
@@ -1097,7 +1099,7 @@ async function api(req, env, url) {
     return json({ code, until });
   }
   if (p === "/api/link/join" && method === "POST") {
-    const b = await req.json().catch(() => ({})), code = String(b.code || "").replace(/\D/g, "");
+    const b = await jsonBody(req), code = String(b.code || "").replace(/\D/g, "");
     // Schutz vor Raten: höchstens 5 Fehlversuche je Viertelstunde
     const now = Date.now(), tr = dev.link_tries && now - Date.parse(dev.link_tries.t) < 15 * MIN ? dev.link_tries : { t: new Date(now).toISOString(), n: 0 };
     if (tr.n >= 5) return fail(429, "Zu viele Versuche. Bitte in 15 Minuten noch einmal – oder auf dem anderen Gerät einen neuen Code holen.");
@@ -1131,7 +1133,7 @@ async function api(req, env, url) {
     return json({ code: raw.match(/.{4}/g).join("-") });
   }
   if (p === "/api/recovery/restore" && method === "POST") {
-    const b = await req.json().catch(() => ({})), raw = String(b.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const b = await jsonBody(req), raw = String(b.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     const ip = (await sha(`rb-ip|${req.headers.get("CF-Connecting-IP") || "?"}`)).slice(0, 12);
     if (!(await db.guard(env, `rec-ip:${ip}`, 900, 10)) || !(await db.guard(env, "rec-all", 900, 200))) return fail(429, "Gerade zu viele Versuche. Bitte in einigen Minuten noch einmal.");
     const acc = raw.length === 16 ? await db.accountByRecover(env, await sha(`rb-rec|${raw}`)) : null;
@@ -1152,7 +1154,7 @@ async function api(req, env, url) {
   // Einstellungen des Kontos (z. B. übliche Umstiegszeit) – gleich auf allen Geräten
   if (p === "/api/prefs" && method === "GET") { const a = await db.get(env, "rb_accounts", dev.account_id); return json(a?.prefs || {}); }
   if (p === "/api/prefs" && method === "PUT") {
-    const b = await req.json().catch(() => ({})), a = await db.get(env, "rb_accounts", dev.account_id), prefs = { ...(a?.prefs || {}) };
+    const b = await jsonBody(req), a = await db.get(env, "rb_accounts", dev.account_id), prefs = { ...(a?.prefs || {}) };
     if (b.minT != null) prefs.minT = Math.min(30, Math.max(0, Math.round(+b.minT) || 0));
     await db.update(env, "rb_accounts", dev.account_id, { prefs });
     return json(prefs);
@@ -1162,7 +1164,7 @@ async function api(req, env, url) {
   if (p === "/api/places" && method === "GET") { const a = await db.get(env, "rb_accounts", dev.account_id); return json(a?.prefs?.places || []); }
   if (p === "/api/places" && method === "PUT") {
     const b = await req.json().catch(() => null);
-    if (!Array.isArray(b) || b.length > 20) return fail(400, "Orte ungültig");
+    if (!Array.isArray(b) || b.length > 20 || b.some(x => !x || typeof x !== "object")) return fail(400, "Orte ungültig");
     // ohne Kennung nicht verwerfen, sondern eine vergeben
     const places = b.map(x => ({ id: String(x.id || `p${crypto.randomUUID().slice(0, 8)}`).slice(0, 40), icon: String(x.icon || "📍").slice(0, 4), name: String(x.name || "").trim().slice(0, 30),
       place: { name: String(x.place?.name || "").slice(0, 80), area: String(x.place?.area || "").slice(0, 60), eva: /^\d{6,9}$/.test(String(x.place?.eva || "")) ? String(x.place.eva) : "", ...coord(x.place || {}), ...(x.place?.stop ? { stop: true } : {}) } }))
@@ -1181,7 +1183,7 @@ async function api(req, env, url) {
   }
 
   if (p === "/api/push" && method === "POST") {
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     if (!b?.endpoint || !/^https:\/\//.test(b.endpoint) || !b.keys?.p256dh || !b.keys?.auth) return fail(400, "Abo ungültig");
     await db.update(env, "rb_devices", dev.id, { push: { endpoint: b.endpoint, keys: { p256dh: b.keys.p256dh, auth: b.keys.auth } } });
     return json({ ok: true });
@@ -1211,7 +1213,7 @@ async function notifyOps(env, title, body) {
 }
 // Der eigene Server meldet nach jedem Import (Fahrplan nachts, Karte monatlich), ob es geklappt hat
 async function opsImport(req, env) {
-  const b = await req.json().catch(() => ({}));
+  const b = await jsonBody(req);
   if (!keyOk(req.headers.get("X-Ops-Key"), env.OPS_KEY)) { await new Promise(r => setTimeout(r, 400)); return new Response("nein", { status: 403 }); }
   const imp = await importReport(env, b);
   if (!imp.ok) await notifyOps(env, "⚠️ Import auf dem eigenen Server fehlgeschlagen", `${imp.what}: ${imp.msg || "ohne Meldung"}. Der Server läuft mit dem bisherigen Stand weiter.`);
@@ -1275,6 +1277,11 @@ export function mergeNear(list) {
   }
   return out.map(({ _k, ids, ...o }) => ({ ...o, ...(ids.length ? { id: ids[0], ids: ids.slice(0, 4) } : {}) }));
 }
+
+// Anschluss für Sperren: IPv6 nach /64 zusammengefasst (sonst wechselt die Adresse beliebig), IPv4 einzeln
+const ipKey = req => { const ip = req.headers.get("CF-Connecting-IP") || "?"; return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") + "::/64" : ip; };
+// Anfrage-Body als Objekt – null, Zahlen, Texte oder kaputtes JSON werden zu {} (statt Absturz mit 502)
+const jsonBody = async req => { const b = await req.json().catch(() => null); return b && typeof b === "object" && !Array.isArray(b) ? b : {}; };
 
 export default {
   async fetch(req, env, ctx) {
