@@ -110,7 +110,7 @@ export function evaluate(trip, now = Date.now()) {
     else if (spare < growth && (spare < 0 || a.delay >= 3)) status = "RISK";
     // Ohne Verspätung: nur „knapp“, wenn die Verbindung auch bei der Suche als knapp galt (gleiche Regel wie dort) –
     // sonst zeigt „Passt das so?“ grün und danach die Fahrt gelb
-    else if (spare < growth + 2 && (a.delay >= 3 || (localSame ? gap <= usual : planKnapp(gap, walk, own)))) status = "WATCH";
+    else if (spare < growth + 2 && (a.delay >= 3 || (localSame ? gap < Math.max(usual, own) : planKnapp(gap, walk, own)))) status = "WATCH";
     else status = "OK";
     transfers.push({ i, at: a.name, eva: a.eva, gap, planGap, tightPlan, need, own, spare, growth, localSame, until, status, reason, toMust: !!trip.legs[i + 1].must,
       fromLabel: legs[i].label, toLabel: legs[i + 1].label, arrPl: a.platform, depPl: d.platform, depAt: d.name, walk, samePlace,

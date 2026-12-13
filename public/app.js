@@ -1692,7 +1692,7 @@ function renderTrip(t, many) {
         return `<p>${Date.parse(t.legs[0].dep.plan) - Date.now() > 45 * MIN ? "Live-Daten gibt es meist erst kurz vor der Abfahrt. " : ""}Ich melde mich, wenn etwas nicht passt.</p>${tight.length ? `<p class="small warn-t">Umstieg in ${tight.map(x => `${esc(cleanStop(x.at || ""))} (${Math.round(x.gap)} Min.)`).join(", ")} ist schon laut Fahrplan knapp – über „⋯“ → „Ändern“ kannst du mehr Puffer wählen.</p>` : ""}`; })() : t.status === "OK" || t.status === "DONE" ? "" : `<p>${esc(t.sub.replace(/ (Plan B|Vorschlag):.*$/, "").replace(" Ich behalte das im Blick.", ""))}</p>`}${heroRec(t)}</section>`}
     ${t.zbLifted && !SK ? `<div class="banner"><b>Dein Sparpreis gilt jetzt voraussichtlich auch in anderen Zügen.</b> Grund: ${esc(t.zbWhy || (t.legs.some(l => l.dep.cancelled || l.arr.cancelled) ? "Zugausfall" : "Verspätung bzw. absehbar verpasster Anschluss"))} (DB-Regeln zur Zugbindung). <a href="https://www.bahn.de/faq/zugbindung-aufgehoben-bedeutung" target="_blank" rel="noopener">Regeln</a></div>` : ""}
     ${t.win?.picked ? windowCard(t) : ""}
-    ${t.canUndo ? `<div class="banner info small row" style="align-items:center"><span style="flex:3">Du fährst jetzt mit ${esc(t.legs.map(l => nice(l)).join(" → "))}.${t.ticket === "spar" && !t.zbLifted && t.undoZb ? " Achtung: Dein Sparpreis gilt hier evtl. nicht, solange die Zugbindung nicht aufgehoben ist." : ""}</span><span style="flex:0 0 auto;display:flex;flex-direction:column;gap:6px"><button class="chip" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>${t.canFirst ? `<button class="chip" data-undo="${t.id}" data-first="1">Zum ursprünglichen Plan</button>` : ""}</span></div>` : ""}
+    ${t.canUndo || t.canFirst ? `<div class="banner info small row" style="align-items:center"><span style="flex:3">Du fährst jetzt mit ${esc(t.legs.map(l => nice(l)).join(" → "))}.${t.ticket === "spar" && !t.zbLifted && t.undoZb ? " Achtung: Dein Sparpreis gilt hier evtl. nicht, solange die Zugbindung nicht aufgehoben ist." : ""}</span><span style="flex:0 0 auto;display:flex;flex-direction:column;gap:6px">${t.canUndo ? `<button class="chip" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>` : ""}${t.canFirst ? `<button class="chip" data-undo="${t.id}" data-first="1">Zum ursprünglichen Plan</button>` : ""}</span></div>` : ""}
     ${t.rnote ? `<div class="banner info small">${ic("repeat", "i-in")} ${esc(t.rnote)}</div>` : ""}
     ${t.follow === true || SK ? "" : (() => { const r = recNow(t); return r ? recCard(t, r) : nextCard(t.next, t); })()}
     ${SK ? "" : himCard(t)}
@@ -2627,9 +2627,13 @@ const LOCALM = /^(BUS|TRAM|SUBWAY|FERRY|TROLLEYBUS|CABLE_CAR)$/i;
 const localSame = (a, b) => !!a && !!b && LOCALM.test(a.mode || "") && LOCALM.test(b.mode || "") && !(a.walk > 0) && cleanStop(a.to?.name).toLowerCase() === cleanStop(b.from?.name).toLowerCase() ? (isStreet(a) && isStreet(b) ? 3 : 4) : 0;
 // Einstufung eines Umstiegs – gleich für Trefferliste und „Passt das so?“: "no" | "late" | "warn" | "ok"
 const gapLevel = (g, own, w = 0, loc = 0) => { const ownM = Math.max(+own || 0, 2), e = g - (w || 0);
-  // „Wie geplant“: Die Verbindungssuche hat die Umstiegszeit schon geprüft – knapp nur, wenn der Fußweg länger geschätzt ist als der Umstieg
-  if (!(+own > 0)) return g < 0 ? "no" : (w ? e < 0 : g < 3) ? "warn" : "ok";
-  return g < 0 ? "no" : g < ownM || (w && e < 0) ? "late" : (loc ? g <= Math.max(loc, ownM) : g < Math.max(ownM + 5, 8) || (w && e < Math.max(ownM + 3, 6))) ? "warn" : "ok"; };
+  if (g < 0) return "no";
+  // „Wie geplant“: Die Verbindungssuche hat die Umstiegszeit schon geprüft – knapp nur unter dem Üblichen an derselben Haltestelle,
+  // unter 3 Min. oder wenn der Fußweg länger geschätzt ist als der Umstieg (gleiche Regeln wie die Überwachung, src/engine.js)
+  if (!(+own > 0)) return (loc ? g < loc : w ? e < 0 : g < 3) ? "warn" : "ok";
+  if (g < ownM || (w && e < 0)) return "late";
+  const need = loc ? Math.max(loc, ownM) : w ? Math.max(ownM, w + 2) : ownM;
+  return (loc ? g < need : g - need < 2) ? "warn" : "ok"; };
 const gapTag = (g, own, at, sit, w = 0, loc = 0) => { const where = at ? ` in ${esc(cleanStop(at))}` : "", lv = gapLevel(g, own, w, loc);
   const ft = w ? `, davon ca. ${w} zu Fuß` : "";
   if (sit) return `<span class="ok-t">${where ? `In ${esc(cleanStop(at))}` : "Hier"} im selben Zug sitzen bleiben</span>`;

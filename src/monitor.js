@@ -182,6 +182,9 @@ export async function planB(env, trip, v, k, now) {
   for (const x of rejoins.filter(x => !tailBad(x) && !samePrefix(x))) { const key = x.c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|"); if (key === current) continue;
     if (before && rtOf(x.c.legs[0].from) - (x.c.walkStart || 0) * MIN < now) continue;   // zu Fuß nicht mehr zu schaffen
     if (!seen.has(key) || trip.ticket === "spar") { seen.add(key); all.push(x); } }
+  // Gleiche Fahrten doppelt (Teilstrecke + Wiedereinstieg = dieselbe volle Verbindung)? Nur einmal, die volle Verbindung zuerst
+  const effKey = x => [...x.c.legs, ...(x.reach ? trip.legs.slice(x.until) : [])].map(legKey).join("|"), effSeen = new Set();
+  for (const x of [...all].sort((a, b) => (a.reach ? 1 : 0) - (b.reach ? 1 : 0))) { const e = effKey(x); if (effSeen.has(e)) all.splice(all.indexOf(x), 1); else effSeen.add(e); }
   // Zeiten mit Echtzeit (falls bekannt), damit der Vergleich mit „Dein Plan“ fair ist
   const mk = (x, kind) => ({ kind, from: before ? "start" : k, at: before ? v.legs[0].dep.name : t.at, label: x.c.legs.map(l => l.label).join(" → ") + (x.until != null ? ` → ${x.joinLabel}` : ""), transfers: x.c.transfers,
     dep: new Date(rtOf(x.c.legs[0].from)).toISOString(), depPlan: x.c.legs[0].from.plan, depPl: x.c.legs[0].from.track || "",

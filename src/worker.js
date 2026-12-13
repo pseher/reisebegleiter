@@ -85,7 +85,7 @@ function view(trip, now = Date.now()) {
   const canUndo = !!st.undo?.legs?.length && now - (st.undo.at || 0) < 3 * 3600e3 && v.phase !== "done";
   const undoZb = canUndo && changesFV(st.undo.legs, trip.legs);
   // mehrmals gewechselt: auch ganz zurück zum ursprünglichen Plan
-  const canFirst = canUndo && !!st.first?.legs?.length && st.first.at !== st.undo.at && now - (st.first.at || 0) < 6 * 3600e3;       // nur dann betrifft die Änderung die Zugbindung
+  const canFirst = !!st.first?.legs?.length && (canUndo ? st.first.at !== st.undo.at : true) && now - (st.first.at || 0) < 6 * 3600e3 && v.phase !== "done";   // auch nach „Einen Schritt zurück“       // nur dann betrifft die Änderung die Zugbindung
   // Zugbindung je Möglichkeit immer frisch bewerten (auch für früher gespeicherte Ergebnisse)
   const hasFV = trip.legs.some(isFV);
   const hereRaw = st.here && now - st.here.at < (st.here.mode === "morning" ? 6 * 3600e3 : st.here.mode === "missed" || st.here.mode === "cancel" ? 3 * 3600e3 : 30 * MIN) ? st.here : null;          // Standort-Ergebnisse sind nur kurz gültig
@@ -774,7 +774,7 @@ async function api(req, env, url) {
     if (!t) return fail(404, "Reise nicht gefunden");
     if (method === "DELETE") {
       // Fahrt einer regelmäßigen Fahrt gelöscht = an dem Tag nicht fahren (sonst würde sie nie wieder angelegt – oder ungefragt neu)
-      const rid = t.state?.routine, d = berlinDate(Date.parse(t.legs[0].from.plan));
+      const rid = t.state?.routine, d = t.state?.day || berlinDate(Date.parse(t.legs[0].from.plan));   // Diensttag (Nachtfahrt nach 0 Uhr zählt zum Vortag)
       if (rid && d >= berlinDate(Date.now())) {
         const r = await db.get(env, "rb_routines", rid).catch(() => null);
         if (r && r.account_id === dev.account_id && !(r.skip || []).includes(d)) await db.update(env, "rb_routines", r.id, { skip: [...(r.skip || []), d].slice(-30) });
