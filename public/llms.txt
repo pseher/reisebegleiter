@@ -8,6 +8,7 @@ Wichtige Funktionen:
 - Umstiege prüfen: realistische Umstiegszeit, Warnung, wenn ein Anschluss knapp wird
 - Plan B: bessere Alternative bei Verspätung oder Ausfall, mit einem Tipp übernehmen
 - Regelmäßige Fahrten (z. B. Arbeitsweg, Schichtdienst Früh/Spät/Nacht, Schulweg), automatisch überwacht
+- Abends um 20 Uhr kurzer Bescheid für morgen (erste regelmäßige Fahrt, gemeldete Störungen)
 - Abfahrten an Haltestellen in der Nähe, Position des Busses, Störungsmeldungen auf der eigenen Strecke
 - Ankunft live teilen, z. B. mit jemandem, der abholt
 - Daten: Deutsche Bahn, Verkehrsverbund Berlin-Brandenburg (VBB), Transitous, OpenStreetMap; in Berlin/Brandenburg mit Echtzeit des VBB
