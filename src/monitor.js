@@ -532,7 +532,7 @@ export function bundle(msgs) {
 // Cron: jede Minute
 export async function runMonitor(env, now = Date.now()) {
   budgetStart(env);
-  try { return await runMonitor0(env, now); } finally { const b = budgetEnd(); count("run_sub", b.n); if (b.denied) { count("run_budget"); count("run_denied", b.denied); console.log(`Abruf-Budget erschöpft: ${b.denied} Abrufe zurückgestellt`); } }
+  try { return await runMonitor0(env, now); } finally { budgetEnd(); }   // auch nach einem Fehler: App-Anfragen nie begrenzen
 }
 async function runMonitor0(env, now) {
   BUSY = vbbBusy(env); if (BUSY) count("vbbh_slow");
@@ -594,6 +594,8 @@ async function runMonitor0(env, now) {
   });
   if (sent) count("p_sent", sent);
   count("run_ms", Date.now() - now);
+  const b = budgetEnd(); count("run_sub", b.n);   // vor dem Speichern der Zähler, sonst gehen sie verloren
+  if (b.denied) { count("run_budget"); count("run_denied", b.denied); console.log(`Abruf-Budget erschöpft: ${b.denied} Abrufe zurückgestellt`); }
   await flush(env, { checks: checks.length, trips: trips.length }).catch(() => {});
   if (new Date(now).getUTCMinutes() === 7) await db.cleanup(env).catch(() => {});
   return { trips: trips.length, checks: checks.length, requests: cache.size, msgs: [...out.values()].flat().length, sent };
