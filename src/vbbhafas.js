@@ -1,4 +1,5 @@
 // Offizielle VBB-Schnittstelle (HAFAS ReST, Zugang vom VBB). Nur aktiv, wenn VBB_ACCESS_ID gesetzt ist.
+import { budgetHit } from "./budget.js";
 // Testsystem: https://vbb.demo.hafas.cloud/api/fahrinfo/latest – Produktiv später über VBB_HAFAS_URL umstellen.
 // Doku: https://opendatavbb.github.io/hafas-api-doku/
 import { count } from "./stats.js";
@@ -22,7 +23,7 @@ export function berlinMs(date, time) {
 
 // eigener Schutzschalter (unabhängig vom Gemeinschaftsdienst)
 let PAUSE = 0, ERR = [];
-const fail = now => { ERR = ERR.filter(t => t > now - 5 * MIN); ERR.push(now); if (ERR.length >= 5) { PAUSE = now + 10 * MIN; ERR = []; count("vbbh_pause"); } };
+const fail = now => { if (budgetHit()) return; ERR = ERR.filter(t => t > now - 5 * MIN); ERR.push(now); if (ERR.length >= 5) { PAUSE = now + 10 * MIN; ERR = []; count("vbbh_pause"); } };
 export const hafasReset = () => { PAUSE = 0; ERR = []; SHARED.clear(); USE.m = 0; USE.n = 0; USE.prev = 0; };
 
 // Gemeinsamer Zwischenspeicher für alle Nutzer: gleiche Abfrage (ohne Schlüssel) innerhalb der Haltbarkeit → eine VBB-Abfrage.

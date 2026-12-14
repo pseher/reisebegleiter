@@ -1,4 +1,5 @@
 import { flush, count } from "./stats.js";
+import { budgetStart, budgetEnd, budgetLeft, essential } from "./budget.js";
 // Überwachung: Echtzeit für laufende Reisen holen, bewerten, Plan B vorbereiten, Meldungen schicken.
 import { evaluate, diff, transferMinutes, changesFV, overnight } from "./engine.js";
 import { findJourney } from "./openboards.js";
@@ -130,7 +131,7 @@ const minGapOf = legs => legs.slice(1).reduce((m, l, i) => Math.min(m, Math.roun
 export async function planB(env, trip, v, k, now) {
   const res = await planB0(env, trip, v, k, now);
   const t = v.transfers[k], before = now < v.legs[0].dep.rt - MIN;
-  if (!before || !t || !["RISK", "LOST"].includes(t.status) || trip.legs.findIndex(l => l.must) > k) return res;
+  if (!before || !t || budgetLeft() < 60 || !["RISK", "LOST"].includes(t.status) || trip.legs.findIndex(l => l.must) > k) return res;
   const tail = await planB0(env, trip, v, k, now, true).catch(e => { console.log("Plan B ab Umstieg:", e.message); return []; });
   const best = tail.filter(a => a.kind !== "stay" && a.kind !== "rejoin").sort((a, b) => Date.parse(a.arr) - Date.parse(b.arr))[0];
   if (!best) return res;
@@ -530,6 +531,10 @@ export function bundle(msgs) {
 
 // Cron: jede Minute
 export async function runMonitor(env, now = Date.now()) {
+  budgetStart(env);
+  try { return await runMonitor0(env, now); } finally { const b = budgetEnd(); count("run_sub", b.n); if (b.denied) { count("run_budget"); count("run_denied", b.denied); console.log(`Abruf-Budget erschöpft: ${b.denied} Abrufe zurückgestellt`); } }
+}
+async function runMonitor0(env, now) {
   BUSY = vbbBusy(env); if (BUSY) count("vbbh_slow");
   // Regelmäßige Fahrten: fällige Reisen anlegen, bevor überwacht wird
   const rMsgs = await makeDue(env, now, (opts, own) => watchAlts(env, opts, now, own || 0)).catch(e => { console.log("Regelmäßig:", e.message); return []; });
@@ -548,10 +553,10 @@ export async function runMonitor(env, now = Date.now()) {
   const noAt = st => JSON.stringify({ ...(st || {}), at: 0 });
   for (const t of trips) try {
     const before = noAt(t.state);
-    if (t.state?.win && !t.state.win.picked) await refreshWindow(env, t, now, opts => watchAlts(env, opts, now, +t.legs[0]?.minT || 0, cache)).catch(e => console.log("Zeitfenster:", e.message));
+    if (t.state?.win && !t.state.win.picked && budgetLeft() > 60) await refreshWindow(env, t, now, opts => watchAlts(env, opts, now, +t.legs[0]?.minT || 0, cache)).catch(e => console.log("Zeitfenster:", e.message));
     if (!t.active) { await saveTrip(env, t).catch(() => {}); continue; }
     const { msgs } = await assess(env, t, now, cache);
-    if (!t.state?.follow?.trip) { const hm = await himCheck(env, t, now).catch(e => (console.log("VBB-Störungen:", e.message), null)); if (hm) msgs.push(hm); }
+    if (!t.state?.follow?.trip && budgetLeft() > 40) { const hm = await himCheck(env, t, now).catch(e => (console.log("VBB-Störungen:", e.message), null)); if (hm) msgs.push(hm); }
     if (fMsgs.has(t.id)) msgs.unshift(fMsgs.get(t.id));
     // Mitverfolgende (z. B. wer abholt): nur Ausfälle, verpasste/gefährdete Anschlüsse, Entwarnung und eine geänderte Ankunft – keine Umsteige-Hinweise
     if (t.state?.follow?.trip) {
@@ -575,7 +580,7 @@ export async function runMonitor(env, now = Date.now()) {
   // Abends Bescheid für morgen (20 Uhr, einmal am Tag)
   for (const m of await eveningCheck(env, now).catch(e => (console.log("Abends:", e.message), []))) { const { acc, ...msg } = m; out.set(acc, [...(out.get(acc) || []), msg]); }
   let sent = 0;
-  if (out.size) {
+  if (out.size) await essential(async () => {
     const devs = await db.devicesOf(env, [...out.keys()], "id,push,account_id");
     for (const d of devs) {
       if (!d.push && env.MOCK === "1") { out.get(d.account_id).forEach(m => console.log("PUSH (kein Abo)", m.title, "–", m.body)); continue; }
@@ -586,7 +591,7 @@ export async function runMonitor(env, now = Date.now()) {
         if (st >= 200 && st < 300) sent++;
       }
     }
-  }
+  });
   if (sent) count("p_sent", sent);
   count("run_ms", Date.now() - now);
   await flush(env, { checks: checks.length, trips: trips.length }).catch(() => {});

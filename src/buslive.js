@@ -1,3 +1,4 @@
+import { budgetHit } from "./budget.js";
 import { count } from "./stats.js";
 // Echtzeit für Bus, Tram, U-Bahn (Teilstrecken ohne DB-Fahrtkennung).
 // 1. Transitous/MOTIS: Fahrt per tripId abrufen (dort fließen GTFS-RT-Feeds ein, z. B. VBB).
@@ -39,7 +40,7 @@ const STOPS = new Map();
 // Nach 5 Netz-/Serverfehlern in 5 Min. 10 Min. Pause – spart Wartezeit im Prüflauf und unnötige Fehler.
 // Hält die Störung an (erneut Fehler nach der Pause), wird die Pause länger: 10 → 30 → 60 Min.
 let VBB_PAUSE = 0, VBB_ERR = [], VBB_STEP = 0, VBB_LAST = 0;
-const vbbFail = now => { VBB_ERR = VBB_ERR.filter(t => t > now - 5 * MIN); VBB_ERR.push(now);
+const vbbFail = now => { if (budgetHit()) return; VBB_ERR = VBB_ERR.filter(t => t > now - 5 * MIN); VBB_ERR.push(now);
   if (VBB_ERR.length >= 5) { VBB_STEP = now - VBB_LAST < 90 * MIN ? Math.min(VBB_STEP + 1, 2) : 0; VBB_LAST = now;
     VBB_PAUSE = now + [10, 30, 60][VBB_STEP] * MIN; VBB_ERR = []; count("vbb_pause"); } };
 export const vbbReset = () => { VBB_PAUSE = 0; VBB_ERR = []; VBB_STEP = 0; VBB_LAST = 0; };
