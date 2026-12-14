@@ -3,7 +3,7 @@ import { budgetStart, budgetEnd, budgetLeft, essential } from "./budget.js";
 // Überwachung: Echtzeit für laufende Reisen holen, bewerten, Plan B vorbereiten, Meldungen schicken.
 import { evaluate, diff, transferMinutes, changesFV, overnight } from "./engine.js";
 import { findJourney } from "./openboards.js";
-import { connections, resolveConnection, resolveLeg, rideOn } from "./routing.js";
+import { connections, resolveConnection, resolveLeg, rideOn, tripStops } from "./routing.js";
 import { search as searchStationsSync, byEva } from "./stations.js";
 import * as db from "./db.js";
 import { sendPush } from "./push.js";
@@ -148,12 +148,14 @@ async function planB0(env, trip, v, k, now, after = false) {
   const finalEva = (last.walkTo?.lat != null ? placeOf(last.walkTo) : null) || placeOf(last.to) || nearestEvaByName(last.to.name);
   if (!finalEva) return [];
   const before = !after && now < v.legs[0].dep.rt - MIN, home = trip.legs[0].walkFrom;
-  const fromEva = before ? (home?.lat != null ? placeOf(home) : placeOf(trip.legs[0].from)) : placeOf(trip.legs[k].to);
+  // Zug endet vorzeitig (Teilausfall)? Dann ab dem letzten Halt weiter, nicht ab dem gestrichenen Umsteigebahnhof
+  const endK = !before && trip.obs?.[k]?.arr?.c && trip.obs[k].end?.name ? trip.obs[k].end : null;
+  const fromEva = before ? (home?.lat != null ? placeOf(home) : placeOf(trip.legs[0].from)) : endK ? placeOf(endK) : placeOf(trip.legs[k].to);
   if (!fromEva) return [];
   // Vor der Abfahrt auch frühere Abfahrten zulassen (bis 75 Min. vor Plan) – „ein paar Minuten eher los“
   const nb = Date.parse(trip.state?.notBefore || "") || 0;   // frühestens los (deine Suchzeit)
   // eigener erster Zug laut Plan schon „weg“, fährt aber verspätet noch? Dann ab seiner Planzeit suchen, sonst fehlt er (und alles mit ihm) in den Treffern
-  const fromMs = before ? Math.max(Math.min(now + 2 * MIN, v.legs[0].dep.plan - MIN), v.legs[0].dep.plan - 75 * MIN, nb) : Math.max(now, t.arrRt + Math.max(own, 3) * MIN);
+  const fromMs = before ? Math.max(Math.min(now + 2 * MIN, v.legs[0].dep.plan - MIN), v.legs[0].dep.plan - 75 * MIN, nb) : Math.max(now, (endK ? Date.parse(endK.rt) : t.arrRt) + Math.max(own, 3) * MIN);
   // Vergleich mit dem eigenen Plan: Linie ohne Zugnummer in Klammern („RE 61 (4877)“ = „RE 61“), Abfahrt minutengenau
   const legKey = l => `${String(l.label || "").replace(/\s|\(.*\)/g, "").toUpperCase()}@${Math.round(Date.parse(l.from.plan) / MIN)}`;
   const mineLegs = trip.legs.slice(before ? 0 : k + 1), current = mineLegs.map(legKey).join("|");
@@ -166,7 +168,7 @@ async function planB0(env, trip, v, k, now, after = false) {
   const [normal, roomy, stayList] = await Promise.all([
     connections(env, fromEva, finalEva, fromMs, own).catch(() => []),
     connections(env, fromEva, finalEva, fromMs, Math.max(own, 5) + 7).catch(() => []),
-    before || !curLeg ? [] : connections(env, fromEva, finalEva, curV.arr.plan - MIN, 0).catch(() => []),
+    before || !curLeg || endK ? [] : connections(env, fromEva, finalEva, curV.arr.plan - MIN, 0).catch(() => []),
   ]);
   // derselbe Zug/Bus: bei bekannter Fahrt-ID nur genau diese Fahrt (nicht die nächste derselben Linie), sonst Zugnummer bzw. Linie + gleiche Ankunftszeit
   const sameTrain = l => { const n = s => String(s || "").replace(/\D/g, "");
@@ -431,7 +433,24 @@ const isFVLeg = l => /^(ICE|IC|EC|ECE|ICD|RJX?|NJ|EN|TGV|EST|D)\s?\d/i.test(Stri
 const placeOf = s => (s?.eva ? { eva: s.eva, lat: s.lat, lon: s.lon } : s?.lat != null && s?.lon != null ? { lat: s.lat, lon: s.lon } : null);
 
 // Bewertung + Plan B + Meldungen für eine Reise (nach dem Beobachten)
+// Teilausfall: Zug fährt los, aber die Ankunft am Umsteige-/Zielbahnhof ist gestrichen → wo endet er? (letzter Halt, der noch bedient wird)
+export async function findEnds(env, trip, now) {
+  for (const [i, leg] of trip.legs.entries()) {
+    const o = trip.obs?.[i];
+    if (!o?.arr?.c || o.dep?.c || !leg.tid) { if (o?.end) delete o.end; continue; }
+    if (o.end && now - o.end.t < 10 * MIN) continue;
+    if (budgetLeft() < 20) continue;
+    const to = Date.parse(leg.to.plan), stops = await tripStops(env, leg.tid, Date.parse(leg.from.plan) + 30e3).catch(() => null);
+    if (!stops) continue;
+    const on = stops.filter(x => Date.parse(x.plan) <= to + 30e3), dest = on[on.length - 1];
+    const lastOk = [...on].reverse().find(x => !x.cancelled && Date.parse(x.plan) < to - 30e3);
+    // nur wenn die Fahrplandaten den Ausfall am Ziel bestätigen – sonst wissen wir nicht, wo er endet
+    o.end = dest?.cancelled && lastOk ? { name: lastOk.name, eva: lastOk.eva || "", lat: lastOk.lat, lon: lastOk.lon, plan: lastOk.plan, rt: lastOk.rt || lastOk.plan, t: now } : { t: now };
+  }
+}
+
 export async function assess(env, trip, now, cache) {
+  await findEnds(env, trip, now).catch(e => console.log("Teilausfall:", e.message));
   let v = evaluate(trip, now);
   const prev = { ...(trip.state || {}) }, alt = { ...(prev.alt || {}) }, altAt = { ...(prev.altAt || {}) }, altSt = { ...(prev.altSt || {}) };
   const firstDep = v.legs[0].dep.rt;

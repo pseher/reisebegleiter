@@ -342,7 +342,7 @@ export async function tripStops(env, tripId, afterMs) {
   for (const l of d.legs || []) for (const p of [...(l.intermediateStops || []), l.to].filter(Boolean)) {
     const t = p.scheduledArrival || p.arrival; if (!t || Date.parse(t) <= afterMs) continue;
     const st = p.lat != null ? nearest(p.lat, p.lon, 250) : null;   // DB-Bahnhof am selben Ort? (für spätere Echtzeit)
-    out.push({ name: p.name, plan: t, rt: p.arrival || t, track: p.track || "", lat: p.lat, lon: p.lon, eva: st?.eva || "", stopId: p.stopId || "" });
+    out.push({ name: p.name, plan: t, rt: p.arrival || t, track: p.track || "", lat: p.lat, lon: p.lon, eva: st?.eva || "", stopId: p.stopId || "", ...(p.cancelled || p.dropoffType === "NOT_ALLOWED" ? { cancelled: true } : {}) });
   }
   return out;
 }

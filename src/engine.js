@@ -212,7 +212,12 @@ export function headline(v, trip, now = Date.now()) {
   const arrive = v.finalDelay == null ? "" : `Ankunft ${zName} ca. ${hm(zAt)}${v.finalDelay >= 3 ? ` (${v.finalDelay} Min. später)` : ""}.`;
   if (v.missed != null) { const l = legs[v.missed]; return { title: `${l.label} verpasst`, sub: `Ab ${cleanName(l.dep.name)}. Deine Möglichkeiten stehen unter „So kommst du jetzt weiter“.` }; }
   if (phase === "done") return { title: "Angekommen", sub: `${last.arr.name} um ${hm(last.arr.rt)}.` };
-  if (v.legCancel != null) { const l = legs[v.legCancel]; return { title: `${l.label} fällt aus`, sub: `Zwischen ${l.dep.name} und ${l.arr.name}. Deine Möglichkeiten stehen gleich darunter – die empfohlene ist markiert.` }; }
+  if (v.legCancel != null) { const l = legs[v.legCancel];
+    // Teilausfall: losgefahren, aber die Ankunft ist gestrichen – der Zug endet vorher
+    if (l.arr.cancelled && !l.dep.cancelled) { const end = trip.obs?.[v.legCancel]?.end;
+      if (end?.name) return { title: `${l.label} endet schon in ${cleanName(end.name)}`, sub: `Der Halt ${l.arr.name} fällt aus. Steig in ${cleanName(end.name)} aus (an ca. ${hm(Date.parse(end.rt || end.plan))}) – deine Möglichkeiten ab dort stehen gleich darunter.` };
+      return { title: `${l.label} fährt nicht bis ${l.arr.name}`, sub: `Die Ankunft in ${l.arr.name} ist gestrichen. Wo der Zug vorher endet, meldet die Bahn noch nicht – bleib im Zug und achte auf die Durchsagen. Deine Möglichkeiten stehen gleich darunter.` }; }
+    return { title: `${l.label} fällt aus`, sub: `Zwischen ${l.dep.name} und ${l.arr.name}. Deine Möglichkeiten stehen gleich darunter – die empfohlene ist markiert.` }; }
   if (next?.status === "LOST" && next.toMust) return { title: `${vehicle(next.toLeg).fest} ${next.toLabel} in Gefahr`, sub: next.reason === "cancel" ? `${next.toLabel} fällt aus.` : `${next.fromLabel} kommt in ${next.at} erst ${hm(next.arrRt)} an, ${next.toLabel} fährt ${hm(next.depRt)}.` };
   if (next?.status === "LOST" && now > next.depRt && next.reason !== "cancel") return { title: `Anschluss in ${next.at} verpasst`, sub: `${next.toLabel} ist schon weg. Deine Möglichkeiten stehen unter „So kommst du jetzt weiter“.` };
   if (next?.status === "LOST") return { title: `Anschluss in ${next.at} klappt nicht`, sub: next.reason === "cancel" ? `${next.toLabel} in ${next.at} fällt aus.` : `${next.fromLabel} kommt in ${next.at} erst ${hm(next.arrRt)} an, ${next.toLabel} fährt ${hm(next.depRt)}.` };

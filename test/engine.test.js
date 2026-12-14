@@ -43,6 +43,15 @@ test("schon unterwegs: mögliche weitere Verspätung über 1 Std. vor der Ankunf
   assert.equal(evaluate(trip(arrDelay(8)), T0 + 20 * 60e3).status, "RISK");    // Ankunft in 58 Min., Puffer fehlt
 });
 
+test("Teilausfall: losgefahren, Ankunft gestrichen – Überschrift nennt, wo der Zug endet", () => {
+  const obs = [{ dep: { rt: iso(0), t: 1, live: true }, arr: { rt: iso(70), t: 1, live: true, c: true } }, {}];
+  const v1 = evaluate(trip(obs), T0 + 30 * 60e3);
+  assert.equal(v1.status, "LOST"); assert.match(v1.title, /ICE 507 fährt nicht bis Leipzig Hbf/); assert.match(v1.sub, /bleib im Zug/);
+  obs[0].end = { name: "Halle (Saale) Hbf", plan: iso(55), rt: iso(58), t: 1 };
+  const v2 = evaluate(trip(obs), T0 + 30 * 60e3);
+  assert.match(v2.title, /ICE 507 endet schon in Halle \(Saale\) Hbf/); assert.match(v2.sub, /Leipzig Hbf fällt aus.*an ca\. 12:58/);
+});
+
 test("Ankunft nach Abfahrt kurz vorher: Anschluss weg, Zugbindung bei Sparpreis", () => {
   const v = evaluate(trip(arrDelay(25)), T0 + 60 * 60e3);
   assert.equal(v.status, "LOST"); assert.equal(v.zbLifted, true); assert.equal(v.finalDelay, null);
