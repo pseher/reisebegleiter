@@ -467,7 +467,7 @@ export async function assess(env, trip, now, cache) {
       const has = alt[k]?.length > 0, night = t.status === "LOST" && has && overnight(alt[k], v.bookedArr);
       const every = night ? 30 : t.status === "LOST" ? (has ? 8 : 4) : t.status === "RISK" ? (has ? 8 : 5) : t.arrRt - now < 90 * MIN ? 10 : 20;
       const woke = acute && alt[k]?.length && alt[k].every(a => !a.watch) && alt[k].some(a => a.legs?.length && Date.parse(a.depPlan || a.dep) - now <= 3 * 3600e3);   // eben noch ruhig (ohne Live), jetzt eng → sofort live prüfen
-      const changed = altSt[k] !== t.status;   // Lage hat sich verändert (z. B. gefährdet → klappt nicht): gleich neu suchen
+      const changed = altSt[k] !== t.status || (trip.obs?.[k]?.end?.name || "") !== (prev.endAt?.[k] || "");   // Lage verändert (z. B. gefährdet → klappt nicht, Zug endet vorher): gleich neu suchen
       if (!alt[k] || woke || changed || now - (altAt[k] || 0) > every * MIN) { try { count("pb_auto"); alt[k] = await planB(env, trip, v, k, now); altAt[k] = now; altSt[k] = t.status;
         if (trip.ticket === "dticket") alt[k] = alt[k].filter(a => !(a.legs || []).some(isFVLeg)); /* Deutschlandticket: kein Fernverkehr vorschlagen */ } catch (e) { console.log("Plan B:", e.message); } }
     } else if (t.status === "OK" || t.status === "DONE") { delete alt[k]; delete altAt[k]; delete altSt[k]; }
@@ -482,7 +482,8 @@ export async function assess(env, trip, now, cache) {
   const d0 = diff(trip, v, { ...prev, alt }, now), state = d0.state;
   // „Zug verpasst“: du kümmerst dich gerade selbst darum. (Zeitfenster: die nächste Fahrt wird automatisch überwacht, mit Meldungen)
   const msgs = prev.missed ? [] : d0.msgs;
-  trip.state = { ...prev, ...state, alt, altAt, altSt, here, status: v.status, at: now };   // übrige Merker (z. B. undo, geo, bind…) behalten
+  const endAt = Object.fromEntries((trip.obs || []).map((o, i) => [i, o?.end?.name || ""]).filter(([, n]) => n));
+  trip.state = { ...prev, ...state, alt, altAt, altSt, here, endAt, status: v.status, at: now };   // übrige Merker (z. B. undo, geo, bind…) behalten
   const last = v.legs[v.legs.length - 1];
   if ((v.phase === "done" && now > last.arr.rt + 30 * MIN) || now > last.arr.rt + 4 * 3600e3) trip.active = false;
   trip.ends_at = new Date(last.arr.rt).toISOString();

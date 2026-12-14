@@ -1006,3 +1006,5 @@ div.ch-b { cursor: default; }
 .demo-pb { display: flex; gap: 6px; align-items: flex-start; }
 .demo-btn { display: inline-block; margin-top: 6px; padding: 6px 14px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; font-size: 0.9rem; }
 .demo-push { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 0.95rem; }
+
+.legstops li.ls-x{color:var(--lost)}.legstops li.ls-x .ls-t{text-decoration:line-through}

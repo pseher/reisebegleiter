@@ -431,7 +431,7 @@ async function api(req, env, url) {
     if (!stops && (leg.tid || env.MOCK === "1")) {
       src = "transitous";
       const a = Date.parse(leg.to.plan);
-      stops = (await tripStops(env, leg.tid || "mock", Date.parse(leg.from.plan)).catch(() => [])).filter(x => Date.parse(x.plan) < a - 30e3).map(x => ({ name: x.name, plan: x.plan, rt: x.rt || x.plan, live: false }));
+      stops = (await tripStops(env, leg.tid || "mock", Date.parse(leg.from.plan)).catch(() => [])).filter(x => Date.parse(x.plan) < a - 30e3).map(x => ({ name: x.name, plan: x.plan, rt: x.rt || x.plan, live: false, ...(x.cancelled ? { cancelled: true } : {}) }));
     }
     return json({ stops: (stops || []).slice(0, 60), src: stops ? src : "" });
   }
