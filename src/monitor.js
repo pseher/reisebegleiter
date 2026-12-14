@@ -676,6 +676,8 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   const w = a.watch, seed = (a.legs || []).map((_, j) => { const x = w?.legs?.[j];
     return x && x.live ? { dep: { rt: x.dep, live: true, c: !!x.c, t: w.t }, arr: { rt: x.arr, live: true, c: !!x.c, t: w.t } } : {}; });
   let shifted = 0;
+  // Teilausfall: der aktuelle Zug endet vorher – bis dorthin fährst du mit, danach die gewählte Möglichkeit
+  const endK = !a.cut && a.from !== "start" && !(a.kind === "stay" || a.stay) && trip.obs?.[k]?.arr?.c && trip.obs[k].end?.name ? trip.obs[k].end : null;
   const tail = a.until != null ? trip.legs.slice(a.until) : [], tailObs = a.until != null ? (trip.obs || []).slice(a.until) : [];
   if (a.cut) {
     // SOS: im aktuellen Zug bis zum gewählten Halt fahren, dann weiter mit der neuen Verbindung
@@ -700,13 +702,21 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
     delete o.arr;
     trip.obs = [...(trip.obs || []).slice(0, k), o, ...fresh.slice(1).map((_, j) => seed[j + 1] || {})];
     keep = k;
+  } else if (endK && fresh.length) {
+    const cur = trip.legs[k];
+    const head = { ...cur, must: false, to: { eva: endK.eva || "", name: endK.name, plan: endK.plan, platform: "", lat: endK.lat ?? null, lon: endK.lon ?? null } };
+    const o = { ...((trip.obs || [])[k] || {}) }; delete o.end;
+    o.arr = { rt: endK.rt || endK.plan, live: true, c: false, t: Date.now() };   // Prognose für den neuen Ausstieg, bis die nächste Prüfung läuft
+    trip.legs = [...trip.legs.slice(0, k), head, ...fresh, ...tail];
+    trip.obs = [...(trip.obs || []).slice(0, k), o, ...fresh.map((_, j) => seed[j] || {}), ...tailObs];
+    keep = k;
   } else {
     trip.legs = [...trip.legs.slice(0, keep), ...fresh, ...tail];
     trip.obs = [...(trip.obs || []).slice(0, keep), ...fresh.map((_, j) => seed[j] || {}), ...tailObs];
   }
   // Meldungsstand nur für die unveränderten Teilstrecken behalten
   // (beim Sitzenbleiben bleibt die Abfahrt der aktuellen Teilstrecke gleich, nur ihre Ankunft ist neu)
-  const depKeep = a.kind === "stay" || a.stay || a.cut ? keep + 1 : keep;
+  const depKeep = a.kind === "stay" || a.stay || a.cut || endK ? keep + 1 : keep;
   const low = (obj, n) => Object.fromEntries(Object.entries(obj || {}).filter(([i]) => +String(i).replace(/\D/g, "") < n));
   const st = trip.state || {};
   trip.state = { ...st, tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, first: st0.first || undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null, him: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen

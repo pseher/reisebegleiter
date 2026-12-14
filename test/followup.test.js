@@ -271,3 +271,18 @@ test("Ohne Verspätung: Umstieg, der bei der Suche „entspannt“ war, ist in d
   const v = evaluate(t), x = v.transfers[0];
   assert.equal(x.status, "OK", JSON.stringify({ gap: x.gap, need: x.need, spare: x.spare, growth: x.growth }));
 });
+
+test("Teilausfall: Plan B ab dem letzten Halt übernehmen – Zug endet dort, danach ist nichts mehr rot", async () => {
+  const t = mockTrip();
+  t.obs = [{ dep: { rt: at(5), live: true, t: 1 }, arr: { rt: at(70), live: true, t: 1, c: true },
+    end: { name: "Bitterfeld", eva: "8010050", lat: 51.6229, lon: 12.3166, plan: at(45), rt: at(48), t: Date.now() } }, {}];
+  const now = H + 20 * MIN, v = evaluate(t, now);
+  assert.equal(v.status, "LOST"); assert.match(v.title, /endet schon in Bitterfeld/);
+  const alts = await planB(env, t, v, 0, now);
+  assert.ok(alts.length, "Möglichkeiten ab Bitterfeld");
+  t.state = { alt: { 0: alts } };
+  await adopt(env, t, 0, 0);
+  assert.equal(t.legs[0].to.name, "Bitterfeld"); assert.equal(t.obs[0].arr.c, false); assert.equal(t.obs[0].end, undefined);
+  const v2 = evaluate(t, now);
+  assert.equal(v2.legCancel, null); assert.notEqual(v2.status, "LOST", v2.title);
+});
