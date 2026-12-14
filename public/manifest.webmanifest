@@ -1,7 +1,8 @@
 {
+  "id": "/",
   "name": "Umstiegsheld",
   "short_name": "Umstiegsheld",
-  "description": "Bahnfahren ohne Stress – der Begleiter, der während der Fahrt mitdenkt.",
+  "description": "Warnt dich bei Verspätung und knappen Umstiegen – mit einem Plan B, der klappt. Kostenlos, ohne Anmeldung, ohne Werbung.",
   "lang": "de",
   "start_url": "/",
   "scope": "/",
@@ -20,7 +21,7 @@
       "type": "image/png"
     },
     {
-      "src": "/icon-512.png",
+      "src": "/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -49,5 +50,10 @@
         }
       ]
     }
-  }
+  },
+  "categories": [
+    "travel",
+    "navigation",
+    "utilities"
+  ]
 }

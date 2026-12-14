@@ -300,6 +300,9 @@ async function api(req, env, url) {
   if (p === "/api/hit" && method === "POST") {
     if (/bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|whatsapp|telegram/i.test(req.headers.get("User-Agent") || "")) return new Response(null, { status: 204 });
     const path = (await req.text().catch(() => "")).slice(0, 200);
+    // Schritte auf dem Weg zur ersten Fahrt (je Gerät nur einmal, vom Gerät selbst gemerkt) – feste Liste, sonst nichts
+    const f = /^#f:([a-z_]{2,12})$/.exec(path)?.[1];
+    if (f) { if (FUNNEL.has(f)) count(`f_${f}`); return new Response(null, { status: 204 }); }
     count("pv"); count(`pv_${hitKey(path)}`);
     return new Response(null, { status: 204 });
   }
@@ -1251,6 +1254,7 @@ async function adminStats(req, env) {
 // „Frühestens los“: die bei der Suche gewählte Abfahrtszeit – Plan B schlägt nichts vor, das früher losfährt
 // (höchstens 12 Std. vor und nicht nach der ersten Abfahrt; sonst ignoriert)
 // Seiten für die Zählung: feste Namen, Ratgeber zusammengefasst – nichts Freies speichern
+const FUNNEL = new Set(["open", "demo", "demo_end", "search", "pick", "trip", "push", "install"]);
 function hitKey(path) {
   const p = String(path || "").toLowerCase().replace(/\.html$/, "").replace(/\/+$/, "") || "/";
   if (p === "/" || p === "/index") return "start";

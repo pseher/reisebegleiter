@@ -3063,6 +3063,7 @@ function renderWizard() {
       ${ph === "post" && K.pre ? `<button class="btn quiet" id="backPre">Zurück zu Teil 1</button>` : ""}
       ${W.conns || ph === "none" ? (W.editId ? `<button class="btn quiet" id="otherRoute">Anderer Tag, Start oder Ziel …</button>` : SPECIAL) : ""}${back}`;
     $app.querySelector("[data-retry]")?.addEventListener("click", () => { W.conns = null; W.connErr = false; W.error = ""; render(); });
+    if (!W.conns && ph !== "none") funnel("search");
     if (!W.conns && ph !== "none") api(ph === "pre" && W.depMin ? `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}&time=${encodeURIComponent(new Date(W.depMin).toISOString())}`
       : ph === "pre" ? `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}&arrive=1&time=${encodeURIComponent(new Date(W.arrBy || K.latest).toISOString())}`
       : `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}${!K && W.byArr ? "&arrive=1" : ""}${REGIONAL ? "&regional=1" : ""}&time=${encodeURIComponent(new Date(ph === "post" ? (W.postWhen || Date.parse(K.last.arr) - MIN) : W.when).toISOString())}`)
@@ -3212,6 +3213,7 @@ function renderWizard() {
     const tight = W.legs.slice(1).map((l, i) => ({ at: W.legs[i].to.name, gap: Math.round((Date.parse(l.from.plan) - Date.parse(W.legs[i].to.plan)) / MIN) }))
       // „wie geplant“ aus der Suche: Umstiegszeit ist geprüft
       .filter(x => (MINT > 0 ? x.gap < MINT : W.mode !== "route" && x.gap < 5)).sort((a, b) => a.gap - b.gap)[0];
+    funnel("pick");
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Nach dem Anlegen zeige ich dir Verbindungen, die etwas früher losfahren oder mehr Luft haben, und beobachte sie mit.</div>` : ""}
@@ -3469,6 +3471,7 @@ async function saveTrip(ticket) {
     let newId = null;
     let twin = false;
     for (const legs of W.multi || [W.legs]) { const r = await api("/api/trips", { method: "POST", body: { legs: legs.map(l => ({ ...l, minT: MINT })), ticket, src: W.mode === "import" ? "import" : W.mode === "train" ? "board" : W.quick ? "quick" : W.fav ? "fav" : "search", ...(W.mode !== "import" && !W.byArr && Number.isFinite(W.when) && W.when > Date.now() + 5 * MIN ? { notBefore: new Date(W.when).toISOString() } : {}) } }); newId = r.id || newId; if (r.existed) twin = true; }
+    funnel("trip");
     if (W.reg && newId && !W.multi) {
       // gleich regelmäßig: genaue Abfahrt (aus dieser Reise) oder Zeitfenster (Start/Ziel dieser Reise)
       const R = W.reg, f = W.legs[0].from, t = W.legs[W.legs.length - 1].to;
@@ -3535,6 +3538,8 @@ async function askPush() {
 // Beispiel für Neue: zeigt in 5 Sekunden, was eine Fahrplan-App nicht kann – „Ausprobieren“ spielt es Schritt für Schritt vor (nur Anzeige, nichts wird angelegt)
 const DEMO = { plan: "Bus 115 15:20 → U 7 → Bus 248", arr: "15:56", at: "Mehringdamm", late: "U 7 kommt 6 Min. später an", nb: "Bus 248 um 16:00", nArr: "16:06" };
 const demoGone = () => { try { return localStorage.getItem("rb_demo") === "1"; } catch { return false; } };
+// Weg zur ersten Fahrt: jeder Schritt je Gerät nur einmal gemeldet, ohne Konto oder Kennung (nur der Schrittname)
+function funnel(step) { try { const k = "rb_f_" + step; if (localStorage.getItem(k)) return; localStorage.setItem(k, "1"); navigator.sendBeacon("/api/hit", "#f:" + step); } catch {} }
 const demoHide = () => { try { localStorage.setItem("rb_demo", "1"); } catch {} };
 function demoCard() {
   if (demoGone()) return "";
@@ -3548,6 +3553,7 @@ function demoCard() {
     <button class="btn sec" data-demo>▶ Ausprobieren (30 Sek.)</button></section>`;
 }
 function demoPlay() {
+  funnel("demo");
   const steps = [
     ["Du legst deine Fahrt an", `<div class="demo-alert ok"><span class="demo-tag">Alles läuft</span><p><b>${DEMO.plan}</b></p><p>Ankunft ${DEMO.arr}. Ich passe auf – du musst nichts tun.</p></div>`],
     ["Unterwegs passiert etwas", `<div class="demo-push">🔔 <b>Umstiegsheld</b><br>Anschluss in ${DEMO.at} klappt nicht – ${DEMO.late}. Plan B: ${DEMO.nb}.</div><p class="small muted" style="margin-top:8px">Diese Mitteilung kommt von allein, sobald die Verspätung bekannt ist – oft lange bevor du umsteigst.</p>`],
@@ -3561,7 +3567,7 @@ function demoPlay() {
   const done = () => { w.remove(); if (demoGone() && view === "home") render(); };   // einmal durchlaufen → Karte weg
   w.addEventListener("click", e => {
     if (e.target === w || e.target.closest("[data-no]")) return done();
-    if (e.target.closest("[data-next]")) { if (i < steps.length - 1) { i++; draw(); if (i === steps.length - 1) demoHide(); } else { done(); startWizard(); go("add"); } }
+    if (e.target.closest("[data-next]")) { if (i < steps.length - 1) { i++; draw(); if (i === steps.length - 1) { demoHide(); funnel("demo_end"); } } else { done(); startWizard(); go("add"); } }
   });
   draw(); document.body.appendChild(w); w.querySelector("[data-next]").focus();
 }
@@ -3584,7 +3590,7 @@ async function enablePush(quiet = false) {
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(cfg.vapid) });
   await api("/api/push", { method: "POST", body: sub.toJSON() });
-  localStorage.setItem("rb_push", "1");
+  localStorage.setItem("rb_push", "1"); funnel("push");
   if (!quiet) await api("/api/push/test", { method: "POST" }).catch(() => {});
 }
 
@@ -3839,6 +3845,8 @@ const linkCode = new URLSearchParams(location.search).get("link");
 if (linkCode) { history.replaceState(null, "", "/"); view = "settings"; DEV.join = true; DEV.input = linkCode; }
 // Sofort den letzten Stand zeigen (aus dem Gerät), dann im Hintergrund frisch laden
 try { navigator.sendBeacon("/api/hit", "/"); } catch {}   // App geöffnet (Aufrufzahl auf der Betriebsseite)
+funnel("open");
+window.addEventListener("appinstalled", () => funnel("install"));
 try { const c = JSON.parse(localStorage.getItem("rb_trips_cache") || "null"); if (c?.trips?.length && Date.now() - c.at < 12 * 3600e3) { trips = c.trips; render(); } } catch {}
 loadTrips().then(() => { render(); schedule(); takeShared(); checkPush(); syncFavs().then(() => { if (view === "add") render(); }); syncPrefs().then(ch => { if (ch) render(); });
   if (linkCode) setTimeout(() => joinDevice(linkCode), 300);
