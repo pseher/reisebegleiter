@@ -154,7 +154,10 @@ async function planB0(env, trip, v, k, now, after = false) {
   const nb = Date.parse(trip.state?.notBefore || "") || 0;   // frühestens los (deine Suchzeit)
   // eigener erster Zug laut Plan schon „weg“, fährt aber verspätet noch? Dann ab seiner Planzeit suchen, sonst fehlt er (und alles mit ihm) in den Treffern
   const fromMs = before ? Math.max(Math.min(now + 2 * MIN, v.legs[0].dep.plan - MIN), v.legs[0].dep.plan - 75 * MIN, nb) : Math.max(now, t.arrRt + Math.max(own, 3) * MIN);
-  const current = trip.legs.slice(before ? 0 : k + 1).map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
+  // Vergleich mit dem eigenen Plan: Linie ohne Zugnummer in Klammern („RE 61 (4877)“ = „RE 61“), Abfahrt minutengenau
+  const legKey = l => `${String(l.label || "").replace(/\s|\(.*\)/g, "").toUpperCase()}@${Math.round(Date.parse(l.from.plan) / MIN)}`;
+  const mineLegs = trip.legs.slice(before ? 0 : k + 1), current = mineLegs.map(legKey).join("|");
+  const isMine = c => c.legs.length === mineLegs.length && c.legs.every((l, i) => legKey(l) === legKey(mineLegs[i]) || (l.tripId && l.tripId === mineLegs[i].tid));
   const curArr = v.legs[v.legs.length - 1].arr.rt + (last.walkTo ? (+last.walk || 0) * MIN : 0);   // an der Haustür
   const curMin = v.transfers.filter(x => x.status !== "DONE").reduce((m, x) => Math.min(m, x.gap), Infinity);
   // Zwei Anfragen: normal und „mit mehr Luft“ – der Planer liefert sonst bei gleicher Ankunft nur die späteste (knappste) Abfahrt
@@ -181,8 +184,8 @@ async function planB0(env, trip, v, k, now, after = false) {
   const stay = stayList.find(c => c.legs.length && sameTrain(c.legs[0]) && !c.legs.some(l => l.cancelled));
   const seen = new Set(), all = [];
   for (const c of [...roomy, ...normal]) {
-    const key = c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
-    if (key === current || seen.has(key) || c.legs.some(l => l.cancelled)) continue;
+    const key = c.legs.map(legKey).join("|");
+    if (key === current || isMine(c) || seen.has(key) || c.legs.some(l => l.cancelled)) continue;
     if (stay && sameTrain(c.legs[0])) continue;
     if (before && rtOf(c.legs[0].from) - (c.walkStart || 0) * MIN < now) continue;   // zu Fuß zur Haltestelle nicht mehr zu schaffen
     seen.add(key); all.push({ c, arr: rtOf(c.legs[c.legs.length - 1].to) + (c.walkEnd || 0) * MIN, minGap: minGapOf(c.legs) });
@@ -191,9 +194,8 @@ async function planB0(env, trip, v, k, now, after = false) {
   // „ab da wie geplant“ nur, wenn dein restlicher Plan danach auch klappt (kein späterer Umstieg gefährdet/verpasst)
   const tailBad = x => v.transfers.some(t => t.i >= x.until && t.status !== "DONE" && SEV2[t.status] >= 2);
   // Teilstrecke = genau deine Züge bis zum Wiedereinstieg? Dann ist es keine Alternative, sondern dein Plan
-  const legKey = l => `${String(l.label || "").replace(/\s|\(.*\)/g, "").toUpperCase()}@${Math.round(Date.parse(l.from.plan) / MIN)}`;
   const samePrefix = x => { const mine = trip.legs.slice(before ? 0 : k + 1, x.until); return mine.length === x.c.legs.length && mine.every((l, i) => legKey(l) === legKey(x.c.legs[i])); };
-  for (const x of rejoins.filter(x => !tailBad(x) && !samePrefix(x))) { const key = x.c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|"); if (key === current) continue;
+  for (const x of rejoins.filter(x => !tailBad(x) && !samePrefix(x))) { const key = x.c.legs.map(legKey).join("|"); if (key === current) continue;
     if (before && rtOf(x.c.legs[0].from) - (x.c.walkStart || 0) * MIN < now) continue;   // zu Fuß nicht mehr zu schaffen
     if (!seen.has(key) || trip.ticket === "spar") { seen.add(key); all.push(x); } }
   // Gleiche Fahrten doppelt (Teilstrecke + Wiedereinstieg = dieselbe volle Verbindung)? Nur einmal, die volle Verbindung zuerst

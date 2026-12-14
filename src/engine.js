@@ -107,7 +107,9 @@ export function evaluate(trip, now = Date.now()) {
       status = gap >= own ? "OK" : phys < g2 ? "RISK" : "WATCH";
     }
     // Ohne Verspätung ist ein genau passend geplanter Umstieg „knapp“, nicht „gefährdet“ – rot erst bei echter Verspätung oder zu wenig Zeit
-    else if (spare < growth && (spare < 0 || a.delay >= 3)) status = "RISK";
+    // Vor der Abfahrt warnt der Puffer früh (dann kann man noch einen früheren Zug nehmen). Schon unterwegs und noch über eine
+    // Stunde bis zur Ankunft: eine mögliche weitere Verspätung ist nur „knapp“ – die bekannte steckt schon in der Prognose.
+    else if (spare < growth && (spare < 0 || (a.delay >= 3 && (until <= 60 || legs[0].dep.rt > now)))) status = "RISK";
     // Ohne Verspätung: nur „knapp“, wenn die Verbindung auch bei der Suche als knapp galt (gleiche Regel wie dort) –
     // sonst zeigt „Passt das so?“ grün und danach die Fahrt gelb
     else if (spare < growth + 2 && (a.delay >= 3 || (localSame ? gap < Math.max(usual, own) : planKnapp(gap, walk, own)))) status = "WATCH";

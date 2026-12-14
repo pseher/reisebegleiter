@@ -38,6 +38,11 @@ test("gleiche Verspätung zwei Stunden vorher ist riskanter (Puffer wächst)", (
   assert.equal(near.status, "WATCH"); assert.equal(far.status, "RISK");
 });
 
+test("schon unterwegs: mögliche weitere Verspätung über 1 Std. vor der Ankunft nur „knapp“, danach wieder „gefährdet“", () => {
+  assert.equal(evaluate(trip(arrDelay(8)), T0 + 10 * 60e3).status, "WATCH");   // im Zug, Ankunft in 68 Min.
+  assert.equal(evaluate(trip(arrDelay(8)), T0 + 20 * 60e3).status, "RISK");    // Ankunft in 58 Min., Puffer fehlt
+});
+
 test("Ankunft nach Abfahrt kurz vorher: Anschluss weg, Zugbindung bei Sparpreis", () => {
   const v = evaluate(trip(arrDelay(25)), T0 + 60 * 60e3);
   assert.equal(v.status, "LOST"); assert.equal(v.zbLifted, true); assert.equal(v.finalDelay, null);
