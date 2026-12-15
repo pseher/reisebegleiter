@@ -6,7 +6,7 @@ import { board, findJourney, isoBerlin, trainLabel } from "./openboards.js";
 import { nearest, byEva } from "./stations.js";
 import { mockPlan } from "./mock.js";
 import { isBerlinTest, nearStop, walkTo, berlinPlan, berlinSearch, berlinTripStops, berlinDepartures } from "./mockberlin.js";
-import { hafasTrips, vbbPlaces } from "./vbbhafas.js";
+import { hafasTrips, vbbPlaces, vbbLiveDeps } from "./vbbhafas.js";
 
 const MIN = 60e3;
 const RAIL = new Set(["RAIL", "HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN"]);
@@ -349,11 +349,13 @@ export async function stopDepartures(env, stop, fromMs) {
   if (env.MOCK === "1") return [0, 7, 14].map(m => { const t = new Date(fromMs + (m + 3) * 60e3).toISOString();
     return { tripId: `mock_trip_${m}`, label: "Bus M19", mode: "BUS", plan: t, rt: t, platform: "", cancelled: false, direction: [{ name: "Grunewald" }], via: [], realtime: false }; });
   const d = await motisGet(env, "stoptimes", { stopId: stop.id, time: new Date(fromMs).toISOString(), n: "24", arriveBy: "false" });
-  return (d.stopTimes || []).map(s => { const p = s.place || {};
+  const list = (d.stopTimes || []).map(s => { const p = s.place || {};
     const l = { mode: s.mode, displayName: s.displayName, routeShortName: s.routeShortName, tripShortName: s.tripShortName, category: s.category };
     return { tripId: s.tripId, stopId: p.stopId || "", label: legLabel(l), mode: s.mode || "", plan: p.scheduledDeparture || p.departure, rt: p.departure || p.scheduledDeparture,
       platform: p.track || p.scheduledTrack || "", cancelled: !!(s.cancelled || p.cancelled), direction: [{ name: s.headsign || s.tripTo?.name || "" }], via: [], realtime: !!s.realTime };
   }).filter(x => x.plan && Date.parse(x.rt) >= fromMs - 2 * 60e3);
+  // im VBB-Gebiet: Ausfälle und Live-Zeiten von der VBB-Tafel (Transitous kennt Ausfälle oft nicht)
+  return vbbLiveDeps(env, stop.id, list, fromMs).catch(() => list);
 }
 // Halte einer Fahrt nach der Abfahrt an der Haltestelle (für „Wo steigst du aus?“)
 export { motisGet };

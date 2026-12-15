@@ -301,3 +301,26 @@ export async function vbbPlaces(env, q, max = 6) {
   }
   return out;
 }
+
+// Abfahrten an einer Haltestelle (Transitous) mit der VBB-Tafel abgleichen: Ausfälle und Live-Zeiten übernehmen.
+// Transitous kennt Ausfälle oft nicht (15.12.: Bus 115 ab Fehrbelliner Platz „in 10 Min.“, an der Anzeige gestrichen).
+export async function vbbLiveDeps(env, stopId, list, fromMs) {
+  const own = (String(stopId || "").match(/:(9\d{8})(?=:|$)/) || [])[1];
+  if (!env.VBB_ACCESS_ID || !own || Date.now() < PAUSE || !list?.length || isBad(own)) return list;
+  const last = Math.max(...list.map(x => Date.parse(x.plan) || 0));
+  const vb = await board(env, own, "dep", fromMs - 2 * MIN, Math.min(90, Math.max(20, Math.ceil((last - fromMs) / MIN) + 5))).catch(() => []);
+  if (!vb.length) return list;
+  let n = 0;
+  for (const x of list) {
+    const ln = lineOf(x.label), plan = Date.parse(x.plan), dk = fold(x.direction?.[0]?.name || "").slice(0, 8);
+    const hits = vb.filter(y => (lineOf(y.line) === ln || lineOf(y.name) === ln) && Math.abs(y.plan - plan) < 1.5 * MIN);
+    const h = (dk && hits.find(y => fold(y.dir).includes(dk))) || hits[0];
+    if (!h) continue;
+    n++;
+    if (h.cancelled) { x.cancelled = true; count("dep_vbb_cut"); }
+    if (h.rt != null) { x.rt = new Date(h.rt).toISOString(); x.realtime = true; }
+    if (h.track && !x.platform) x.platform = h.track;
+  }
+  count(n ? "dep_vbb_ok" : "dep_vbb_none");
+  return list;
+}
