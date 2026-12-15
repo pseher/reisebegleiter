@@ -214,9 +214,12 @@ export function headline(v, trip, now = Date.now()) {
   if (phase === "done") return { title: "Angekommen", sub: `${last.arr.name} um ${hm(last.arr.rt)}.` };
   if (v.legCancel != null) { const l = legs[v.legCancel];
     // Teilausfall: losgefahren, aber die Ankunft ist gestrichen – der Zug endet vorher
-    if (l.arr.cancelled && !l.dep.cancelled) { const end = trip.obs?.[v.legCancel]?.end;
-      if (end?.name) return { title: `${l.label} endet schon in ${cleanName(end.name)}`, sub: `Der Halt ${l.arr.name} fällt aus. Steig in ${cleanName(end.name)} aus (an ca. ${hm(Date.parse(end.rt || end.plan))}) – deine Möglichkeiten ab dort stehen gleich darunter.` };
-      return { title: `${l.label} fährt nicht bis ${l.arr.name}`, sub: `Die Ankunft in ${l.arr.name} ist gestrichen. Wo der Zug vorher endet, meldet die Bahn noch nicht – bleib im Zug und achte auf die Durchsagen. Deine Möglichkeiten stehen gleich darunter.` }; }
+    if (l.arr.cancelled && !l.dep.cancelled) { const end = trip.obs?.[v.legCancel]?.end, before = now < l.dep.rt;   // noch am Bahnsteig oder schon unterwegs?
+      const E = end?.name ? cleanName(end.name) : "", at = end?.name ? ` (an ca. ${hm(Date.parse(end.rt || end.plan))})` : "";
+      // Endpunkt nur angenommen (gemeldet ist nur „Ankunft gestrichen“): höchstens bis zum Halt davor
+      if (end?.name && end.guess) return { title: `${l.label} fährt höchstens bis ${E}`, sub: `Die Ankunft in ${l.arr.name} ist gestrichen. ${before ? "Steig ein, aber plane den Ausstieg" : "Steig"} spätestens in ${E} aus${at} – vielleicht endet der Zug auch früher, achte auf die Durchsagen. Deine Möglichkeiten ab dort stehen gleich darunter.` };
+      if (end?.name) return { title: `${l.label} endet schon in ${E}`, sub: `Der Halt ${l.arr.name} fällt aus. ${before ? "Steig ein und fahr bis" : "Steig in"} ${E}${before ? "" : " aus"}${at} – deine Möglichkeiten ab dort stehen gleich darunter.` };
+      return { title: `${l.label} fährt nicht bis ${l.arr.name}`, sub: `Die Ankunft in ${l.arr.name} ist gestrichen. Wo der Zug vorher endet, meldet die Bahn noch nicht – ${before ? "steig ein und achte" : "bleib im Zug und achte"} auf die Durchsagen. Deine Möglichkeiten stehen gleich darunter.` }; }
     return { title: `${l.label} fällt aus`, sub: `Zwischen ${l.dep.name} und ${l.arr.name}. Deine Möglichkeiten stehen gleich darunter – die empfohlene ist markiert.` }; }
   if (next?.status === "LOST" && next.toMust) return { title: `${vehicle(next.toLeg).fest} ${next.toLabel} in Gefahr`, sub: next.reason === "cancel" ? `${next.toLabel} fällt aus.` : `${next.fromLabel} kommt in ${next.at} erst ${hm(next.arrRt)} an, ${next.toLabel} fährt ${hm(next.depRt)}.` };
   if (next?.status === "LOST" && now > next.depRt && next.reason !== "cancel") return { title: `Anschluss in ${next.at} verpasst`, sub: `${next.toLabel} ist schon weg. Deine Möglichkeiten stehen unter „So kommst du jetzt weiter“.` };

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { evaluate, diff } from "../src/engine.js";
-import { planB, adopt, undoAdopt } from "../src/monitor.js";
+import { planB, adopt, undoAdopt, findEnds, nextHalt, planFromHere } from "../src/monitor.js";
 
 const T0 = Date.parse("2026-11-24T12:00:00+01:00");
 const iso = min => new Date(T0 + min * 60e3).toISOString();
@@ -285,4 +285,33 @@ test("Teilausfall: Plan B ab dem letzten Halt übernehmen – Zug endet dort, da
   assert.equal(t.legs[0].to.name, "Bitterfeld"); assert.equal(t.obs[0].arr.c, false); assert.equal(t.obs[0].end, undefined);
   const v2 = evaluate(t, now);
   assert.equal(v2.legCancel, null); assert.notEqual(v2.status, "LOST", v2.title);
+});
+
+test("Fall Buch/Yorckstraße: Ankunft gestrichen, Endpunkt noch nicht gemeldet – Plan B ab dem Halt davor, nicht ab dem gestrichenen", async () => {
+  const t = mockTrip(); t.legs[0].tid = "mock_trip";
+  t.obs = [{ dep: { rt: at(5), live: true, t: 1 }, arr: { rt: at(70), live: true, t: 1, c: true } }, {}];
+  const now = H + 20 * MIN;
+  await findEnds(env, t, now);
+  assert.equal(t.obs[0].end?.guess, true); assert.equal(t.obs[0].end?.name, "Berlin Hbf");   // letzter Halt vor dem gestrichenen
+  const v = evaluate(t, now);
+  assert.match(v.title, /fährt höchstens bis Berlin Hbf/);
+  const alts = await planB(env, t, v, 0, now);
+  assert.ok(alts.length, "Möglichkeiten ab Berlin Hbf");
+  assert.ok(alts.every(a => a.at === "Berlin Hbf" && a.legs[0].from.name === "Berlin Hbf"), "ab dem Halt davor");
+  assert.ok(alts.every(a => !a.legs.some(l => l.label === t.legs[0].label)), "nicht mit dem eigenen Zug weiter zum gestrichenen Halt");
+});
+
+test("„Ab nächstem Halt“: der nächste Halt im Zug, ab der Ankunft dort – Übernahme steigt dort aus", async () => {
+  const t = mockTrip(); t.legs[0].tid = "mock_trip";
+  t.obs = [{ dep: { rt: at(5), live: true, t: 1 }, arr: { rt: at(70), live: true, t: 1 } }, {}];
+  const now = H + 10 * MIN;
+  const nx = await nextHalt(env, t, 0, now);
+  assert.equal(nx?.name, "Wilmersdorfer Str."); assert.ok(Date.parse(nx.rt) > now);
+  const here = { lat: nx.lat, lon: nx.lon };
+  const list = await planFromHere(env, t, evaluate(t, now), here, now, "next", 0, { at: Date.parse(nx.rt), stayAt: Date.parse(nx.plan), cut: { eva: nx.eva, name: nx.name, plan: nx.plan, lat: nx.lat, lon: nx.lon } });
+  assert.ok(list.length, "Möglichkeiten ab dem nächsten Halt");
+  assert.ok(list.every(a => Date.parse(a.dep) >= Date.parse(nx.rt) - MIN), "nichts, was vor der Ankunft dort abfährt");
+  const i = list.findIndex(a => !a.stay);
+  if (i >= 0) { t.state = { here: { at: now, mode: "next", list } }; await adopt(env, t, 0, i, true);
+    assert.equal(t.legs[0].to.name, "Wilmersdorfer Str."); assert.equal(t.legs[0].to.lat, nx.lat); }
 });

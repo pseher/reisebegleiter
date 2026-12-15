@@ -52,6 +52,17 @@ test("Teilausfall: losgefahren, Ankunft gestrichen – Überschrift nennt, wo de
   assert.match(v2.title, /ICE 507 endet schon in Halle \(Saale\) Hbf/); assert.match(v2.sub, /Leipzig Hbf fällt aus.*an ca\. 12:58/);
 });
 
+test("Teilausfall ohne bestätigten Endpunkt (S 2 Buch, Sperrung vor Yorckstr.): „höchstens bis“ den Halt davor; am Bahnsteig „steig ein“", () => {
+  const obs = [{ dep: { rt: iso(0), t: 1, live: true }, arr: { rt: iso(70), t: 1, live: true, c: true }, end: { name: "Halle (Saale) Hbf", plan: iso(55), rt: iso(58), t: 1, guess: true } }, {}];
+  const riding = evaluate(trip(obs), T0 + 30 * 60e3);
+  assert.match(riding.title, /ICE 507 fährt höchstens bis Halle \(Saale\) Hbf/); assert.match(riding.sub, /Steig spätestens in Halle \(Saale\) Hbf aus \(an ca\. 12:58\)/);
+  assert.doesNotMatch(riding.sub, /bleib im Zug/);
+  const waiting = evaluate(trip(obs), T0 - 5 * 60e3);
+  assert.match(waiting.sub, /Steig ein, aber plane den Ausstieg spätestens in Halle/);
+  delete obs[0].end;
+  assert.match(evaluate(trip(obs), T0 - 5 * 60e3).sub, /steig ein und achte auf die Durchsagen/);
+});
+
 test("Ankunft nach Abfahrt kurz vorher: Anschluss weg, Zugbindung bei Sparpreis", () => {
   const v = evaluate(trip(arrDelay(25)), T0 + 60 * 60e3);
   assert.equal(v.status, "LOST"); assert.equal(v.zbLifted, true); assert.equal(v.finalDelay, null);

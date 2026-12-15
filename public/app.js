@@ -1389,7 +1389,9 @@ function searchSeg(t, cur) {
   const enroute = t.phase === "enroute", ns = nextStop(t);
   // Sitzt du drin und steigst danach noch um: „Woanders aussteigen“ sucht Ausstiege entlang der Fahrt (früher der große Knopf „Jetzt neu suchen“)
   const sos = sosAvailable(t) && !t.sos && sosBusy !== t.id && t.missed == null ? [["sos", "Woanders aussteigen", `${vehicleOf(t.legs[ridingLeg(t)]).im} suchen`]] : [];
-  const opts = enroute ? [...sos, ["next", `Ab ${cleanStop(ns.name)}`, `ab ${hm(ns.at)}`], ["now", "Mein Standort", "jetzt"]]
+  // unterwegs: am nächsten Halt aussteigen (der Server kennt den Halt) – am Bahnsteig wartend: ab hier, sofort
+  const waitHere = Date.now() < Date.parse((t.legs[Math.max(0, t.current)] || t.legs[0]).dep.rt);
+  const opts = enroute ? [...sos, waitHere ? ["next", `Ab ${cleanStop(ns.name)}`, "jetzt"] : ["next", "Ab nächstem Halt", "dort aussteigen"], ["now", "Mein Standort", "jetzt"]]
     : [["start", `Ab ${cleanStop(t.legs[0].dep.name).replace(/\//g, "/\u200b")}`, "zur Reisezeit"], ["trip", "Mein Standort", "zur Reisezeit"], ["now", "Mein Standort", "jetzt"]];
   return `<div class="seg" role="group" aria-label="Selbst suchen" style="grid-template-columns:repeat(${opts.length},1fr)">${opts.map(([m, a, b]) =>
     m === "sos" ? `<button data-sos="${t.id}"><b>${esc(a)}</b><span>${esc(b)}</span></button>`
@@ -1427,7 +1429,7 @@ function hereCard(t) {
     <div class="tiles">${rows.trim() || `<div class="cmp-row"><p class="small muted" style="margin:0">Gerade keine Verbindung gefunden.</p></div>`}</div>`;
   return `<section class="card"><div class="k">Andere Verbindungen</div>
     ${searchSeg(t, mode)}
-    <div class="seg-info small muted"><span>${mode === "now" ? "ab sofort" : mode === "next" ? `ab ${esc(cleanStop(ns.name))}, an ${hm(ns.at)}` : `geplante Zeit · ${day(t.legs[0].dep.plan)}`}</span>
+    <div class="seg-info small muted"><span>${mode === "now" ? "ab sofort" : mode === "next" ? (t.here.from ? `aussteigen in ${esc(cleanStop(t.here.from.name))}, an ${hm(t.here.from.at)}` : `ab ${esc(cleanStop(ns.name))}, ${Date.now() < Date.parse(ns.at) && ns.fromIdx === Math.max(0, t.current) ? "jetzt" : `an ${hm(ns.at)}`}`) : `geplante Zeit · ${day(t.legs[0].dep.plan)}`}</span>
       <button class="link" data-here="${t.id}" data-mode="${mode}">${ic("refresh", "i-in")} Aktualisieren</button></div></section>
     <div class="tiles">${planTile}${rows.trim() || `<div class="cmp-row"><p class="small muted" style="margin:0">Keine andere Verbindung gefunden.</p></div>`}</div>`;
 }

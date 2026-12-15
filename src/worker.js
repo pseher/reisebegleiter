@@ -10,7 +10,7 @@ import { answer as helpAnswer, mailOwner } from "./help.js";
 import { healthCheck, importReport, opsState } from "./transit.js";
 import { board, findJourney, isoBerlin, rawBoard, normalize, WINDOW_MIN } from "./openboards.js";
 import { evaluate, changesFV, isFV } from "./engine.js";
-import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere } from "./monitor.js";
+import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt } from "./monitor.js";
 import { sos } from "./sos.js";
 import { vapid, b64u } from "./push.js";
 import { routineView, berlinDate, wallTime, offReason, leadOf } from "./routines.js";
@@ -654,8 +654,16 @@ async function api(req, env, url) {
     if (!t) return fail(404, "Reise nicht gefunden");
     const b = await jsonBody(req);
     const now = Date.now(), mode = ["now", "start", "next"].includes(b.mode) ? b.mode : "trip";
-    let here;
-    if (mode === "start" || mode === "next") {
+    let here, opts = {}, from = null;
+    if (mode === "next") {
+      // unterwegs: am nächsten Halt aussteigen und von dort weiter (ab der Ankunft dort) – nicht erst ab dem geplanten Umstieg
+      const v0 = evaluate(t, now), ci = Math.max(0, v0.current);
+      if (now >= v0.legs[ci].dep.rt) { const nx = await nextHalt(env, t, ci, now).catch(() => null);
+        if (nx && (nx.lat != null || nx.eva)) { here = nx.eva ? { eva: nx.eva, lat: nx.lat, lon: nx.lon } : { lat: nx.lat, lon: nx.lon };
+          opts = { at: Date.parse(nx.rt), stayAt: Date.parse(nx.plan), cut: { eva: nx.eva, name: nx.name, plan: nx.plan, platform: nx.platform, lat: nx.lat, lon: nx.lon } };
+          from = { name: nx.name, at: nx.rt }; } }
+    }
+    if (here) { /* schon bestimmt */ } else if (mode === "start" || mode === "next") {
       // Ohne Standort: ab dem Start der Reise (zur Reisezeit) bzw. unterwegs ab dem nächsten Halt (zur Ankunftszeit dort)
       const v0 = evaluate(t, now), ci = Math.max(0, v0.current), waiting = now < v0.legs[ci].dep.rt;   // wartest du gerade am Umstieg?
       const f = withCoords(mode === "next" ? (waiting ? t.legs[ci].from : t.legs[ci].to) : t.legs[0].from);
@@ -666,8 +674,8 @@ async function api(req, env, url) {
       if (!(lat > 45 && lat < 56 && lon > 4 && lon < 18)) return fail(400, "Standort liegt außerhalb des Suchgebiets.");
       here = { lat: +lat.toFixed(4), lon: +lon.toFixed(4) };
     }
-    count("pb_here"); const list = await planFromHere(env, t, evaluate(t, now), here, now, mode);
-    t.state = { ...(t.state || {}), here: { at: now, mode, list } };
+    count("pb_here"); const list = await planFromHere(env, t, evaluate(t, now), here, now, mode, 0, opts);
+    t.state = { ...(t.state || {}), here: { at: now, mode, list, ...(from ? { from } : {}) } };
     await db.update(env, "rb_trips", t.id, { state: t.state });
     return json(view(t, now));
   }
