@@ -1013,3 +1013,12 @@ div.ch-b { cursor: default; }
 .pf-x { width: 44px; height: 44px; color: var(--ink); }
 .pf-x::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: color-mix(in srgb, currentColor 10%, transparent); }
 .pf-x .ic { position: relative; width: 18px; height: 18px; }
+
+/* Ortssuche: Übersicht der Treffer-Gruppen, bleibt beim Scrollen oben */
+.pk-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 6px; overflow-x: auto; padding: 8px 2px; margin: 0 -2px; background: var(--bg); scrollbar-width: none; }
+.pk-tabs::-webkit-scrollbar { display: none; }
+.pk-tabs button { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 0.875rem; cursor: pointer; }
+.pk-tabs button b { font-weight: 700; color: var(--muted); }
+.pk-tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pk-tabs button[aria-pressed="true"] b { color: inherit; }
+.pk-more { display: block; margin: 4px 4px 0; padding: 8px 0; }

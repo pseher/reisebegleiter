@@ -4,7 +4,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const hm = iso => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 // Eine Symbolfamilie (24er Raster, Strich 1,8) für alle Bedienelemente – Emojis nur dort, wo Nutzer sie selbst wählen (Meine Orte)
 const ICONS = {
-  train: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14M9 21l1.5-4M15 21l-1.5-4"/><circle cx="9" cy="13.5" r=".8"/><circle cx="15" cy="13.5" r=".8"/>',
+  train: '<path d="M8 3h8a4 4 0 0 1 4 4v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a4 4 0 0 1 4-4z"/><path d="M4 10h16M12 3v7M9 17l-2 4M15 17l2 4M6.5 21h11"/>',
   tram: '<rect x="5" y="6" width="14" height="12" rx="3"/><path d="M5 12h14M9 3h6M12 3v3M8 21l1.5-3M16 21l-1.5-3"/>',
   bus: '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v3M16 18v3"/><circle cx="8" cy="14.5" r=".8"/><circle cx="16" cy="14.5" r=".8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
@@ -2530,6 +2530,25 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
       // Bahnhöfe und Haltestellen getrennt zeigen – sonst weiß man bei vielen gleichen Namen („Buch …“) nicht, welcher der Bahnhof ist
       body.innerHTML = grouped && stn.length && stp.length ? `<p class="pk-h">Bahnhöfe (S-Bahn und Züge)</p>${rows(stn)}<p class="pk-h">Haltestellen (Bus, Tram, U-Bahn)</p>${rows(stp)}` : rows(all);
       body.querySelectorAll("[data-pres]").forEach(b => b.onclick = () => { const st = arr[+b.dataset.pres]; rememberStop(st); close({ kind: "stop", st }); }); };
+    // Treffer in drei Gruppen (Bahnhöfe, Haltestellen, Adressen/Orte): oben eine feste Übersicht mit Anzahl zum Filtern,
+    // je Gruppe nur die 3 besten mit „+ weitere“ – so sieht man auf einen Blick, dass es weiter unten noch etwas gibt
+    function found(res, ad, filter = "all", open = {}) {
+      const G = [
+        { k: "stn", t: "Bahnhöfe (S-Bahn und Züge)", c: "Bahnhöfe", w: n => (n === 1 ? "weiterer Bahnhof" : "weitere Bahnhöfe"), icon: "train", ix: res.map((_, i) => i).filter(i => !res[i].stop) },
+        { k: "stp", t: "Haltestellen (Bus, Tram, U-Bahn)", c: "Haltestellen", w: n => (n === 1 ? "weitere Haltestelle" : "weitere Haltestellen"), icon: "bus", ix: res.map((_, i) => i).filter(i => res[i].stop) },
+        { k: "adr", t: "Adressen und Orte", c: "Orte", w: n => (n === 1 ? "weiterer Ort" : "weitere Orte"), icon: "pin", ix: ad.map((_, i) => i) }].filter(g => g.ix.length);
+      const subS = st => (st.stop ? `${modeWord(st.modes) || "Haltestelle"}${st.area ? ` · ${st.area}` : ""}` : "Bahnhof");
+      const subA = x => `${x.poi ? "Ort" : x.needNum ? "Straße – Hausnummer folgt" : "Adresse"}${x.area ? ` · ${x.area}` : ""}`;
+      const rowOf = (g, i) => g.k === "adr" ? row(`data-padr="${i}"`, ic("pin"), ad[i].name, subA(ad[i])) : row(`data-pres="${i}"`, ic(stopIcon(res[i])), res[i].name, subS(res[i]));
+      const many = G.length > 1, shown = filter === "all" ? G : G.filter(g => g.k === filter);
+      const tabs = many ? `<div class="pk-tabs" role="group" aria-label="Treffer filtern"><button data-pkf="all" aria-pressed="${filter === "all"}">Alle</button>${G.map(g => `<button data-pkf="${g.k}" aria-pressed="${filter === g.k}">${ic(g.icon, "i-in")}${g.c} <b>${g.ix.length}</b></button>`).join("")}</div>` : "";
+      body.innerHTML = tabs + shown.map(g => { const all = filter !== "all" || open[g.k] || g.ix.length <= 3, ix = all ? g.ix : g.ix.slice(0, 3);
+        return `${many || G.length ? `<p class="pk-h">${g.t}</p>` : ""}<ul class="pl-list">${ix.map(i => rowOf(g, i)).join("")}</ul>${all ? "" : `<button class="link pk-more" data-pkmore="${g.k}">+ ${g.ix.length - 3} ${g.w(g.ix.length - 3)}</button>`}`; }).join("");
+      body.querySelectorAll("[data-pkf]").forEach(b => b.onclick = () => { found(res, ad, b.dataset.pkf, open); body.scrollTop = 0; });
+      body.querySelectorAll("[data-pkmore]").forEach(b => b.onclick = () => found(res, ad, filter, { ...open, [b.dataset.pkmore]: true }));
+      body.querySelectorAll("[data-pres]").forEach(b => b.onclick = () => { const st = res[+b.dataset.pres]; rememberStop(st); close({ kind: "stop", st }); });
+      body.querySelectorAll("[data-padr]").forEach(b => b.onclick = async () => { const h = await withHouseNo(ad[+b.dataset.padr]); if (!h) return; const st = { eva: "", name: h.name, area: h.area || "", lat: h.lat, lon: h.lon, addr: true }; rememberStop(st); close({ kind: "stop", st }); });
+    }
     function near() {
       if (!navigator.geolocation) return alert("Dein Gerät gibt keinen Standort heraus.");
       body.innerHTML = `<div class="spinner"></div>`;
@@ -2550,9 +2569,7 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
           if (my !== seq) return;
           const ad = (adr || []).filter(x => x.addr && !x.stop).slice(0, 4);
           if (!res.length && !ad.length) { body.innerHTML = `<p class="muted small" style="margin:12px 4px">Nichts gefunden.</p>`; return; }
-          list(res, st => (st.stop ? `${modeWord(st.modes) || "Haltestelle"}${st.area ? ` · ${st.area}` : ""}` : "Bahnhof"), true);
-          if (ad.length) { body.insertAdjacentHTML("beforeend", `<p class="pk-h">Adressen und Orte</p><ul class="pl-list">${ad.map((x, k) => row(`data-padr="${k}"`, ic("pin"), x.name, `${x.poi ? "Ort" : x.needNum ? "Straße – Hausnummer folgt" : "Adresse"}${x.area ? ` · ${x.area}` : ""}`)).join("")}</ul>`);
-            body.querySelectorAll("[data-padr]").forEach(b => b.onclick = async () => { const h = await withHouseNo(ad[+b.dataset.padr]); if (!h) return; const st = { eva: "", name: h.name, area: h.area || "", lat: h.lat, lon: h.lon, addr: true }; rememberStop(st); close({ kind: "stop", st }); }); }
+          found(res, ad);
         } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; } }, 250); };
     if (startNear) near(); else { home(); setTimeout(() => q?.focus(), 50); }
   });
