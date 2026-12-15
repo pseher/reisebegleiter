@@ -286,8 +286,9 @@ export async function vbbPlaces(env, q, max = 6) {
     const c = x.CoordLocation; if (!c || c.lat == null || c.lon == null || !c.name) continue;
     // „Berlin, Mall of Berlin“ / „Berlin - Mitte, Leipziger Platz 12“ → Name + Ort
     // … oder umgekehrt „BackBaron, 13125 Berlin-Buch“ (Name vorn, Postleitzahl und Ort hinten)
-    const m = /^([^,]{2,40}),\s*(.+)$/.exec(String(c.name)), plzBack = m && /^\d{5}\s/.test(m[2]);
-    const name = !m ? String(c.name) : plzBack ? m[1] : m[2], area = !m ? "" : plzBack ? m[2].replace(/^\d{5}\s+/, "") : m[1].replace(/\s*-\s*/g, "-");
+    // … oder „Mall of Berlin, Leipziger Platz 12, 10117 Berlin-Mitte“ (Name vorn, ganze Adresse mit Postleitzahl hinten)
+    const m = /^([^,]{2,40}),\s*(.+)$/.exec(String(c.name)), plzBack = m && /(^|,\s*)\d{5}\s/.test(m[2]);
+    const name = !m ? String(c.name) : plzBack ? m[1] : m[2], area = !m ? "" : plzBack ? m[2].replace(/(^|,\s*)\d{5}\s+/, "$1") : m[1].replace(/\s*-\s*/g, "-");
     const poi = c.type === "POI", needNum = !poi && !/\d/.test(name);
     out.push({ eva: "", name, area, lat: +(+c.lat).toFixed(5), lon: +(+c.lon).toFixed(5), addr: true, ...(poi ? { poi: true } : {}), ...(needNum ? { needNum: true, street: name } : {}) });
   }

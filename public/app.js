@@ -1648,7 +1648,7 @@ function timeline(t) {
   // Länge des Fußwegs: aus der Routensuche oder geschätzt aus der Luftlinie (+30 % für Umwege), gerundet
   const wd = (w, a) => { let m = w?.m;
     if (!m && w?.lat != null && a?.lat != null) { const r = x => x * Math.PI / 180, h = Math.sin(r(a.lat - w.lat) / 2) ** 2 + Math.cos(r(w.lat)) * Math.cos(r(a.lat)) * Math.sin(r(a.lon - w.lon) / 2) ** 2; m = 2 * 6371000 * Math.asin(Math.sqrt(h)) * 1.3; }
-    return !m || m < 30 ? "" : ` (ca. ${m < 1000 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`})`; };
+    return walkM(m); };
   const doorRow = (txt, a, b, show) => `<li class="ch-xfer x-OK ch-door"><span></span><span class="ch-r dots"></span><span class="ch-x">${ic("walk", "i-in")} ${txt}${show ? walkBtn(a, b) : ""}</span></li>`;
   if (f0.walkFrom) rows.unshift(doorRow(`Ab <b>${esc(cleanStop(f0.walkFrom.name))}</b> · ${f0.walkFrom.min || ""} Min. zu Fuß${wd(f0.walkFrom, f0.dep)} ${plainStop(f0.walkFrom.name) === plainStop(f0.dep.name) ? "zur Haltestelle" : `zu ${esc(cleanStop(f0.dep.name))}`}${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before"));
   if (z.walkTo) rows.push(doorRow(`Danach ${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß${wd(z.walkTo, z.arr)} zu <b>${esc(cleanStop(z.walkTo.name))}</b> · an ca. <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
@@ -2755,7 +2755,7 @@ function connList(list) {
     return `<li><button data-c="${i}" class="${mine || cur ? "fav-hit" : ""}">${cur ? `<span class="small fav-tag">● Deine bisherige Fahrt</span>` : mine ? `<span class="small fav-tag">${ic("star", "i-in")} Deine übliche Verbindung</span>` : ""}<div class="train" style="grid-template-columns:1fr auto">
       <span class="t">${hm(bigDep)}${!ph || ph === "none" ? dTag(late) : ""} → ${hm(bigArr)}${!ph || ph === "none" ? dTag(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
       <span class="pl">${dur(bigMins)}</span>
-      ${wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß, ${esc(L[0].label)} ab ${hm(dep)}` : ""}${wE ? ` · an Haltestelle ${hm(lastL.to.plan)}, dann ${wE} Min. zu Fuß` : ""}</span>` : ""}
+      ${wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß${walkM(c.walkStartM)}, ${esc(L[0].label)} ab ${hm(dep)}` : ""}${wE ? ` · an Haltestelle ${hm(lastL.to.plan)}, dann ${wE} Min. zu Fuß${walkM(c.walkEndM)}` : ""}</span>` : ""}
       <span class="d" style="grid-column:1/3">${nT ? `${nT} Umstieg${nT > 1 ? "e" : ""} · ` : "direkt · "}${labels.join(" → ")}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>
       ${sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}${real.length > 1 ? ` <span class="muted">(knappster)</span>` : ""}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
@@ -3448,6 +3448,8 @@ async function withHouseNo(x) {
   } catch {}
   return { ...x, name: `${x.street || x.name} ${n}`, needNum: false };
 }
+// Fußweg-Entfernung als Zusatz: „ (ca. 400 m)“ – unter 1 km auf 50 m gerundet
+const walkM = m => !m || m < 30 ? "" : ` (ca. ${m < 1000 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`})`;
 // Tür zu Tür: Fußweg von der Startadresse zur ersten Haltestelle und von der letzten Haltestelle zur Zieladresse mitnehmen (wie withDoors im Server)
 function withDoors(legs, c, from, to) {
   if (!legs?.length || !c) return legs;
