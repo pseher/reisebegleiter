@@ -276,6 +276,21 @@ async function geoFetch(env, pathQs) {
 }
 
 // Haltestellen (Bus, Tram, U-Bahn …) per Name suchen – für Start/Ziel ohne DB-Bahnhof
+// Ausland erkennen: Ländercode aus der Suche, sonst Land in den Gebieten, sonst grob über die Koordinaten.
+// Deutsche Treffer bleiben ohne Zusatz; ausländische bekommen das Land („USA“, „Österreich“) und rücken nach hinten.
+const LAND = { US: "USA", GB: "Großbritannien", CZ: "Tschechien", NL: "Niederlande" };
+let REGION = null;
+const landName = cc => { cc = String(cc).toUpperCase(); if (LAND[cc]) return LAND[cc];
+  try { REGION ||= new Intl.DisplayNames(["de"], { type: "region" }); return REGION.of(cc) || cc; } catch { return cc; } };
+export function foreignOf(m) {
+  if (typeof m.country === "string" && /^[a-z]{2}$/i.test(m.country)) return m.country.toUpperCase() === "DE" ? "" : landName(m.country);
+  const c = (m.areas || []).find(a => a.adminLevel === 2)?.name;
+  if (c) return /^(deutschland|germany)$/i.test(c) ? "" : c;
+  const lat = +m.lat, lon = +m.lon;
+  return lat >= 47.2 && lat <= 55.1 && lon >= 5.8 && lon <= 15.1 ? "" : "Ausland";
+}
+const deFirst = list => [...list.filter(x => !x.foreign), ...list.filter(x => x.foreign)];
+
 export async function searchStops(env, q, limit = 6) {
   if (!q || q.trim().length < 3) return [];
   if (env.MOCK === "1" && isBerlinTest() && berlinSearch(q).length) return berlinSearch(q);
@@ -286,10 +301,12 @@ export async function searchStops(env, q, limit = 6) {
   if (!r || !r.ok) return [];
   const list = await r.json().catch(() => []);
   const seen = new Set();
-  return (Array.isArray(list) ? list : []).filter(m => m.lat != null && m.lon != null).map(m => {
+  const out = (Array.isArray(list) ? list : []).filter(m => m.lat != null && m.lon != null).map(m => {
     const area = (m.areas || []).find(a => a.default)?.name || (m.areas || []).find(a => a.adminLevel <= 8)?.name || "";
-    return { eva: "", id: m.id || "", name: m.name, area, lat: +(+m.lat).toFixed(5), lon: +(+m.lon).toFixed(5), stop: true, ...(Array.isArray(m.modes) && m.modes.length ? { modes: m.modes.slice(0, 6) } : {}) };
-  }).filter(x => { const k = `${x.name}|${x.area}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, limit);
+    const foreign = foreignOf(m);
+    return { eva: "", id: m.id || "", name: m.name, area, lat: +(+m.lat).toFixed(5), lon: +(+m.lon).toFixed(5), stop: true, ...(Array.isArray(m.modes) && m.modes.length ? { modes: m.modes.slice(0, 6) } : {}), ...(foreign ? { foreign } : {}) };
+  }).filter(x => { const k = `${x.name}|${x.area}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  return deFirst(out).slice(0, limit);
 }
 
 // ---------- Abfahrten und Fahrtverlauf an beliebigen Haltestellen (Transitous/MOTIS) ----------
@@ -392,13 +409,15 @@ export async function searchPlaces(env, q, limit = 8) {
   const [r, vbb] = await Promise.all([geoFetch(env, `/api/v1/geocode?${qs}`), vbbPlaces(env, q).catch(() => [])]);
   const list = r?.ok ? await r.json().catch(() => []) : [], seen = new Set();
   // Orte (POIs wie „Mall of Berlin“) vom VBB zuerst, dann Transitous (Haltestellen, Adressen), dann VBB-Adressen als Ergänzung
-  return [...vbb.filter(x => x.poi), ...(Array.isArray(list) ? list : []).filter(m => m.lat != null && m.lon != null).map(m => {
+  const all = [...vbb.filter(x => x.poi), ...(Array.isArray(list) ? list : []).filter(m => m.lat != null && m.lon != null).map(m => {
     const area = (m.areas || []).find(a => a.default)?.name || (m.areas || []).find(a => a.adminLevel <= 8)?.name || "";
     const name = m.type === "ADDRESS" && m.street ? `${m.street}${m.houseNumber ? ` ${m.houseNumber}` : ""}` : m.name;
     // Straße ohne Hausnummer: die App fragt danach (sonst landet der Punkt irgendwo in der Straße)
     const needNum = m.type === "ADDRESS" && !!m.street && !m.houseNumber;
-    return { eva: "", name, area, lat: +(+m.lat).toFixed(5), lon: +(+m.lon).toFixed(5), ...(m.type === "STOP" ? { stop: true, id: m.id || "" } : { addr: true, ...(needNum ? { needNum: true, street: m.street } : {}) }) };
-  }), ...vbb.filter(x => !x.poi)].filter(x => { const k = `${x.name.toLowerCase()}|${x.area.toLowerCase()}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, limit);
+    const foreign = foreignOf(m);
+    return { eva: "", name, area, lat: +(+m.lat).toFixed(5), lon: +(+m.lon).toFixed(5), ...(m.type === "STOP" ? { stop: true, id: m.id || "" } : { addr: true, ...(needNum ? { needNum: true, street: m.street } : {}) }), ...(foreign ? { foreign } : {}) };
+  }), ...vbb.filter(x => !x.poi)].filter(x => { const k = `${x.name.toLowerCase()}|${x.area.toLowerCase()}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  return deFirst(all).slice(0, limit);
 }
 
 // ---------- Bausteine: andere Fahrten für genau eine Teilstrecke (Fahrt ändern) ----------

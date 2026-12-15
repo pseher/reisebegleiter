@@ -2541,8 +2541,9 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
         { k: "stn", t: "Bahnhöfe (S-Bahn und Züge)", c: "Bahnhöfe", w: n => (n === 1 ? "weiterer Bahnhof" : "weitere Bahnhöfe"), icon: "train", ix: res.map((_, i) => i).filter(i => !res[i].stop) },
         { k: "stp", t: "Haltestellen (Bus, Tram, U-Bahn)", c: "Haltestellen", w: n => (n === 1 ? "weitere Haltestelle" : "weitere Haltestellen"), icon: "bus", ix: res.map((_, i) => i).filter(i => res[i].stop) },
         { k: "adr", t: "Adressen und Orte", c: "Orte", w: n => (n === 1 ? "weiterer Ort" : "weitere Orte"), icon: "pin", ix: ad.map((_, i) => i) }].filter(g => g.ix.length);
-      const subS = st => (st.stop ? `${modeWord(st.modes) || "Haltestelle"}${st.area ? ` · ${st.area}` : ""}` : "Bahnhof");
-      const subA = x => `${x.poi ? "Ort" : x.needNum ? "Straße – Hausnummer folgt" : "Adresse"}${x.area ? ` · ${x.area}` : ""}`;
+      const where = x => (x.area && x.foreign ? ` · ${x.area} (${x.foreign})` : x.area ? ` · ${x.area}` : x.foreign ? ` · ${x.foreign}` : "");   // Ausland mit Land
+      const subS = st => (st.stop ? `${modeWord(st.modes) || "Haltestelle"}${where(st)}` : "Bahnhof");
+      const subA = x => `${x.poi ? "Ort" : x.needNum ? "Straße – Hausnummer folgt" : "Adresse"}${where(x)}`;
       const rowOf = (g, i) => g.k === "adr" ? row(`data-padr="${i}"`, ic("pin"), ad[i].name, subA(ad[i])) : row(`data-pres="${i}"`, ic(stopIcon(res[i])), res[i].name, subS(res[i]));
       const many = G.length > 1, shown = filter === "all" ? G : G.filter(g => g.k === filter);
       const tabs = many ? `<div class="pk-tabs" role="group" aria-label="Treffer filtern"><button data-pkf="all" aria-pressed="${filter === "all"}">Alle</button>${G.map(g => `<button data-pkf="${g.k}" aria-pressed="${filter === g.k}">${ic(g.icon, "i-in")}${g.c} <b>${g.ix.length}</b></button>`).join("")}</div>` : "";
