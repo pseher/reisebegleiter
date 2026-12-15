@@ -1022,3 +1022,7 @@ div.ch-b { cursor: default; }
 .pk-tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .pk-tabs button[aria-pressed="true"] b { color: inherit; }
 .pk-more { display: block; margin: 4px 4px 0; padding: 8px 0; }
+
+/* Fußweg-Entfernung: dezent hervorgehoben */
+.m-tag { display: inline-block; padding: 0 6px; border-radius: 8px; background: var(--line); color: var(--ink); font-weight: 600; font-size: .92em; white-space: nowrap; }
+.pk-tx small.pk-walk { display: flex; align-items: center; gap: 4px; margin-top: 2px; color: var(--ink); font-weight: 600; }

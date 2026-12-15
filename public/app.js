@@ -2551,6 +2551,13 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
       body.querySelectorAll("[data-pkf]").forEach(b => b.onclick = () => { found(res, ad, b.dataset.pkf, open); body.scrollTop = 0; });
       body.querySelectorAll("[data-pkmore]").forEach(b => b.onclick = () => found(res, ad, filter, { ...open, [b.dataset.pkmore]: true }));
       body.querySelectorAll("[data-pres]").forEach(b => b.onclick = () => { const st = res[+b.dataset.pres]; rememberStop(st); close({ kind: "stop", st }); });
+      // Orte: Fußweg von der nächsten Haltestelle nachladen (ein Abruf je Ort, gemerkt) – die Liste steht sofort, die Meter kommen dazu
+      body.querySelectorAll("[data-padr]").forEach(b => { const x = ad[+b.dataset.padr]; if (x?.lat == null) return;
+        const put = n => { if (!n || !b.isConnected || b.querySelector(".pk-walk")) return;
+          b.querySelector(".pk-tx").insertAdjacentHTML("beforeend", `<small class="pk-walk">${ic("walk", "i-in")}ca. ${walkM(n.dist * 1.3).slice(6, -1)} zu Fuß ab ${esc(cleanStop(n.name))}</small>`); };
+        const k = `${(+x.lat).toFixed(4)},${(+x.lon).toFixed(4)}`;
+        if (NEAR.has(k)) return put(NEAR.get(k));
+        api(`/api/stations/near?lat=${x.lat}&lon=${x.lon}&stops=1`).then(a => { const n = (a || []).find(y => y.dist != null && y.dist < 1500) || null; NEAR.set(k, n); put(n); }).catch(() => {}); });
       body.querySelectorAll("[data-padr]").forEach(b => b.onclick = async () => { const h = await withHouseNo(ad[+b.dataset.padr]); if (!h) return; const st = { eva: "", name: h.name, area: h.area || "", lat: h.lat, lon: h.lon, addr: true }; rememberStop(st); close({ kind: "stop", st }); });
     }
     function near() {
@@ -2755,7 +2762,7 @@ function connList(list) {
     return `<li><button data-c="${i}" class="${mine || cur ? "fav-hit" : ""}">${cur ? `<span class="small fav-tag">● Deine bisherige Fahrt</span>` : mine ? `<span class="small fav-tag">${ic("star", "i-in")} Deine übliche Verbindung</span>` : ""}<div class="train" style="grid-template-columns:1fr auto">
       <span class="t">${hm(bigDep)}${!ph || ph === "none" ? dTag(late) : ""} → ${hm(bigArr)}${!ph || ph === "none" ? dTag(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
       <span class="pl">${dur(bigMins)}</span>
-      ${wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß${walkM(c.walkStartM)}, ${esc(L[0].label)} ab ${hm(dep)}` : ""}${wE ? ` · an Haltestelle ${hm(lastL.to.plan)}, dann ${wE} Min. zu Fuß${walkM(c.walkEndM)}` : ""}</span>` : ""}
+      ${wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß${mTag(c.walkStartM)}, ${esc(L[0].label)} ab ${hm(dep)}` : ""}${wE ? ` · an Haltestelle ${hm(lastL.to.plan)}, dann ${wE} Min. zu Fuß${mTag(c.walkEndM)}` : ""}</span>` : ""}
       <span class="d" style="grid-column:1/3">${nT ? `${nT} Umstieg${nT > 1 ? "e" : ""} · ` : "direkt · "}${labels.join(" → ")}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>
       ${sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}${real.length > 1 ? ` <span class="muted">(knappster)</span>` : ""}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
@@ -3448,6 +3455,8 @@ async function withHouseNo(x) {
   } catch {}
   return { ...x, name: `${x.street || x.name} ${n}`, needNum: false };
 }
+const mTag = m => { const t = walkM(m); return t ? ` <span class="m-tag">${t.slice(2, -1)}</span>` : ""; };   // „ca. 400 m“ als dezentes Etikett
+const NEAR = new Map();   // Suche: nächste Haltestelle je Ort (Koordinate → {name, dist})
 // Fußweg-Entfernung als Zusatz: „ (ca. 400 m)“ – unter 1 km auf 50 m gerundet
 const walkM = m => !m || m < 30 ? "" : ` (ca. ${m < 1000 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`})`;
 // Tür zu Tür: Fußweg von der Startadresse zur ersten Haltestelle und von der letzten Haltestelle zur Zieladresse mitnehmen (wie withDoors im Server)
