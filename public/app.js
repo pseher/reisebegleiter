@@ -2749,7 +2749,7 @@ function connList(list) {
   if (!list.length) return `<p class="muted">Keine Verbindung gefunden.</p><button class="btn sec" id="otherTime">Andere Zeit wählen</button>`;
   const own = W?.editId ? W.minT : MINT, R = W?.editId && W.ref, K = keepInfo(), ph = keepPhase();
   const same = (a, b) => String(a || "").replace(/\s/g, "").toUpperCase() === String(b || "").replace(/\s/g, "").toUpperCase();
-  return `<ul class="list">${list.map((c, i) => {
+  return `${W?.connsCut ? `<p class="small muted" style="margin:4px 2px 8px">${W.connsCut === 1 ? "1 Verbindung fällt" : `${W.connsCut} Verbindungen fallen`} laut Live-Daten aus – nicht angezeigt.</p>` : ""}<ul class="list">${list.map((c, i) => {
     // Überall Fahrplanzeiten (wie bei „Passt das so?“ und in der Fahrt) – Verspätungen stehen extra darunter
     const L = c.legs, first = L[0], lastL = L[L.length - 1], dep = first.from.plan;
     const late = Math.round((Date.parse(first.from.rt || c.dep || first.from.plan) - Date.parse(first.from.plan)) / MIN), arrLate = Math.round((Date.parse(lastL.to.rt || lastL.to.plan) - Date.parse(lastL.to.plan)) / MIN);
@@ -2783,6 +2783,7 @@ function connList(list) {
       <span class="pl">${dur(bigMins)}</span>
       ${wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß${mTag(c.walkStartM)}, ${esc(L[0].label)} ab ${hm(dep)}` : ""}${wE ? ` · an Haltestelle ${hm(lastL.to.plan)}, dann ${wE} Min. zu Fuß${mTag(c.walkEndM)}` : ""}</span>` : ""}
       <span class="d" style="grid-column:1/3">${nT ? `${nT} Umstieg${nT > 1 ? "e" : ""} · ` : "direkt · "}${labels.join(" → ")}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>
+      ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
       ${sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}${real.length > 1 ? ` <span class="muted">(knappster)</span>` : ""}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
       ${band}
@@ -3149,6 +3150,8 @@ function renderWizard() {
             .sort((a, b) => Date.parse(a.legs[0].from.plan) - Date.parse(b.legs[0].from.plan)); }
         else if (ph === "post") { const k = s => String(s || "").replace(/\s/g, "").toUpperCase(), sit = x => k(x.legs[0].label) === k(K.last.label);
           c = c.filter(x => sit(x) || Date.parse(x.legs[0].from.plan) >= K.earliest - MIN).sort((a, b) => (sit(b) - sit(a)) || (Date.parse(a.legs[0].from.plan) - Date.parse(b.legs[0].from.plan))); }   // im festen Zug sitzen bleiben zuerst, sonst erst nach Ankunft + Umstiegszeit
+        // laut Live-Daten ausgefallen (Server hat geprüft): gar nicht erst anbieten – nur kurz sagen, dass es sie gab
+        W.connsCut = c.filter(x => x.cancelled).length; c = c.filter(x => !x.cancelled);
         W.conns = W.fav ? [...c.filter(x => sameTrains(x, W.fav)), ...c.filter(x => !sameTrains(x, W.fav))] : c; W.error = ""; W.connErr = false; }).catch(e => { W.conns = []; W.connErr = true; W.error = e.message; }).then(render);
     const ec = document.getElementById("earlierC");
     if (ec && ph === "pre") ec.onclick = () => { const a = Math.min(...W.conns.map(c => Date.parse(c.legs[c.legs.length - 1].to.plan))), d = Math.min(...W.conns.map(c => Date.parse(c.legs[0].from.plan)));

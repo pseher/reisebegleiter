@@ -10,7 +10,8 @@ import { answer as helpAnswer, mailOwner } from "./help.js";
 import { healthCheck, importReport, opsState } from "./transit.js";
 import { board, findJourney, isoBerlin, rawBoard, normalize, WINDOW_MIN } from "./openboards.js";
 import { evaluate, changesFV, isFV } from "./engine.js";
-import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt } from "./monitor.js";
+import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts } from "./monitor.js";
+import { budgetLeft } from "./budget.js";
 import { sos } from "./sos.js";
 import { vapid, b64u } from "./push.js";
 import { routineView, berlinDate, wallTime, offReason, leadOf } from "./routines.js";
@@ -74,6 +75,21 @@ const cleanName = s => String(s || "").replace(/[<>]/g, "").trim().slice(0, 40);
 
 // Fehlende Koordinaten von DB-Bahnhöfen aus der Stationsliste ergänzen (auch für ältere Reisen)
 const withCoords = s => { if (s.lat != null || !s.eva) return s; const b = byEva(s.eva); return b ? { ...s, lat: b.lat, lon: b.lon } : s; };
+// Suchergebnisse live prüfen, bevor man eine wählt: Die Verbindungssuche kennt Ausfälle oft nicht (15.12.: S 2 ab Buch
+// „fällt aus“ erst nach dem Anlegen). Was in den nächsten 2 Std. abfährt, wird mit denselben Live-Daten geprüft wie die Überwachung.
+// Ausgefallene (auch „kommt nicht bis zum Umstieg“) bekommen cancelled; geplatzte Umstiege liveBad – die App zeigt beides nicht als gute Wahl.
+async function liveCheck(env, list, now = Date.now()) {
+  const near = (list || []).filter(c => !c.flix && c.legs?.length && Date.parse(c.legs[0].from.plan) - now < 2 * 3600e3 && Date.parse(c.legs[c.legs.length - 1].to.plan) > now);
+  if (!near.length || budgetLeft() < 40) return list;
+  const alts = near.map(c => ({ c, legs: c.legs, depPlan: c.legs[0].from.plan, dep: c.legs[0].from.rt || c.legs[0].from.plan, arr: c.legs[c.legs.length - 1].to.rt || c.legs[c.legs.length - 1].to.plan }));
+  await watchAlts(env, alts, now, 0).catch(e => console.log("Suche live:", e.message));
+  for (const a of alts) { const w = a.watch; if (!w) continue;
+    w.legs?.forEach((x, i) => { if (x.c && a.c.legs[i]) a.c.legs[i].cancelled = true; });
+    if (w.cancelled) { a.c.cancelled = true; count("conn_cut"); }
+    else if (w.minGap != null && w.minGap < 1) { a.c.liveBad = `Umstieg ${w.point?.at ? `in ${w.point.at} ` : ""}klappt laut Live-Daten nicht`; count("conn_bad"); } }
+  return list;
+}
+
 // Anzeige-Daten einer Reise
 function view(trip, now = Date.now()) {
   trip = { ...trip, legs: trip.legs.map(l => ({ ...l, from: withCoords(l.from), to: withCoords(l.to) })) };
@@ -481,8 +497,19 @@ async function api(req, env, url) {
     if (!from || !to) return fail(400, "Start oder Ziel fehlt");
     const t = Date.parse((url.searchParams.get("time") || "").replace(" ", "+")) || Date.now();
     const regional = url.searchParams.get("regional") === "1";   // nur Nahverkehr (Deutschlandticket)
-    return json(await connections(env, from, to, t, +url.searchParams.get("min") || 0, url.searchParams.get("arrive") === "1", { regional, flix: true })   // Flixtrain markiert mitliefern – die App blendet sie aus und gibt nur einen Hinweis, wenn sie besser wären
-      .catch(e => { if (!regional) throw e; return connections(env, from, to, t, +url.searchParams.get("min") || 0, url.searchParams.get("arrive") === "1", { regional: true, noModes: true, flix: true }); }));
+    const list = await connections(env, from, to, t, +url.searchParams.get("min") || 0, url.searchParams.get("arrive") === "1", { regional, flix: true })   // Flixtrain markiert mitliefern – die App blendet sie aus und gibt nur einen Hinweis, wenn sie besser wären
+      .catch(e => { if (!regional) throw e; return connections(env, from, to, t, +url.searchParams.get("min") || 0, url.searchParams.get("arrive") === "1", { regional: true, noModes: true, flix: true }); });
+    await liveCheck(env, list);
+    // fast alles fällt laut Live-Daten aus (z. B. Strecke gesperrt): gezielt ohne die betroffene Linie weitersuchen
+    const okN = list.filter(c => !c.cancelled && !c.flix).length, cutL = list.flatMap(c => c.legs).find(l => l.cancelled);
+    if (okN < 2 && cutL) {
+      const more = await connections(env, from, to, t, +url.searchParams.get("min") || 0, url.searchParams.get("arrive") === "1", { regional, avoid: { label: cutL.label, mode: cutL.mode } }).catch(() => []);
+      await liveCheck(env, more);
+      const key = c => c.legs.map(l => `${l.label}@${l.from.plan}`).join("|"), have = new Set(list.map(key));
+      list.push(...more.filter(c => !have.has(key(c))));
+      list.sort((x, y) => Date.parse(x.legs[0].from.plan) - Date.parse(y.legs[0].from.plan));
+    }
+    return json(list);
   }
   // Gewählte Verbindung → Teilstrecken mit DB-Fahrtkennungen
   if (p === "/api/resolve" && method === "POST") {
