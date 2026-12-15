@@ -102,7 +102,9 @@ function view(trip, now = Date.now()) {
     .map(a => ({ ...a, zb: hasFV && changesFV(trip.legs, a.legs || []) })) } : null;
   const stuck = st.stuck && now - st.stuck.at < 3 * 3600e3 ? { home: st.stuck.home || [], at: iso(st.stuck.at) } : null;
   const him = (st.him?.list || []).filter(x => trip.legs[x.i] && Date.parse(trip.legs[x.i].to.plan) > now - 10 * MIN).map(x => ({ ...x, label: trip.legs[x.i].label }));
-  return { id: trip.id, stuck, him, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, canFirst, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(zv.arr.plan + zw), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
+  // Strecke wieder frei, alter Weg schneller (Prüflauf hat es festgestellt): Angebot „Zurück zum alten Weg“ – nur kurz gültig
+  const back = st.back && (canUndo || canFirst) && now - st.back.at < 20 * 60e3 ? { via: st.back.via, arr: st.back.arr, cur: st.back.cur } : null;
+  return { id: trip.id, back, stuck, him, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, canFirst, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(zv.arr.plan + zw), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
     status: v.status, phase: v.phase, title: v.title, sub: v.sub, next: v.next ? { ...v.next, at: iso(v.next.at), plan: iso(v.next.plan), depAt: iso(v.next.depAt), ...(v.next.leave ? { leave: iso(v.next.leave) } : {}), then: v.next.then ? { ...v.next.then, at: iso(v.next.then.at) } : null } : null, zbLifted: v.zbLifted, zbWhy: v.zbWhy, finalDelay: v.finalDelay, current: v.current,
     legs: v.legs.map(l => ({ ...l, dep: { ...l.dep, plan: iso(l.dep.plan), rt: iso(l.dep.rt) }, arr: { ...l.arr, plan: iso(l.arr.plan), rt: iso(l.arr.rt) } })),
     transfers: v.transfers.map((t, k) => ({ ...t, arrRt: iso(t.arrRt), depRt: iso(t.depRt), alt: (st.alt?.[k] || []).map(a => ({ ...a, zb: altZb(a, k) })), altChecked: !!st.altAt?.[k] })) };
@@ -311,6 +313,9 @@ async function api(req, env, url) {
     // Vorschau-Dienste, Suchmaschinen und Testautomaten legen keine Konten an
     if (/bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|whatsapp|telegram/i.test(req.headers.get("User-Agent") || "")) return fail(403, "Kein Konto für automatische Aufrufe");
     if (!(await db.guard(env, `reg-ip:${(await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12)}`, 3600, 200))) return fail(429, "Gerade zu viele neue Geräte von diesem Anschluss. Bitte später noch einmal.");
+    // Woher kommen neue Geräte? Nur die Art des Browsers zählen (In-App-Browser von Instagram/Facebook, sonst System) – die Kennung wird nicht gespeichert
+    { const ua = req.headers.get("User-Agent") || "";
+      count(`reg_${/Instagram/i.test(ua) ? "ig" : /FBAN|FBAV|FB_IAB/i.test(ua) ? "fb" : /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Android/i.test(ua) ? "android" : "pc"}`); }
     const token = b64u(crypto.getRandomValues(new Uint8Array(24)));
     const b = await jsonBody(req);
     const acc = await db.insert(env, "rb_accounts", { favs: [] });
@@ -1269,7 +1274,7 @@ async function adminStats(req, env) {
 // „Frühestens los“: die bei der Suche gewählte Abfahrtszeit – Plan B schlägt nichts vor, das früher losfährt
 // (höchstens 12 Std. vor und nicht nach der ersten Abfahrt; sonst ignoriert)
 // Seiten für die Zählung: feste Namen, Ratgeber zusammengefasst – nichts Freies speichern
-const FUNNEL = new Set(["open", "demo", "demo_end", "search", "pick", "trip", "push", "install"]);
+const FUNNEL = new Set(["open", "demo", "demo_end", "search", "pick", "trip", "push", "install", "push_ask", "push_no", "push_quiet", "push_skip"]);
 function hitKey(path) {
   const p = String(path || "").toLowerCase().replace(/\.html$/, "").replace(/\/+$/, "") || "/";
   if (p === "/" || p === "/index") return "start";

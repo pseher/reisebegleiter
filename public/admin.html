@@ -101,15 +101,21 @@
             return wk("Seitenaufrufe", ["pv"], `Heute: ${num(S(inDays(0.999, 0).filter(x => berlin(Date.parse(x.hour)) === today), "pv"))}. ${top || "Wird seit 03.12. gezählt."} – ohne Cookies, Suchmaschinen nicht mitgezählt.`); })()}
           ${kpi("Gerade aktiv", num(o.active_1h), "Geräte, die in der letzten Stunde geöffnet wurden.")}
           ${kpi("Aktiv heute / 7 / 30 Tage", `${num(o.active_24h)} · ${num(o.devices_7d)} · ${num(o.active_30d)}`, `Geräte. In 7 Tagen waren ${num(o.acc_active_7d)} Konten aktiv.`)}
-          ${kpi("Neu", `${num(o.devices_new_7d)} · ${num(o.devices_new_30d)}`, "neue Geräte in 7 bzw. 30 Tagen")}
+          ${kpi("Neu", `${num((o.devices_new_7d || 0) - (o.devices_short_7d || 0))} · ${num((o.devices_new_30d || 0) - (o.devices_short_30d || 0))}`, `neue Geräte in 7 bzw. 30 Tagen, die die App wirklich geladen haben. Dazu ${num(o.devices_short_7d || 0)} · ${num(o.devices_short_30d || 0)} nur kurz geöffnet (Link-Vorschau oder sofort zu).`)}
           ${kpi("Bleiben dabei", o.ret_base ? pct(o.ret_kept, o.ret_base) : "–", o.ret_base ? `Von ${o.ret_base} Geräten, die vor 1–2 Wochen neu waren, nutzen ${o.ret_kept} die App eine Woche später noch.` : "Zeigt sich, sobald Geräte älter als eine Woche sind.")}
           ${kpi("Als App installiert", o.active_30d ? pct(o.app, o.active_30d) : "–", `${num(o.app)} der in 30 Tagen aktiven Geräte nutzen sie vom Startbildschirm (wird ab jetzt erfasst).`)}
           ${kpi("Mitteilungen erlaubt", o.devices ? pct(o.push, o.devices) : "–", `${num(o.push)} Geräte bekommen Warnungen aufs Handy.`)}
         </div>
         ${(() => { const F = [["open", "zum ersten Mal geöffnet"], ["demo", "Beispiel gestartet"], ["demo_end", "Beispiel bis zum Ende"], ["search", "Verbindung gesucht"], ["pick", "„Passt das so?“ erreicht"], ["trip", "erste Fahrt angelegt"], ["push", "Mitteilungen erlaubt"], ["install", "als App installiert"]];
+          const P = [["push_ask", "Browser hat gefragt"], ["push", "erlaubt"], ["push_no", "abgelehnt"], ["push_quiet", "ohne Antwort (z. B. nur leise Glocke)"], ["push_skip", "Häkchen weg / „Jetzt nicht“"]];
+          const R = [["reg_ig", "Instagram-Browser"], ["reg_fb", "Facebook-Browser"], ["reg_android", "Android"], ["reg_ios", "iPhone/iPad"], ["reg_pc", "Computer"]];
           const n = F.map(([k]) => S(W, "f_" + k)), b = n[0] || 0;
           return `<h3 class="sec-h">Weg zur ersten Fahrt (7 Tage)</h3><p class="sec-sub">Wie viele Geräte einen Schritt zum ersten Mal erreicht haben – je Gerät nur einmal, ohne Personenbezug. Wird seit 14.12. gezählt.</p>
-          <div class="card flat wrap"><table><tr><th>Schritt</th><th>Geräte</th><th>vom Öffnen</th></tr>${F.map(([, t], i) => `<tr><td>${t}</td><td>${num(n[i])}</td><td>${b ? pct(n[i], b) : "–"}</td></tr>`).join("")}</table></div>`; })()}
+          <div class="card flat wrap"><table><tr><th>Schritt</th><th>Geräte</th><th>vom Öffnen</th></tr>${F.map(([, t], i) => `<tr><td>${t}</td><td>${num(n[i])}</td><td>${b ? pct(n[i], b) : "–"}</td></tr>`).join("")}</table></div>
+          <h3 class="sec-h">Mitteilungen: was bei der Frage passiert (7 Tage)</h3><p class="sec-sub">Je Gerät nur einmal. Seit 15.12.</p>
+          <div class="card flat wrap"><table><tr><th>Ergebnis</th><th>Geräte</th></tr>${P.map(([k, t]) => `<tr><td>${t}</td><td>${num(S(W, "f_" + k))}</td></tr>`).join("")}</table></div>
+          <h3 class="sec-h">Neue Geräte nach Herkunft (7 Tage)</h3><p class="sec-sub">Nur die Art des Browsers beim ersten Öffnen. Seit 15.12.</p>
+          <div class="card flat wrap"><table><tr><th>Browser</th><th>Geräte</th></tr>${R.map(([k, t]) => `<tr><td>${t}</td><td>${num(S(W, k))}</td></tr>`).join("")}</table></div>`; })()}
         <h3 class="sec-h">Geräte und Browser (aktiv in 30 Tagen)</h3><p class="sec-sub">Nur grob: System und Browser. Browser und „Mitteilungen möglich“ werden seit 25.11. erfasst (beim nächsten Öffnen).</p>
         <div class="card flat wrap"><table><tr><th>System</th><th>Browser</th><th>Geräte</th><th>als App</th><th>Mitteilungen möglich</th><th>an</th></tr>
           ${(o.kinds || []).map(k => `<tr><td>${esc(k.os)}</td><td>${esc(k.browser === "?" ? "nicht erfasst" : k.browser === "unbekannt" ? "anderer Browser" : k.browser)}</td><td>${k.n}</td><td>${k.app || ""}</td><td>${k.can_push || ""}</td><td>${k.push || ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">Noch keine Daten</td></tr>`}</table></div>

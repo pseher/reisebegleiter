@@ -1720,7 +1720,11 @@ function renderTrip(t, many) {
     ${t.win?.picked ? windowCard(t) : ""}
     ${t.canUndo || t.canFirst ? `<div class="banner info small row undo-box" style="align-items:center"><span style="flex:3">Du fährst jetzt mit ${esc(t.legs.map(l => nice(l)).join(" → "))}.${t.ticket === "spar" && !t.zbLifted && t.undoZb ? " Achtung: Dein Sparpreis gilt hier evtl. nicht, solange die Zugbindung nicht aufgehoben ist." : ""}</span><span style="flex:0 0 auto;display:flex;flex-direction:column;gap:6px">${t.canUndo ? `<button class="chip" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>` : ""}${t.canFirst ? `<button class="chip" data-undo="${t.id}" data-first="1">Zum ursprünglichen Plan</button>` : ""}</span></div>` : ""}
     ${t.rnote ? `<div class="banner info small">${ic("repeat", "i-in")} ${esc(t.rnote)}</div>` : ""}
+    ${t.back && t.follow !== true ? `<section class="card rec-now s-OK"><div class="k">Strecke wieder frei</div>
+      <div>Über <b>${esc(t.back.via)}</b> bist du ca. <b>${hm(t.back.arr)}</b> da statt ${hm(t.back.cur)}.</div>
+      <div class="row cmp-act"><button class="btn" data-undo="${t.id}" data-first="1" data-back="1">Zurück zum alten Weg</button></div></section>` : ""}
     ${t.follow === true || SK ? "" : (() => { const r = recNow(t); return r ? recCard(t, r) : nextCard(t.next, t); })()}
+    ${pushOffBox(t)}
     ${SK ? "" : himCard(t)}
     ${fbTripCard(t)}
     ${t.phase === "before" && !["RISK", "LOST"].includes(t.status) ? retCard(RET?.tripId === t.id) : ""}
@@ -2228,7 +2232,7 @@ function bindCommon() {
   });
   $app.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => {
     const first = b.dataset.first === "1";
-    if (!confirm(first ? "Zurück zur ursprünglichen Verbindung? Alle Wechsel dazwischen werden verworfen." : "Den letzten Wechsel zurücknehmen?")) return;
+    if (!confirm(b.dataset.back ? "Zurück zum alten Weg?" : first ? "Zurück zur ursprünglichen Verbindung? Alle Wechsel dazwischen werden verworfen." : "Den letzten Wechsel zurücknehmen?")) return;
     b.disabled = true;
     const ok = await api(`/api/trips/${b.dataset.undo}/undo`, { method: "POST", body: first ? { first: true } : {} }).then(() => true).catch(e => (alert(e.message), false));
     if (ok) flash = first ? "Dein ursprünglicher Plan gilt wieder." : "Der vorherige Plan gilt wieder.";
@@ -2236,6 +2240,9 @@ function bindCommon() {
   });
   const p = document.getElementById("pushOn");
   if (p) p.onclick = () => enablePush().then(render).catch(e => alert(e.message));
+  $app.querySelectorAll("[data-pushfix]").forEach(b => b.onclick = () => b.dataset.pushfix === "blocked"
+    ? alert(`Mitteilungen sind blockiert\n\nSo schaltest du sie ein: ${unblockHow()}`)
+    : enablePush().then(() => { flash = "Warnungen sind an – ich melde mich, wenn etwas nicht klappt."; render(); }).catch(e => alert(e.message)));
 }
 
 // ---------- Reise anlegen (Assistent) ----------
@@ -3297,7 +3304,7 @@ function renderWizard() {
       render(); });
     document.getElementById("pushTick")?.addEventListener("change", e => { W.pushNo = !e.target.checked; });
     document.getElementById("done").onclick = () => {
-      if (!W.editId && !W.pushNo && document.getElementById("pushTick")) W.pushAsk = Notification.requestPermission().catch(() => "default");   // im selben Tipp fragen (sonst blockt der Browser)
+      if (!W.editId && document.getElementById("pushTick")) { if (W.pushNo) funnel("push_skip"); else W.pushAsk = askPerm(); }   // im selben Tipp fragen (sonst blockt der Browser)
       if (W.editId) return saveTrip(W.editTicket);
       if (W.regIntent && !W.regPreset && !W.reg) { W.step = "regular"; render(); } else toTicket(); };
     if (document.getElementById("more")) document.getElementById("more").onclick = () => { const l = W.legs[n - 1]; W.station = { eva: l.to.eva, name: l.to.name, lat: l.to.lat, lon: l.to.lon }; W.from = Date.parse(l.to.plan); W.list = null; W.step = "trains"; render(); };
@@ -3594,7 +3601,7 @@ async function askPush() {
   const notNow = () => { try { localStorage.setItem("rb_later_pushask", String(Date.now() + LATER_MS)); } catch {} };
   if (ps === "off") {
     const ok = await ask("Soll ich dir Bescheid geben?\n\nFällt etwas aus, verspätet sich oder wird ein Umstieg knapp, schicke ich dir eine Mitteilung aufs Handy. Du kannst das jederzeit wieder ausschalten.", { ok: "Ja, gern", cancel: "Jetzt nicht" });
-    if (!ok) return notNow();
+    if (!ok) { funnel("push_skip"); return notNow(); }
     try { await enablePush(); flash = "Mitteilungen sind an – ich melde mich, wenn etwas nicht klappt."; } catch (e) { notNow(); alert(`Mitteilungen gehen gerade nicht\n\n${e.message}`); }
     return render();
   }
@@ -3651,11 +3658,24 @@ function infoDlg(title, html) {
   });
 }
 const askPushSoon = () => setTimeout(() => askPush().catch(() => {}), 700);
+// Auf einer laufenden oder bald startenden Fahrt: deutlich sagen, wenn Warnungen aufs Handy aus sind – mit einem Knopf zum Einschalten
+function pushOffBox(t) {
+  if (!t || t.phase === "done" || t.follow === true || !pushHere() || !("Notification" in window)) return "";
+  const ps = pushState(); if (ps === "on") return "";
+  return `<div class="banner warnbox small row push-off" style="align-items:center;gap:10px"><span style="flex:1 1 12em">🔕 <b>Warnungen aufs Handy sind aus.</b> Klappt etwas nicht, erfährst du es nur, wenn du die App öffnest.</span>
+    <button class="btn mini" data-pushfix="${ps}">${ps === "blocked" ? "So einschalten" : "Einschalten"}</button></div>`;
+}
+// Browser nach der Erlaubnis fragen – und anonym zählen, was dabei herauskommt (abgelehnt / ohne Antwort, z. B. nur „leise“ Glocke in Chrome)
+function askPerm() {
+  funnel("push_ask");
+  return Promise.resolve(Notification.requestPermission()).then(r => { if (r === "denied") funnel("push_no"); else if (r !== "granted") funnel("push_quiet"); return r; })
+    .catch(() => { funnel("push_quiet"); return "default"; });
+}
 const unb64u = s => { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
 async function enablePush(quiet = false) {
   const cfg = await api("/api/config");
   if (!cfg.vapid) throw new Error("Mitteilungen sind auf dem Server noch nicht eingerichtet.");
-  if (await Notification.requestPermission() !== "granted") throw new Error("Ohne Erlaubnis kann ich dich unterwegs nicht benachrichtigen.");
+  if ((Notification.permission === "granted" ? "granted" : await askPerm()) !== "granted") throw new Error("Ohne Erlaubnis kann ich dich unterwegs nicht benachrichtigen.");
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(cfg.vapid) });

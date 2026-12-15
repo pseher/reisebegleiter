@@ -2,7 +2,7 @@
 // und Befunde der Testrunde (Bernd, Erika, Jule, Lena, Max, Aylin) im Berliner Testnetz (U 7, Sperre vor Mehringdamm)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stopKey, readBlock, blockedLeg, findEnds, planB, planFromHere, adopt } from "../src/monitor.js";
+import { stopKey, readBlock, blockedLeg, findEnds, planB, planFromHere, adopt, assess, undoAdopt } from "../src/monitor.js";
 import { evaluate, nextStep } from "../src/engine.js";
 import { connections } from "../src/routing.js";
 import { busLive } from "../src/buslive.js";
@@ -95,4 +95,39 @@ test("Testnetz: „Ab nächstem Halt“ zeigt Möglichkeiten (U-Bahn/Bus galten 
   assert.ok(list.every(a => a.kind !== "asplanned"), list.map(a => a.kind).join());
   assert.ok(list.every(a => !a.legs.some(l => /U ?7/.test(l.label) && /Mehringdamm|Gneisenau/.test(l.to.name))), "nichts durch die Sperre");
   globalThis.RB_MOCK_CUT = "";
+});
+
+test("Strecke wieder frei: nur Bescheid, wenn der alte Weg noch zu schaffen und spürbar schneller ist – dann zurück mit einem Tipp", async () => {
+  const { env, trip, now } = await berlinTrip();
+  const alts = await planB(env, trip, evaluate(trip, now), 0, now);
+  trip.state = { alt: { 0: alts } };
+  await adopt(env, trip, 0, 0);
+  // Sperre noch da: still
+  let r = await assess(env, trip, now + 30e3);
+  assert.ok(!r.msgs.some(m => /wieder frei/.test(m.title)));
+  // Sperre vorbei, noch in der U 7 vor Möckernbrücke: Bescheid mit Ankunftszeiten
+  globalThis.RB_MOCK_CUT = ""; trip.state.backChk = 0;
+  r = await assess(env, trip, now + 60e3);
+  const m = r.msgs.find(m => /wieder frei/.test(m.title));
+  assert.ok(m, r.msgs.map(m => m.title).join(" | "));
+  assert.match(m.body, /Über U? ?Mehringdamm bist du ca\. \d\d:\d\d da statt \d\d:\d\d/);
+  // nur einmal
+  trip.state.backChk = 0; r = await assess(env, trip, now + 90e3);
+  assert.ok(!r.msgs.some(m => /wieder frei/.test(m.title)), "nicht doppelt");
+  // zurück: alter Weg mit frischer Beobachtung, keine Sperre mehr
+  undoAdopt(trip, true);
+  assert.match(trip.legs[0].to.name, /Mehringdamm/); assert.equal(trip.obs[0].arr.c, false);
+  assert.equal(trip.state.block, undefined); assert.equal(trip.state.back, undefined);
+  assert.notEqual(evaluate(trip, now + 90e3).status, "LOST");
+});
+
+test("Strecke wieder frei, aber schon ausgestiegen: kein Hinweis", async () => {
+  const { env, trip, now } = await berlinTrip();
+  const alts = await planB(env, trip, evaluate(trip, now), 0, now);
+  trip.state = { alt: { 0: alts } };
+  await adopt(env, trip, 0, 0);
+  globalThis.RB_MOCK_CUT = "";
+  const off = Date.parse(trip.legs[0].to.plan) + 2 * MIN;   // schon in Möckernbrücke raus
+  const r = await assess(env, trip, off);
+  assert.ok(!r.msgs.some(m => /wieder frei/.test(m.title)));
 });

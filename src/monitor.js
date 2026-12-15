@@ -529,6 +529,29 @@ export async function findEnds(env, trip, now) {
   }
 }
 
+// Nach einem Wechsel wegen einer Sperrung: ist die Strecke wieder frei und der alte Weg noch zu schaffen – und spürbar schneller?
+// Nur dann einmal Bescheid geben (mit „Zurück zum alten Weg“). Sonst still. Prüft höchstens alle 4 Min., solange du noch im selben Zug sitzt.
+async function backCheck(env, trip, v, st, now) {
+  const b = st.block, snap = st.first?.legs?.length ? st.first : st.undo;
+  if (!b || b.k == null || !snap?.legs?.length || now - (b.t || 0) > 3 * 3600e3 || st.back) return null;
+  if (now - (st.backChk || 0) < 4 * MIN || budgetLeft() < 30) return null;
+  st.backChk = now;
+  const k = b.k, ol = snap.legs[k], ci = Math.max(0, v.current), cur = trip.legs[ci];
+  // noch im Zug, der früher zum alten Umstieg gefahren wäre, und noch nicht an deinem neuen Ausstieg
+  if (!ol || !cur || !((ol.tid && cur.tid === ol.tid) || cur.label === ol.label) || now > v.legs[ci].arr.rt - MIN) return null;
+  const fresh = await busLive(env, ol, now, new Map(), snap.obs?.[k] || {}).catch(() => null);
+  if (!fresh?.arr || fresh.arr.c || !fresh.arr.live) return null;   // Ankunft am alten Umstieg wieder da – und live bestätigt
+  const okObs = { ...(snap.obs?.[k] || {}), ...(fresh.dep ? { dep: fresh.dep } : {}), arr: fresh.arr }; delete okObs.end;
+  const ov = evaluate({ ...trip, legs: snap.legs, obs: snap.legs.map((_, i) => (i === k ? okObs : snap.obs?.[i] || {})), state: {} }, now);
+  if (ov.transfers.some(t => t.status === "LOST" || t.status === "RISK")) return null;
+  const oldArr = ov.legs[ov.legs.length - 1].arr.rt, curArr = v.legs[v.legs.length - 1].arr.rt;
+  if (oldArr > curArr - 5 * MIN) return null;   // bringt nichts Spürbares
+  const via = String(ol.to.name || "").replace(/^(S\+U|S|U)\s+/, "").replace(/\s*\(Berlin\)$/, "");
+  st.back = { at: now, k, obs: okObs, via, arr: new Date(oldArr).toISOString(), cur: new Date(curArr).toISOString() };
+  count("back_ok");
+  return { title: `✅ Strecke wieder frei – dein alter Weg geht`, body: `Über ${via} bist du ca. ${hmB(new Date(oldArr).toISOString())} da statt ${hmB(new Date(curArr).toISOString())}. Tippe, um zurückzuwechseln.`, tag: `${trip.id}-back`, urgent: true };
+}
+
 export async function assess(env, trip, now, cache) {
   await findEnds(env, trip, now).catch(e => console.log("Teilausfall:", e.message));
   let v = evaluate(trip, now);
@@ -562,6 +585,8 @@ export async function assess(env, trip, now, cache) {
   const d0 = diff(trip, v, { ...prev, alt }, now), state = d0.state;
   // „Zug verpasst“: du kümmerst dich gerade selbst darum. (Zeitfenster: die nächste Fahrt wird automatisch überwacht, mit Meldungen)
   const msgs = prev.missed ? [] : d0.msgs;
+  const backMsg = await backCheck(env, trip, v, prev, now).catch(e => (console.log("Alter Weg:", e.message), null));
+  if (backMsg) msgs.push(backMsg);
   const endAt = Object.fromEntries((trip.obs || []).map((o, i) => [i, o?.end?.name || ""]).filter(([, n]) => n));
   trip.state = { ...prev, ...state, alt, altAt, altSt, here, endAt, status: v.status, at: now };   // übrige Merker (z. B. undo, geo, bind…) behalten
   const last = v.legs[v.legs.length - 1];
@@ -800,7 +825,7 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   const low = (obj, n) => Object.fromEntries(Object.entries(obj || {}).filter(([i]) => +String(i).replace(/\D/g, "") < n));
   const st = trip.state || {};
   const blk = blockOf({ ...trip, legs: undo.legs, obs: undo.obs, state: st }, k);   // Sperrung gilt weiter – auch für die neuen Teilstrecken
-  trip.state = { ...st, ...(blk ? { block: { ...blk, t: Date.now() } } : {}), tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, first: st0.first || undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null, him: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen
+  trip.state = { ...st, ...(blk ? { block: { ...blk, k: st.block?.k ?? k, t: Date.now() } } : {}), back: null, tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, first: st0.first || undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null, him: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen
   trip.ends_at = trip.legs[trip.legs.length - 1].to.plan;
   return trip;
 }
@@ -810,7 +835,10 @@ export function undoAdopt(trip, toFirst = false) {
   const u = toFirst && trip.state?.first?.legs?.length ? trip.state.first : trip.state?.undo;
   if (!u?.legs?.length || Date.now() - (u.at || 0) > 3 * 3600e3) throw Object.assign(new Error("Hier gibt es nichts mehr zurückzunehmen."), { user: true });
   trip.legs = u.legs; trip.obs = u.obs || [];
-  const { undo, first, ...st } = trip.state;
+  const bk = trip.state?.back;   // „Strecke wieder frei“: die frische Beobachtung des alten Zugs gleich übernehmen (sonst stünde kurz wieder die Sperre da)
+  if (toFirst && bk?.k != null && bk.obs && trip.obs[bk.k]) { trip.obs = trip.obs.map((o, i) => (i === bk.k ? bk.obs : o)); }
+  const { undo, first, ...st0 } = trip.state;
+  const st = toFirst && bk ? (({ block, back, ...r }) => r)(st0) : st0;   // zurück, weil die Strecke wieder frei ist: Sperre vergessen
   // ein Schritt zurück: der ursprüngliche Plan bleibt erreichbar, solange der jetzige nicht selbst der ursprüngliche ist
   const keepFirst = !toFirst && first?.legs?.length && first.at !== u.at ? { first } : {};
   trip.state = { ...st, ...keepFirst, tr: [], alt: {}, altAt: {}, legC: u.legC || {}, pl: u.pl || {}, rem: u.rem || {}, origArr: u.origArr || undefined, missed: u.missed || null, zbAt: u.zbAt || null, zbWhy: u.zbWhy || null, him: null };
