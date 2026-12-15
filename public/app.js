@@ -3223,7 +3223,7 @@ function renderWizard() {
       const ul = document.getElementById("res"); ul.innerHTML = `<li><div class="spinner"></div></li>`;
       navigator.geolocation.getCurrentPosition(async pos => {
         try {
-          const list = await api(`/api/stations/near?stops=1&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`);
+          const list = await api(`/api/stations/near?stops=1&wide=1&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`);
           ul.innerHTML = list.length ? (quiet ? `<li class="pk-h">In deiner Nähe</li>` : "") + list.map((x, i) => `<li><button data-ns="${i}" class="pk-row"><span class="pk-ic">${ic(stopIcon(x))}</span><span class="pk-tx"><b>${esc(cleanStop(x.name))}</b><small>${x.stop ? `${modeWord(x.modes) || "Haltestelle"} · ` : "Bahnhof · "}ca. ${x.dist < 1000 ? `${Math.round(x.dist / 10) * 10} m` : `${(x.dist / 1000).toFixed(1).replace(".", ",")} km`}</small></span></button></li>`).join("") : `<li class="muted small">Nichts in der Nähe gefunden.</li>`;
           ul.querySelectorAll("[data-ns]").forEach(b => b.onclick = () => { W.nearList = list.slice(0, 6); choose(list[+b.dataset.ns]); });
           // Kachel „Abfahrten hier“: gleich die Tafel der nächsten Haltestelle, die anderen zum Umschalten

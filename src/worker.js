@@ -439,9 +439,10 @@ async function api(req, env, url) {
   if (p === "/api/stations/near") {
     const lat = +url.searchParams.get("lat"), lon = +url.searchParams.get("lon");
     if (!(lat > 45 && lat < 56 && lon > 4 && lon < 18)) return fail(400, "Standort liegt außerhalb des Suchgebiets.");
-    const stops = url.searchParams.get("stops") === "1" ? await stopsNear(env, lat, lon).catch(() => []) : [];
+    const wide = url.searchParams.get("wide") === "1";   // „Wo steigst du ein?“: mehr Haltestellen ringsum
+    const stops = url.searchParams.get("stops") === "1" ? await stopsNear(env, lat, lon, wide).catch(() => []) : [];
     const st = env.MOCK === "1" ? [{ eva: "8011160", name: "Berlin Hbf", dist: 800 }, { eva: "8010205", name: "Leipzig Hbf", dist: 2400 }] : nearby(lat, lon);
-    return json(mergeNear([...stops, ...st].sort((a, b) => a.dist - b.dist)).slice(0, 6));
+    return json(mergeNear([...stops, ...st].sort((a, b) => a.dist - b.dist)).slice(0, wide ? 10 : 6));
   }
 
   // Haltestellen ohne DB-Nummer: Abfahrten und Fahrtverlauf über Transitous

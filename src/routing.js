@@ -336,12 +336,15 @@ async function motisGet(env, path, params) {
 }
 const MOCK_STOP = { name: "Mommsenstraße", lat: 52.5045, lon: 13.3066 };
 // Haltestellen in der Nähe eines Standorts
-export async function stopsNear(env, lat, lon) {
+export async function stopsNear(env, lat, lon, wide = false) {
   if (env.MOCK === "1") return [{ eva: "", id: "mock_mommsen", ...MOCK_STOP, area: "Berlin", stop: true, dist: 180 }];
-  const d = await motisGet(env, "reverse-geocode", { place: `${lat},${lon}`, type: "STOP" }).catch(() => []);
-  const km = m => Math.hypot((m.lat - lat) * 111, (m.lon - lon) * 68);
-  return (Array.isArray(d) ? d : []).filter(m => m.lat != null).map(m => ({ eva: "", id: m.id || "", name: m.name, area: (m.areas || []).find(a => a.default)?.name || "",
-    lat: +m.lat, lon: +m.lon, stop: true, dist: Math.round(km(m) * 1000), ...(Array.isArray(m.modes) && m.modes.length ? { modes: m.modes.slice(0, 6) } : {}) })).filter(x => x.dist < 1500).sort((a, b) => a.dist - b.dist).slice(0, 4);
+  // Die Rückwärtssuche liefert nur die paar nächsten Halte eines Punkts: zusätzlich ~400 m in jede Richtung fragen und zusammenführen,
+  // damit z. B. die U-Bahn ein paar Straßen weiter nicht fehlt (5 Abfragen parallel, je Ort zwischengespeichert)
+  const pts = wide ? [[0, 0], [0.0036, 0], [-0.0036, 0], [0, 0.0059], [0, -0.0059]] : [[0, 0]];
+  const all = (await Promise.all(pts.map(([a, b]) => motisGet(env, "reverse-geocode", { place: `${(lat + a).toFixed(5)},${(lon + b).toFixed(5)}`, type: "STOP" }).catch(() => [])))).flatMap(d => (Array.isArray(d) ? d : []));
+  const km = m => Math.hypot((m.lat - lat) * 111, (m.lon - lon) * 68), seen = new Set();
+  return all.filter(m => m.lat != null && !seen.has(m.id || m.name) && seen.add(m.id || m.name)).map(m => ({ eva: "", id: m.id || "", name: m.name, area: (m.areas || []).find(a => a.default)?.name || "",
+    lat: +m.lat, lon: +m.lon, stop: true, dist: Math.round(km(m) * 1000), ...(Array.isArray(m.modes) && m.modes.length ? { modes: m.modes.slice(0, 6) } : {}) })).filter(x => x.dist < (wide ? 1200 : 1500)).sort((a, b) => a.dist - b.dist).slice(0, wide ? 10 : 4);
 }
 // Abfahrten an einer Haltestelle (gleiches Format wie die DB-Abfahrtstafel, soweit nötig)
 export async function stopDepartures(env, stop, fromMs) {
