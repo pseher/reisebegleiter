@@ -1008,3 +1008,8 @@ div.ch-b { cursor: default; }
 .demo-push { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 0.95rem; }
 
 .legstops li.ls-x{color:var(--lost)}.legstops li.ls-x .ls-t{text-decoration:line-through}
+
+/* Start/Ziel leeren: gut sichtbar und groß genug zum Tippen */
+.pf-x { width: 44px; height: 44px; color: var(--ink); }
+.pf-x::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: color-mix(in srgb, currentColor 10%, transparent); }
+.pf-x .ic { position: relative; width: 18px; height: 18px; }

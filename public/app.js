@@ -1692,7 +1692,7 @@ function renderTrip(t, many) {
   const hint = "";   // Hinweise zu App/Mitteilungen nur auf der Startseite – in der Fahrt stören sie
   $app.innerHTML = `${flashBox()}
     <div class="trip-head"><h1 class="th-title">${t.rname ? `<span class="th-r">${ic("repeat", "i-in")} ${esc(t.rname)}</span>` : ""}${route(t)}</h1>
-      <div class="th-act2">${t.follow === true ? `<button class="chip del-chip" data-del="${t.id}">Nicht mehr mitverfolgen</button></div>` : `${t.phase !== "done" ? `<button class="btn sec mini act2" data-share="${t.id}" title="Ankunft oder Verbindung an andere schicken">${ic("share")}Teilen</button>` : ""}<button class="btn sec mini act2 fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" title="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}">${ic("star")}Favorit</button><span class="sp"></span>${t.phase !== "enroute" ? moreBtn(`t:${t.id}`, [t.phase === "before" && { attr: `data-edit="${t.id}"`, icon: "edit", label: "Ändern" }, { attr: `data-del="${t.id}" aria-label="Fahrt löschen"`, icon: "trash", label: "Löschen", danger: true }]) : ""}</div>`}<p class="muted small">${day(t.legs[0].dep.plan)} · ${hm(new Date(t.legs[0].walkFrom?.min ? Date.parse(t.legs[0].dep.rt) - t.legs[0].walkFrom.min * MIN : Date.parse(t.legs[0].dep.rt)).toISOString())} – ${t.status === "LOST" ? `<span class="late">Ankunft ${hm(t.planArr || t.plan.arr)} nicht mehr erreichbar</span>` : `${hm(new Date(Date.parse(t.legs[t.legs.length - 1].arr.rt) + (t.legs[t.legs.length - 1].walkTo ? (t.legs[t.legs.length - 1].walkEnd || 0) * MIN : 0)).toISOString())}${sameDay(Date.parse(t.legs[t.legs.length - 1].arr.rt), Date.parse(t.legs[0].dep.plan)) ? "" : ` (${new Date(t.legs[t.legs.length - 1].arr.rt).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})`}${t.legs[0].walkFrom || t.legs[t.legs.length - 1].walkTo ? " · Tür zu Tür" : ""}`}${t.legs.length > 1 ? ` · ${t.legs.length - 1} Umstieg${t.legs.length > 2 ? "e" : ""}` : ""}${ticketNote(t)}</p>
+      <div class="th-act2">${t.follow === true ? `<button class="chip del-chip" data-del="${t.id}">Nicht mehr mitverfolgen</button></div>` : `${t.phase !== "done" ? `<button class="btn sec mini act2" data-share="${t.id}" title="Ankunft oder Verbindung an andere schicken">${ic("share")}Teilen</button>` : ""}<button class="btn sec mini act2 fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" title="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}">${ic("star")}Favorit</button><span class="sp"></span>${moreBtn(`t:${t.id}`, [(t.phase === "before" || t.phase === "enroute") && { attr: `data-edit="${t.id}"`, icon: "edit", label: "Ändern" }, { attr: `data-del="${t.id}" aria-label="Fahrt löschen"`, icon: "trash", label: "Löschen", danger: true }])}</div>`}<p class="muted small">${day(t.legs[0].dep.plan)} · ${hm(new Date(t.legs[0].walkFrom?.min ? Date.parse(t.legs[0].dep.rt) - t.legs[0].walkFrom.min * MIN : Date.parse(t.legs[0].dep.rt)).toISOString())} – ${t.status === "LOST" ? `<span class="late">Ankunft ${hm(t.planArr || t.plan.arr)} nicht mehr erreichbar</span>` : `${hm(new Date(Date.parse(t.legs[t.legs.length - 1].arr.rt) + (t.legs[t.legs.length - 1].walkTo ? (t.legs[t.legs.length - 1].walkEnd || 0) * MIN : 0)).toISOString())}${sameDay(Date.parse(t.legs[t.legs.length - 1].arr.rt), Date.parse(t.legs[0].dep.plan)) ? "" : ` (${new Date(t.legs[t.legs.length - 1].arr.rt).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})`}${t.legs[0].walkFrom || t.legs[t.legs.length - 1].walkTo ? " · Tür zu Tür" : ""}`}${t.legs.length > 1 ? ` · ${t.legs.length - 1} Umstieg${t.legs.length > 2 ? "e" : ""}` : ""}${ticketNote(t)}</p>
       ${showBahn(t) && t.follow !== true ? `<div class="buy-row">${ic("ticket")}<span>${bahnNeed(t) ? "Noch kein Ticket?" : "Für den Flixtrain brauchst du ein eigenes Ticket."}</span><button class="btn sec mini" data-bahn="${t.id}">Ticket kaufen</button></div>` : ""}</div>
     ${t.follow === true ? `<p class="small explain">${ic("eye", "i-in")} <b>Mitverfolgt.</b> Diese Fahrt hat dir jemand geteilt. Nimmt die reisende Person unterwegs eine andere Verbindung, ziehe ich hier automatisch nach. Die Hinweise sind aus ihrer Sicht geschrieben.</p>`
       : t.follow === "gone" ? `<p class="small explain">${ic("eye", "i-in")} Die geteilte Fahrt wurde beim Absender gelöscht – ich überwache diese Verbindung hier einfach weiter.</p>` : ""}
@@ -1759,6 +1759,7 @@ function renderTrip(t, many) {
     if (ok) window.open(url, "_blank", "noopener");
   });
   $app.querySelectorAll("[data-edit]").forEach(b => b.onclick = async () => {
+    if (t.phase === "enroute") return startEdit(t, "now");   // schon unterwegs: ab hier neu – nur diese Fahrt, auch bei regelmäßigen
     const r = t.routine && ROUTINES.find(x => x.id === t.routine);
     if (r) { const a = await ask(`Was möchtest du ändern?\n\n„${r.name}“ ist eine regelmäßige Fahrt.`, { ok: `Nur ${dateWord(new Date(t.legs[0].dep.plan).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }))}`, alt: "Alle Fahrten" });
       if (a === "alt") return changeRoutine(r); if (!a) return; }
@@ -2345,6 +2346,8 @@ async function startEdit(t, mode) {
     editId: t.id, editTicket: t.ticket, minT: t.minT || 0, ref: { dep: first.plan, arr: last.plan, trains: t.legs.map(lineKey).join(">"), legs: t.legs.map(l => ({ label: nice(l), lk: lineKey(l), dep: l.dep.plan, arr: l.arr.plan, to: l.arr.name, pl: l.dep.platform || "", apl: l.arr.platform || "", mode: l.mode, at: { eva: l.dep.eva || "", name: l.dep.name, lat: l.dep.lat, lon: l.dep.lon }, arrAt: { eva: l.arr.eva || "", name: l.arr.name, lat: l.arr.lat, lon: l.arr.lon } })) },
     keepSet: (() => { const k = t.legs.findIndex(l => l.must); return k >= 0 && Date.parse(t.legs[k].dep.plan) > Date.now() ? [k] : []; })() };
   // „Ich starte woanders“: gleich zur Eingabe von Start/Ziel, Ziel bleibt; kurzfristig (in den nächsten 3 Std.) ab jetzt
+  // Schon unterwegs: Start ist da, wo du jetzt bist (ein Tipp auf „Mein Standort“), das Ziel bleibt vorbelegt und ist änderbar
+  if (mode === "now") { W.step = "route"; W.rFrom = null; W.keepSet = []; W.nowNew = true; W.when = Date.now(); W.whenOpen = false; }
   if (mode === "start") { W.step = "route"; W.rFrom = null; W.keepSet = []; W.startNew = true;
     W.when = Date.parse(first.plan) - Date.now() < 3 * 3600e3 ? Date.now() : Date.parse(first.plan); }
   go("add");
@@ -2519,7 +2522,11 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
       };
       draw();
     };
-    const list = (arr, sub) => { body.innerHTML = `<ul class="pl-list">${arr.map((st, i) => row(`data-pres="${i}"`, ic(st.here ? "locate" : "pin"), st.name, sub(st))).join("")}</ul>`;
+    const list = (arr, sub, grouped = false) => {
+      const rows = idx => `<ul class="pl-list">${idx.map(i => row(`data-pres="${i}"`, ic(arr[i].here ? "locate" : "pin"), arr[i].name, sub(arr[i]))).join("")}</ul>`;
+      const all = arr.map((_, i) => i), stn = all.filter(i => !arr[i].stop), stp = all.filter(i => arr[i].stop);
+      // Bahnhöfe und Haltestellen getrennt zeigen – sonst weiß man bei vielen gleichen Namen („Buch …“) nicht, welcher der Bahnhof ist
+      body.innerHTML = grouped && stn.length && stp.length ? `<p class="pk-h">Bahnhöfe (S-Bahn und Züge)</p>${rows(stn)}<p class="pk-h">Haltestellen (Bus, Tram, U-Bahn)</p>${rows(stp)}` : rows(all);
       body.querySelectorAll("[data-pres]").forEach(b => b.onclick = () => { const st = arr[+b.dataset.pres]; rememberStop(st); close({ kind: "stop", st }); }); };
     function near() {
       if (!navigator.geolocation) return alert("Dein Gerät gibt keinen Standort heraus.");
@@ -2541,12 +2548,18 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
           if (my !== seq) return;
           const ad = (adr || []).filter(x => x.addr && !x.stop).slice(0, 4);
           if (!res.length && !ad.length) { body.innerHTML = `<p class="muted small" style="margin:12px 4px">Nichts gefunden.</p>`; return; }
-          list(res, st => (st.stop ? `Haltestelle${st.area ? ` · ${st.area}` : ""}` : "Bahnhof"));
+          list(res, st => (st.stop ? `${modeWord(st.modes) || "Haltestelle"}${st.area ? ` · ${st.area}` : ""}` : "Bahnhof"), true);
           if (ad.length) { body.insertAdjacentHTML("beforeend", `<p class="pk-h">Adressen und Orte</p><ul class="pl-list">${ad.map((x, k) => row(`data-padr="${k}"`, ic("pin"), x.name, `${x.poi ? "Ort" : x.needNum ? "Straße – Hausnummer folgt" : "Adresse"}${x.area ? ` · ${x.area}` : ""}`)).join("")}</ul>`);
             body.querySelectorAll("[data-padr]").forEach(b => b.onclick = async () => { const h = await withHouseNo(ad[+b.dataset.padr]); if (!h) return; const st = { eva: "", name: h.name, area: h.area || "", lat: h.lat, lon: h.lon, addr: true }; rememberStop(st); close({ kind: "stop", st }); }); }
         } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; } }, 250); };
     if (startNear) near(); else { home(); setTimeout(() => q?.focus(), 50); }
   });
+}
+// Verkehrsmittel einer Haltestelle in Worten (wenn die Fahrplandaten sie nennen)
+function modeWord(m) {
+  const w = { SUBURBAN: "S-Bahn", SUBWAY: "U-Bahn", TRAM: "Tram", BUS: "Bus", FERRY: "Fähre", REGIONAL_RAIL: "Regionalzug", REGIONAL_FAST_RAIL: "Regionalzug" };
+  const out = [...new Set((Array.isArray(m) ? m : []).map(x => w[x]).filter(Boolean))];
+  return out.length ? out.slice(0, 3).join(", ") : "";
 }
 function startPlace(i = null) {
   const pl = i != null ? PLACES[i] : null;
@@ -2946,7 +2959,7 @@ function renderWizard() {
         ${FAVS.length > 3 && !W.favAll ? `<button class="link small" data-favall>Alle ${FAVS.length} Favoriten zeigen</button>` : ""}`}
 
 </section>` : ""}
-      ${W.quick ? "" : W.editId ? (W.startNew ? `<h1>Von wo startest du?</h1><p class="small muted">Ziel bleibt ${esc(cleanStop(W.rTo?.name || ""))}. Ticket und Umstiegszeit bleiben.</p>` : `<h1>Neue Verbindung für deine Fahrt</h1><p class="small muted">Ändere Uhrzeit, Datum, Start oder Ziel und wähle dann die passende Verbindung. Ticket und Umstiegszeit bleiben.</p>`) : !W.impOpen ? `<h1>${W.regIntent ? "Von wo nach wo?" : "Wohin geht es?"}</h1>` : `<section class="card import">
+      ${W.quick ? "" : W.editId ? (W.nowNew ? `<h1>Neue Verbindung ab hier</h1><p class="small muted">Tippe bei „Von“ auf <b>Mein Standort</b>. Das Ziel kannst du ändern, wenn du woanders hin willst. Ticket und Umstiegszeit bleiben.</p>` : W.startNew ? `<h1>Von wo startest du?</h1><p class="small muted">Ziel bleibt ${esc(cleanStop(W.rTo?.name || ""))}. Ticket und Umstiegszeit bleiben.</p>` : `<h1>Neue Verbindung für deine Fahrt</h1><p class="small muted">Ändere Uhrzeit, Datum, Start oder Ziel und wähle dann die passende Verbindung. Ticket und Umstiegszeit bleiben.</p>`) : !W.impOpen ? `<h1>${W.regIntent ? "Von wo nach wo?" : "Wohin geht es?"}</h1>` : `<section class="card import">
         <h1 style="margin-top:0">Gebuchte Fahrt überwachen</h1>
         <p class="small muted" style="margin-top:0">Gib mir dein Ticket (PDF), einen Screenshot aus dem DB Navigator oder den geteilten Link/Text. Ich lese die Verbindung heraus und überwache sie für dich.</p>
         <p class="small muted" style="margin-top:-4px">Das Auslesen macht eine KI (Claude). Bitte prüf das Ergebnis kurz. <a href="/datenschutz.html#ki">Mehr dazu</a></p>
@@ -3053,7 +3066,7 @@ function renderWizard() {
     const sub = !K ? `${W.byArr ? "Ankunft bis" : "Abfahrt ab"} ${fullDate(W.when)}${REGIONAL ? " · nur Nahverkehr" : ""}` : ph === "pre" ? `zum ${esc(K.first.label)} um ${hm(K.first.dep)}` : ph === "post" ? `ab ${fullDate(W.postWhen || K.earliest)}` : "";
     const stepNote = K && K.pre && K.post ? `<p class="small" style="margin:0 2px 6px"><b>${ph === "pre" ? "Teil 1 von 2" : "Teil 2 von 2"}:</b> ${ph === "pre" ? `bis ${esc(cleanStop(K.first.at.name))}` : `ab ${esc(cleanStop(K.last.to || ""))}`}</p>` : "";
     const title = ph === "none" ? `${esc(W.rFrom.name)} → ${esc(W.rTo.name)}` : `${esc(sFrom.name)} → ${esc(sTo.name)}`;
-    $app.innerHTML = `${head}<h1>${title}</h1><p class="muted small">${(W.editId ? W.minT : MINT) ? `Umstiege mind. ${W.editId ? W.minT : MINT} Min. · ` : ""}${sub}</p>
+    $app.innerHTML = `${head}<h1>${title}</h1>${W.mode === "route" && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgRoute" style="margin:0 0 6px">${ic("edit", "i-in")}Start oder Ziel ändern</button>` : ""}<p class="muted small">${(W.editId ? W.minT : MINT) ? `Umstiege mind. ${W.editId ? W.minT : MINT} Min. · ` : ""}${sub}</p>
       ${ph === "post" && K.pre ? "" : keepPicker()}${stepNote}
       ${ph === "none" ? "" : `${err}${W.conns && (ph === "pre" ? true : !K && W.when > Date.now() + 5 * MIN) ? `<button class="btn sec mini" id="earlierC">↑ Frühere Verbindungen</button>` : ""}
       ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `${ic("check", "i-in")} Mehr Puffer (mind. ${searchMin()} Min.)` : `${ic("clock", "i-in")} Mehr Puffer beim Umsteigen`}</button>
@@ -3097,6 +3110,7 @@ function renderWizard() {
     else if (lc) lc.onclick = () => { W.when = Date.parse(W.conns[W.conns.length - 1].legs[0].from.plan) + MIN; W.conns = null; render(); };
     $app.querySelectorAll("[data-c]").forEach(b => b.onclick = () => pickConnection(W.conns[+b.dataset.c]));
     document.getElementById("otherTime")?.addEventListener("click", () => { W.step = "route"; W.conns = null; render(); });
+    document.getElementById("chgRoute")?.addEventListener("click", () => { W.step = "route"; W.conns = null; W.legs = W.legs || []; render(); scrollTo(0, 0); });
     const reset = () => { W.arrBy = null; W.depMax = null; W.depMin = null; W.postWhen = null; W.preDone = false; W.preLegs = null; W.postLegs = null; W.conns = null; };
     $app.querySelectorAll("[data-keep]").forEach(b => b.onclick = () => { const v = b.dataset.keep; if (v === "") W.keepSet = []; else toggleKeep(+v); reset(); render(); });
     $app.querySelectorAll("[data-emt]").forEach(b => b.onclick = () => { W.minT = +b.dataset.emt; W.conns = null; W.arrBy = null; W.depMax = null; W.depMin = null; W.postWhen = null; render(); });

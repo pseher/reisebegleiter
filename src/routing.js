@@ -284,7 +284,7 @@ export async function searchStops(env, q, limit = 6) {
   const seen = new Set();
   return (Array.isArray(list) ? list : []).filter(m => m.lat != null && m.lon != null).map(m => {
     const area = (m.areas || []).find(a => a.default)?.name || (m.areas || []).find(a => a.adminLevel <= 8)?.name || "";
-    return { eva: "", id: m.id || "", name: m.name, area, lat: +(+m.lat).toFixed(5), lon: +(+m.lon).toFixed(5), stop: true };
+    return { eva: "", id: m.id || "", name: m.name, area, lat: +(+m.lat).toFixed(5), lon: +(+m.lon).toFixed(5), stop: true, ...(Array.isArray(m.modes) && m.modes.length ? { modes: m.modes.slice(0, 6) } : {}) };
   }).filter(x => { const k = `${x.name}|${x.area}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, limit);
 }
 
