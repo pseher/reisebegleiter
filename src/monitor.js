@@ -185,7 +185,7 @@ async function planB0(env, trip, v, k, now, after = false) {
   }
   const stay = stayList.find(c => c.legs.length && sameTrain(c.legs[0]) && !c.legs.some(l => l.cancelled));
   // Teilausfall: der eigene Zug endet am Endpunkt – Verbindungen, die mit ihm weiterfahren (der Fahrplan weiß es oft noch nicht), gibt es nicht
-  const ownOn = l => endK && ((l.tripId && curLeg.tid && l.tripId === curLeg.tid) || (l.label.replace(/\s/g, "") === curLeg.label.replace(/\s/g, "") && Math.abs(Date.parse(l.from.plan) - Date.parse(endK.plan)) <= 3 * MIN));
+  const ownOn = before ? () => false : blockedLeg(trip, k);
   const seen = new Set(), all = [];
   for (const c of [...roomy, ...normal]) {
     const key = c.legs.map(legKey).join("|");
@@ -193,6 +193,13 @@ async function planB0(env, trip, v, k, now, after = false) {
     if (stay && sameTrain(c.legs[0])) continue;
     if (before && rtOf(c.legs[0].from) - (c.walkStart || 0) * MIN < now) continue;   // zu Fuß zur Haltestelle nicht mehr zu schaffen
     seen.add(key); all.push({ c, arr: rtOf(c.legs[c.legs.length - 1].to) + (c.walkEnd || 0) * MIN, minGap: minGapOf(c.legs) });
+  }
+  // Teilausfall: bleibt nach dem Aussortieren (alles über die Sperrung) kaum etwas übrig, gezielt ohne die gesperrte Linie suchen
+  if (!before && trip.obs?.[k]?.arr?.c && all.length < 2) {
+    const more = await connections(env, fromEva, finalEva, fromMs, own, false, { avoid: { label: curLeg.label, mode: curLeg.mode } }).catch(() => []);
+    for (const c of more) { const key = c.legs.map(legKey).join("|");
+      if (seen.has(key) || c.legs.some(l => l.cancelled) || c.legs.some(ownOn)) continue;
+      seen.add(key); all.push({ c, arr: rtOf(c.legs[c.legs.length - 1].to) + (c.walkEnd || 0) * MIN, minGap: minGapOf(c.legs) }); }
   }
   // Gleicher Zug fährt auch direkt durch? Dann ist die Teilstrecke nur beim Sparpreis interessant (dein gebuchter Fernzug bleibt)
   // „ab da wie geplant“ nur, wenn dein restlicher Plan danach auch klappt (kein späterer Umstieg gefährdet/verpasst)
@@ -292,6 +299,47 @@ const rtOf = s => Math.max(Date.parse(s.rt || s.plan) || 0, Date.parse(s.plan) |
 
 // Alternativen ab dem aktuellen Standort (auf Wunsch aus der App): bis zu 3 Verbindungen zum Ziel, live mitgeprüft
 // mode "trip": im Zeitraum der Reise (ab ca. 75 Min. vor der geplanten Abfahrt) – "now": ab sofort
+// Teilausfall: welche Fahrten sind gerade keine echte Möglichkeit? Der eigene Zug über seinen Endpunkt hinaus und dieselbe Linie
+// ab dem Endpunkt bzw. in den gestrichenen Halt hinein – die Strecke dazwischen ist meist gesperrt (15.12.: S 2 Anhalter Bf → Yorckstr.),
+// die Verbindungssuche weiß das oft noch nicht. Dieselbe Linie anderswo (z. B. hinter der Sperrung wieder einsteigen) bleibt erlaubt.
+export const stopKey = n => {
+  let x = String(n || "").toLowerCase().replace(/\(.*?\)/g, " ").replace(/^\s*(s\+u|s|u)\s+/, "").replace(/stra(ß|ss)e\b/g, "str").replace(/bahnhof/g, "bhf").replace(/[^a-zäöüß0-9]+/g, " ").trim();
+  let t = x.split(" ").filter(Boolean);
+  if (t.length > 1) t = t.filter(w => w !== "berlin");
+  if (t.length > 1) t = t.filter(w => w !== "bhf");
+  return t.join("");
+};
+const sameStopKey = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 5 && (a.startsWith(b) || b.startsWith(a))));
+const lineKey = s => String(s || "").replace(/\s|\(.*\)/g, "").toUpperCase();
+// Sperrung aus der Meldung lesen: „… auf den Linien S1, S2 , S25 und S26 derzeit zwischen Anhalter Bahnhof und Yorckstr. unterbrochen“
+export function readBlock(msgs) {
+  const txt = (msgs || []).join(" ");
+  const sec = /zwischen\s+(.+?)\s+und\s+(.+?)(?=\s+(?:derzeit|ist|sind|wird|werden|unterbrochen|gesperrt|eingestellt|kein|nicht)\b|[.,;:!]\s|[.,;:!]?$)/i.exec(txt);
+  const ln = /Linien?\s+((?:[A-Z]{1,3}\s?\d{1,3}[A-Za-z]?(?:\s*,\s*|\s+und\s+|\s*&\s*)?)+)/.exec(txt);
+  return { section: sec ? [sec[1], sec[2]].map(x => x.replace(/^(S\+U|S|U)\s+/i, "").trim()) : null,
+    lines: ln ? ln[1].split(/,|\bund\b|&/).map(lineKey).filter(Boolean) : [] };
+}
+// Die Sperrung, die für Teilstrecke k gilt: frisch beobachtet (obs[k]: Ankunft gestrichen) oder nach einem Wechsel gemerkt (state.block, 3 Std.)
+function blockOf(trip, k, now = Date.now()) {
+  const cur = trip.legs[k], o = trip.obs?.[k];
+  if (cur && o?.arr?.c && !o.dep?.c) { const e = o.end || {};
+    return { lines: [lineKey(cur.label), ...(e.lines || [])], tid: cur.tid || "", X: stopKey(cur.to.name), E: e.name ? stopKey(e.name) : "", U: e.name ? [...(e.upto || []), stopKey(e.name)] : [] }; }
+  const b = trip.state?.block;
+  return b && now - (b.t || 0) < 3 * 3600e3 ? b : null;
+}
+export function blockedLeg(trip, k) {
+  const B = blockOf(trip, k);
+  if (!B) return () => false;
+  const Ls = new Set(B.lines), U = B.U || [], inU = n => U.some(u => sameStopKey(u, stopKey(n)));
+  // eigener Zug: nur bis zum Endpunkt (sitzen bleiben bis dorthin ist richtig, weiter nicht)
+  // gleiche Linie (auch Parallellinien aus der Meldung): nicht in den gestrichenen Halt und nicht vom Abschnitt vor der Sperrung dahinter
+  return l => { const to = l.to?.name, from = l.from?.name;
+    if (l.tripId && B.tid && l.tripId === B.tid) return U.length ? !inU(to) : true;
+    if (!Ls.has(lineKey(l.label))) return false;
+    if (!U.length) return sameStopKey(stopKey(to), B.X);
+    return inU(from) && (!inU(to) || sameStopKey(stopKey(to), B.X)); };
+}
+
 export async function planFromHere(env, trip, v, here, now, mode = "trip", missedIdx = 0, opts = {}) {
   const last = trip.legs[trip.legs.length - 1], own = +trip.legs[0]?.minT || 0;
   const ci = Math.max(0, v.current), waiting = mode === "next" && now < v.legs[ci].dep.rt;   // am Umstieg wartend: ab diesem Bahnhof, sofort
@@ -313,8 +361,10 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
     const lastDep = Math.max(...normal.map(c => Date.parse(c.legs[0].from.plan)));
     normal.push(...await connections(env, here, to, lastDep + MIN, own).catch(() => []));
   }
-  const curLbl = trip.legs[ci]?.label.replace(/\s/g, "");
-  const stays = stayList.filter(c => c.legs[0]?.label.replace(/\s/g, "") === curLbl).map(c => {
+  const curLbl = trip.legs[ci]?.label.replace(/\s/g, ""), stayAt = opts.stayAt ?? v.legs[ci].arr.plan;
+  // derselbe Zug, in dem du sitzt (nicht der nächste derselben Linie): Fahrt-ID oder Linie + Abfahrt zur erwarteten Zeit
+  const ownTrain = l => !!l && ((l.tripId && trip.legs[ci]?.tid && l.tripId === trip.legs[ci].tid) || (l.label.replace(/\s/g, "") === curLbl && Math.abs(Date.parse(l.from.plan) - stayAt) <= 2 * MIN));
+  const stays = stayList.filter(c => ownTrain(c.legs[0])).map(c => {
     // Ankunft mindestens mit der aktuellen Verspätung deines Zugs
     const d = Math.max(0, v.legs[ci].arr.delay || 0), last = c.legs[c.legs.length - 1];
     return { ...c, legs: c.legs.map((l, j) => (j === c.legs.length - 1 ? { ...l, to: { ...l.to, rt: new Date(Math.max(rtOf(l.to), Date.parse(l.to.plan) + d * MIN)).toISOString() } } : l)) };
@@ -322,14 +372,19 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
   // „Wie geplant“ nur, wenn es genau deine Bahn-Züge sind (Busse/U-Bahn davor dürfen abweichen)
   // (gleicher Zug = gleiche Linie zur gleichen geplanten Abfahrt; ein RE 1 eine Stunde früher ist eine echte Alternative)
   const depKey = l => Math.round(Date.parse((l.from || l.dep)?.plan) / MIN);
-  const sig = legs => legs.filter(l => l.rail !== false && (l.rail || l.jid)).map(l => `${l.label.replace(/\s/g, "")}@${depKey(l)}`).join("|");
+  // (ohne Bahn-Züge im Rest – nur U-Bahn/Bus –: alle Fahrten vergleichen; sonst wäre jede Verbindung „wie geplant“ und verschwände)
+  const railRest = (mode === "next" ? trip.legs.slice(waiting ? ci : ci + 1) : trip.legs).some(l => l.rail || l.jid);
+  const sig = legs => legs.filter(l => railRest ? l.rail !== false && (l.rail || l.jid) : !/WALK/i.test(l.mode || "")).map(l => `${l.label.replace(/\s/g, "")}@${depKey(l)}`).join("|");
   const fromIdx = mode === "missed" || mode === "cancel" || mode === "morning";   // ab einer bestimmten Teilstrecke ersetzen
   const rest = mode === "next" ? trip.legs.slice(waiting ? ci : ci + 1) : fromIdx ? trip.legs.slice(missedIdx) : trip.legs;     // unterwegs: nur der Rest der Reise zählt
   const planSig = sig(rest);
+  const blocked = blockedLeg(trip, ci);   // Teilausfall im aktuellen Zug: nicht über die Sperrung
+  if (trip.obs?.[ci]?.arr?.c && !urgent && [...normal, ...roomy].filter(c => !c.legs.some(blocked)).length < 2)
+    normal.push(...await connections(env, here, to, from, own, false, { avoid: { label: trip.legs[ci].label, mode: trip.legs[ci].mode } }).catch(() => []));
   const seen = new Set(), all = [];
   for (const c of [...stays, ...normal, ...roomy]) {
     const key = c.legs.map(l => `${l.label}@${Date.parse(l.from.plan)}`).join("|");
-    if (seen.has(key) || c.legs.some(l => l.cancelled)) continue;
+    if (seen.has(key) || c.legs.some(l => l.cancelled) || c.legs.some(blocked)) continue;
     // verpasst: auch Busse von kurz vorher (evtl. verspätet) – aber nur, was laut Live-Stand noch nicht weg ist
     if (mode === "missed" && Date.parse(c.legs[0].from.rt || c.legs[0].from.plan) - (c.walkStart || 0) * MIN < now - MIN) continue;
     // nach „verpasst“: den verpassten Zug selbst nicht wieder anbieten
@@ -343,9 +398,9 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
   const best = byArr.length ? rtOf(byArr[0].legs[byArr[0].legs.length - 1].to) : 0;
   const pick = mode === "missed" ? byArr.filter(c => rtOf(c.legs[c.legs.length - 1].to) <= best + 30 * MIN).sort((a, b) => rtOf(a.legs[0].from) - rtOf(b.legs[0].from)).slice(0, 3) : byArr.slice(0, 3);
   const out = pick.map(c => ({
-    kind: fromIdx ? "here" : sig(c.legs) === planSig ? "asplanned" : !changesFV(rest, c.legs) && rest.some(isFVLeg) ? "samefv" : "here",
+    kind: fromIdx ? "here" : planSig && sig(c.legs) === planSig ? "asplanned" : !changesFV(rest, c.legs) && rest.some(isFVLeg) ? "samefv" : "here",
     // unterwegs: ab dem nächsten Halt ersetzen; fährt der eigene Zug weiter, ist es „Sitzen bleiben“
-    from: mode === "next" ? (waiting ? (ci > 0 ? ci - 1 : "start") : ci) : fromIdx && missedIdx > 0 ? missedIdx - 1 : "start", stay: mode === "next" && !waiting && c.legs[0]?.label.replace(/\s/g, "") === trip.legs[ci].label.replace(/\s/g, ""), ...(opts.cut && mode === "next" && !waiting ? { cut: opts.cut } : {}), at: mode === "next" ? (opts.cut?.name || trip.legs[ci].to.name) : mode === "morning" ? trip.legs[missedIdx - 1].to.name : "deinem Standort",
+    from: mode === "next" ? (waiting ? (ci > 0 ? ci - 1 : "start") : ci) : fromIdx && missedIdx > 0 ? missedIdx - 1 : "start", stay: mode === "next" && !waiting && ownTrain(c.legs[0]), ...(opts.cut && mode === "next" && !waiting ? { cut: opts.cut } : {}), at: mode === "next" ? (opts.cut?.name || trip.legs[ci].to.name) : mode === "morning" ? trip.legs[missedIdx - 1].to.name : "deinem Standort",
     label: c.legs.map(l => l.label).join(" → "), transfers: c.transfers, walkStart: c.walkStart || 0,
     dep: new Date(rtOf(c.legs[0].from)).toISOString(), depPlan: c.legs[0].from.plan, depPl: c.legs[0].from.track || "", firstStop: c.legs[0].from.name,
     arr: new Date(rtOf(c.legs[c.legs.length - 1].to)).toISOString(), arrPlan: c.legs[c.legs.length - 1].to.plan, minGap: Number.isFinite(minGapOf(c.legs)) ? minGapOf(c.legs) : null,
@@ -452,16 +507,25 @@ export async function nextHalt(env, trip, ci, now) {
 export async function findEnds(env, trip, now) {
   for (const [i, leg] of trip.legs.entries()) {
     const o = trip.obs?.[i];
-    if (!o?.arr?.c || o.dep?.c || !leg.tid) { if (o?.end) delete o.end; continue; }
-    if (o.end && now - o.end.t < (o.end.guess ? 5 : 10) * MIN) continue;
+    if (!o?.arr?.c || o.dep?.c) { if (o?.end) delete o.end; continue; }
+    const rb = readBlock(o.arr.msgs);   // Meldung: welcher Abschnitt, welche Linien
+    if (!leg.tid) { o.end = { ...(o.end?.name ? o.end : {}), t: o.end?.t || now, lines: rb.lines }; continue; }
+    if (o.end?.t && now - o.end.t < (o.end.guess ? 5 : 10) * MIN) continue;
     if (budgetLeft() < 20) continue;
     const to = Date.parse(leg.to.plan), stops = await tripStops(env, leg.tid, Date.parse(leg.from.plan) + 30e3).catch(() => null);
     if (!stops) continue;
     const on = stops.filter(x => Date.parse(x.plan) <= to + 30e3), dest = on[on.length - 1];
-    const lastOk = [...on].reverse().find(x => !x.cancelled && Date.parse(x.plan) < to - 30e3);
-    // Bestätigen die Fahrplandaten den Ausfall am Ziel, ist das der echte Endpunkt. Sonst (gemeldet ist nur „Ankunft gestrichen“)
+    let lastOk = [...on].reverse().find(x => !x.cancelled && Date.parse(x.plan) < to - 30e3), from = "data";
+    if (!dest?.cancelled) {
+      // Steht in der Meldung „zwischen A und B“, endet der Zug am ersten der beiden Halte auf seinem Weg – sonst höchstens am Halt davor
+      const hit = rb.section ? on.find(x => Date.parse(x.plan) < to - 30e3 && rb.section.some(n => sameStopKey(stopKey(x.name), stopKey(n)))) : null;
+      if (hit) { lastOk = hit; from = "msg"; } else from = "guess";
+    }
+    // Bestätigen die Fahrplandaten (oder die Meldung) den Endpunkt, steht er fest. Sonst (gemeldet ist nur „Ankunft gestrichen“)
     // kommt der Zug höchstens bis zum Halt davor – von dort aus sucht Plan B, nicht ab dem unerreichbaren Halt.
-    o.end = lastOk ? { name: lastOk.name, eva: lastOk.eva || "", lat: lastOk.lat, lon: lastOk.lon, plan: lastOk.plan, rt: lastOk.rt || lastOk.plan, t: now, ...(dest?.cancelled ? {} : { guess: true }) } : { t: now };
+    // upto: alle Halte bis zum Endpunkt – dieselbe Linie darf nur innerhalb dieses Abschnitts als Möglichkeit vorkommen
+    const upto = lastOk ? [leg.from.name, ...on.filter(x => Date.parse(x.plan) <= Date.parse(lastOk.plan)).map(x => x.name)].map(stopKey).filter(Boolean) : [];
+    o.end = lastOk ? { name: lastOk.name, eva: lastOk.eva || "", lat: lastOk.lat, lon: lastOk.lon, plan: lastOk.plan, rt: lastOk.rt || lastOk.plan, t: now, upto, lines: rb.lines, ...(from === "guess" ? { guess: true } : {}) } : { t: now, lines: rb.lines };
   }
 }
 
@@ -549,7 +613,7 @@ export async function bindLate(env, trip, now, cache) {
 // Art einer Mitteilung (für die Statistik)
 export function pushKind(m) {
   const t = String(m.title || "");
-  if (/^❌/.test(t)) return /fällt aus/.test(t) ? "ausfall" : "verpasst";
+  if (/^❌/.test(t)) return /fällt aus|kommt nicht bis/.test(t) ? "ausfall" : "verpasst";
   if (/^🌙/.test(t)) return "verpasst";
   if (/^⚠️/.test(t)) return "gefaehrdet";
   if (/^(✅|↩️)/.test(t)) return "entwarnung";
@@ -612,7 +676,7 @@ async function runMonitor0(env, now) {
     if (t._dirty || t._legsDirty || !t.active || noAt(t.state) !== before || checked.has(t.id)) await saveTrip(env, t).catch(e => console.log("Speichern:", e.message));
     const acc = t.account_id || t.device_id;   // Meldungen gehen an alle Geräte des Kontos
     for (const m of msgs) { count(`p_${pushKind(m)}`); if (m.lead != null && m.lead >= 0) { if (m.lead <= 360) { count("lead_sum", m.lead); count("lead_n"); } else count("lead_early"); } }
-    if (msgs.length) out.set(acc, [...(out.get(acc) || []), { ...bundle(msgs), url: `/?trip=${encodeURIComponent(t.id)}${msgs.some(m => /Vorschlag:|klappt|gefährdet|fällt aus|Plan B/.test(`${m.title} ${m.body}`)) ? "&pb=1" : ""}` }]);
+    if (msgs.length) out.set(acc, [...(out.get(acc) || []), { ...bundle(msgs), url: `/?trip=${encodeURIComponent(t.id)}${msgs.some(m => /Vorschlag:|klappt|gefährdet|fällt aus|kommt nicht bis|Plan B/.test(`${m.title} ${m.body}`)) ? "&pb=1" : ""}` }]);
   } catch (e) { console.log("Fahrt", t.id, e.message); count("err_run"); }   // eine kaputte Fahrt darf nicht alle anderen aufhalten
   for (const m of rMsgs) { const { acc, ...msg } = m; count("p_regel"); out.set(acc, [...(out.get(acc) || []), msg]); }
   // Abends Bescheid für morgen (20 Uhr, einmal am Tag)
@@ -735,7 +799,8 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   const depKeep = a.kind === "stay" || a.stay || a.cut || endK ? keep + 1 : keep;
   const low = (obj, n) => Object.fromEntries(Object.entries(obj || {}).filter(([i]) => +String(i).replace(/\D/g, "") < n));
   const st = trip.state || {};
-  trip.state = { ...st, tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, first: st0.first || undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null, him: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen
+  const blk = blockOf({ ...trip, legs: undo.legs, obs: undo.obs, state: st }, k);   // Sperrung gilt weiter – auch für die neuen Teilstrecken
+  trip.state = { ...st, ...(blk ? { block: { ...blk, t: Date.now() } } : {}), tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, first: st0.first || undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null, him: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen
   trip.ends_at = trip.legs[trip.legs.length - 1].to.plan;
   return trip;
 }

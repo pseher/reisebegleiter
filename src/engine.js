@@ -48,7 +48,9 @@ function stop(leg, o, side) {
   const s = leg[side], ob = o?.[side === "from" ? "dep" : "arr"] || {};
   const plan = T(s.plan), rt = Number.isFinite(T(ob.rt)) ? T(ob.rt) : plan;
   return { eva: s.eva, name: cleanName(s.name), lat: s.lat ?? null, lon: s.lon ?? null, plan, rt, delay: Math.round((rt - plan) / MIN), platformPlan: s.platform || "",
-    platform: ob.pl || s.platform || "", cancelled: !!ob.c, live: !!ob.live, checked: ob.t || null, messages: ob.msgs || [], ...(ob.sp ? { sp: ob.sp } : {}), ...(ob.occ ? { occ: ob.occ } : {}), ...(ob.nx ? { nx: ob.nx } : {}) };
+    platform: ob.pl || s.platform || "", cancelled: !!ob.c, live: !!ob.live, checked: ob.t || null, messages: ob.msgs || [], ...(ob.sp ? { sp: ob.sp } : {}), ...(ob.occ ? { occ: ob.occ } : {}), ...(ob.nx ? { nx: ob.nx } : {}),
+    // Teilausfall: Ankunft gestrichen, der Zug endet vorher – wo (sicher oder „höchstens bis“)
+    ...(side === "to" && ob.c && !o?.dep?.c && o?.end?.name ? { endsAt: { name: cleanName(o.end.name), at: T(o.end.rt || o.end.plan), guess: !!o.end.guess } } : {}) };
 }
 
 // Ohne eigene Prognose für die Ankunft: Verspätung bei der Abfahrt desselben Zugs mitnehmen
@@ -164,7 +166,10 @@ export function nextStep(v, now = Date.now()) {
       return { i, kind: i === 0 ? "board" : "change", ...(i === 0 && l.walkFrom?.min ? { leave: l.dep.rt - l.walkFrom.min * MIN, walkFrom: l.walkFrom } : {}), mode: l.mode, at: l.dep.rt, plan: l.dep.plan, delay: l.dep.delay, label: l.label, station: l.dep.name,
         platform: l.dep.platform, platformChanged: !isStreet(l) && !!(l.dep.platformPlan && l.dep.platform && l.dep.platformPlan !== l.dep.platform), platformPlan: l.dep.platformPlan,
         cancelled: l.dep.cancelled, from: i > 0 ? { platform: legs[i - 1].arr.platform, gap: transfers[i - 1]?.gap, name: legs[i - 1].arr.name, lat: legs[i - 1].arr.lat, lon: legs[i - 1].arr.lon } : null,
-        dest: l.arr.name, lat: l.dep.lat, lon: l.dep.lon, ...(l.pos?.away != null ? { pos: l.pos } : {}), ...(l.dep.sp ? { sp: l.dep.sp } : {}), ...(l.dep.occ ? { occ: l.dep.occ } : {}), ...(l.dep.nx ? { nx: l.dep.nx } : {}) };
+        dest: l.arr.endsAt ? l.arr.endsAt.name : l.arr.name, ...(l.arr.endsAt ? { endsAt: l.arr.endsAt } : {}), lat: l.dep.lat, lon: l.dep.lon, ...(l.pos?.away != null ? { pos: l.pos } : {}), ...(l.dep.sp ? { sp: l.dep.sp } : {}), ...(l.dep.occ ? { occ: l.dep.occ } : {}), ...(l.dep.nx ? { nx: l.dep.nx } : {}) };
+    }
+    if (l.arr.endsAt && !l.dep.cancelled && now < l.arr.endsAt.at + MIN) {   // Teilausfall: der Zug endet vorher – dort aussteigen
+      return { i, depAt: l.dep.rt, kind: "ride-end", at: l.arr.endsAt.at, label: l.label, station: l.arr.endsAt.name, guess: l.arr.endsAt.guess, skipped: l.arr.name, boarded: now >= l.dep.rt - MIN / 2 };
     }
     if (now < l.arr.rt + MIN) {                            // unterwegs in diesem Zug
       const t = transfers[i];
@@ -215,11 +220,11 @@ export function headline(v, trip, now = Date.now()) {
   if (v.legCancel != null) { const l = legs[v.legCancel];
     // Teilausfall: losgefahren, aber die Ankunft ist gestrichen – der Zug endet vorher
     if (l.arr.cancelled && !l.dep.cancelled) { const end = trip.obs?.[v.legCancel]?.end, before = now < l.dep.rt;   // noch am Bahnsteig oder schon unterwegs?
-      const E = end?.name ? cleanName(end.name) : "", at = end?.name ? ` (an ca. ${hm(Date.parse(end.rt || end.plan))})` : "";
+      const short = n => cleanName(n).replace(/^(S\+U|S|U)\s+/, "").replace(/\s*\(Berlin\)$/, ""), E = end?.name ? short(end.name) : "", at = end?.name ? ` (an ca. ${hm(Date.parse(end.rt || end.plan))})` : "";
       // Endpunkt nur angenommen (gemeldet ist nur „Ankunft gestrichen“): höchstens bis zum Halt davor
-      if (end?.name && end.guess) return { title: `${l.label} fährt höchstens bis ${E}`, sub: `Die Ankunft in ${l.arr.name} ist gestrichen. ${before ? "Steig ein, aber plane den Ausstieg" : "Steig"} spätestens in ${E} aus${at} – vielleicht endet der Zug auch früher, achte auf die Durchsagen. Deine Möglichkeiten ab dort stehen gleich darunter.` };
-      if (end?.name) return { title: `${l.label} endet schon in ${E}`, sub: `Der Halt ${l.arr.name} fällt aus. ${before ? "Steig ein und fahr bis" : "Steig in"} ${E}${before ? "" : " aus"}${at} – deine Möglichkeiten ab dort stehen gleich darunter.` };
-      return { title: `${l.label} fährt nicht bis ${l.arr.name}`, sub: `Die Ankunft in ${l.arr.name} ist gestrichen. Wo der Zug vorher endet, meldet die Bahn noch nicht – ${before ? "steig ein und achte" : "bleib im Zug und achte"} auf die Durchsagen. Deine Möglichkeiten stehen gleich darunter.` }; }
+      if (end?.name && end.guess) return { title: `${l.label} fährt höchstens bis ${E}`, sub: `${before ? "Steig ein und steig" : "Steig"} spätestens in ${E} aus${at}. Hält ${l.label} schon vorher endgültig, steig dort aus – deine Möglichkeiten ab ${E} stehen gleich darunter.` };
+      if (end?.name) return { title: `${l.label} endet schon in ${E}`, sub: `${before ? "Steig ein und fahr bis" : "Steig in"} ${E}${before ? "" : " aus"}${at}. Bis ${l.arr.name} fährt ${l.label} nicht – deine Möglichkeiten ab ${E} stehen gleich darunter.` };
+      return { title: `${l.label} fährt nicht bis ${l.arr.name}`, sub: `Die Ankunft in ${l.arr.name} ist gestrichen, wo ${l.label} vorher endet, ist noch nicht gemeldet. Nimm am besten eine der Möglichkeiten gleich darunter${before ? "" : " – oder bleib drin und achte auf die Durchsagen"}.` }; }
     return { title: `${l.label} fällt aus`, sub: `Zwischen ${l.dep.name} und ${l.arr.name}. Deine Möglichkeiten stehen gleich darunter – die empfohlene ist markiert.` }; }
   if (next?.status === "LOST" && next.toMust) return { title: `${vehicle(next.toLeg).fest} ${next.toLabel} in Gefahr`, sub: next.reason === "cancel" ? `${next.toLabel} fällt aus.` : `${next.fromLabel} kommt in ${next.at} erst ${hm(next.arrRt)} an, ${next.toLabel} fährt ${hm(next.depRt)}.` };
   if (next?.status === "LOST" && now > next.depRt && next.reason !== "cancel") return { title: `Anschluss in ${next.at} verpasst`, sub: `${next.toLabel} ist schon weg. Deine Möglichkeiten stehen unter „So kommst du jetzt weiter“.` };
@@ -291,7 +296,10 @@ export function diff(trip, v, prev = {}, now = Date.now()) {
       st.legC[l.i] = true; st.warned = true;
       const alt = altText(st.alt[l.i] || st.alt[l.i - 1], ref, spar, v.legs[Math.max(0, v.current)]?.label, v.transfers[l.i] || v.transfers[l.i - 1], now);
       const none = " Ich suche dir die nächsten Möglichkeiten – tippe hier, um sie zu sehen.";
-      msgs.push({ title: `❌ ${l.label} fällt aus`, body: `${l.dep.name} → ${l.arr.name}.${alt || none}${zbNote()}`, tag: tag(`c${l.i}`), urgent: true });
+      // Teilausfall: der Zug fährt, kommt aber nicht bis zum Umstieg – das sagen, nicht „fällt aus“ (wer drin sitzt, erschrickt sonst)
+      const part = l.arr.cancelled && !l.dep.cancelled, E = l.arr.endsAt;
+      msgs.push(part ? { title: `❌ ${l.label} kommt nicht bis ${l.arr.name}`, body: `${E ? `${E.guess ? "Steig spätestens" : "Steig"} in ${E.name} aus (an ca. ${hm(E.at)}).` : "Wo die Fahrt vorher endet, ist noch nicht gemeldet."}${alt || none}${zbNote()}`, tag: tag(`c${l.i}`), urgent: true }
+        : { title: `❌ ${l.label} fällt aus`, body: `${l.dep.name} → ${l.arr.name}.${alt || none}${zbNote()}`, tag: tag(`c${l.i}`), urgent: true });
     }
   });
 

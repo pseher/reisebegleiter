@@ -322,6 +322,7 @@ async function api(req, env, url) {
   // plus=N verschiebt auch die Testdaten (Verspätungen/Ausfälle gelten dann für diese Uhrzeit)
   // Testserver: Verspätungen im Berliner Testnetz setzen, z. B. /api/mock/delay?set=Bus%20115:4,U%207:3 (leer = keine)
   if (p === "/api/mock/delay" && env.MOCK === "1") { if (url.searchParams.has("set")) globalThis.RB_MOCK_DELAY = url.searchParams.get("set"); return json({ delay: globalThis.RB_MOCK_DELAY ?? process?.env?.RB_MOCK_DELAY ?? "" }); }
+  if (p === "/api/mock/cut" && env.MOCK === "1") { if (url.searchParams.has("set")) { globalThis.RB_MOCK_CUT = url.searchParams.get("set"); if (globalThis.RB_MOCK_CUT) globalThis.RB_MOCK_BERLIN = true; } return json({ cut: globalThis.RB_MOCK_CUT ?? "" }); }
   if (p === "/api/mock/tick" && env.MOCK === "1") { const sh = (+url.searchParams.get("plus") || 0) * MIN; globalThis.RB_MOCK_SHIFT = sh; return json(await runMonitor(env, Date.now() + sh)); }
 
   // Live-Link für Abholer: aktueller Stand einer Reise zum Ansehen – ohne Konto, ohne Namen, nur Fahrtdaten
@@ -674,7 +675,13 @@ async function api(req, env, url) {
       if (!(lat > 45 && lat < 56 && lon > 4 && lon < 18)) return fail(400, "Standort liegt außerhalb des Suchgebiets.");
       here = { lat: +lat.toFixed(4), lon: +lon.toFixed(4) };
     }
-    count("pb_here"); const list = await planFromHere(env, t, evaluate(t, now), here, now, mode, 0, opts);
+    count("pb_here"); let list = await planFromHere(env, t, evaluate(t, now), here, now, mode, 0, opts);
+    // Ab dem nächsten Halt geht nichts (alles über die Sperrung)? Dann sitzen bleiben bis zum Endpunkt und von dort weiter
+    if (mode === "next" && opts.cut && !list.length) { const v1 = evaluate(t, now), ci = Math.max(0, v1.current), e = t.obs?.[ci]?.arr?.c && t.obs[ci].end?.name ? t.obs[ci].end : null;
+      if (e && e.name !== opts.cut.name && (e.lat != null || e.eva)) {
+        const o2 = { at: Date.parse(e.rt || e.plan), stayAt: Date.parse(e.plan), cut: { eva: e.eva || "", name: e.name, plan: e.plan, platform: "", lat: e.lat ?? null, lon: e.lon ?? null } };
+        list = await planFromHere(env, t, v1, e.eva ? { eva: e.eva, lat: e.lat, lon: e.lon } : { lat: e.lat, lon: e.lon }, now, mode, 0, o2).catch(() => []);
+        if (list.length) from = { name: e.name, at: e.rt || e.plan }; } }
     t.state = { ...(t.state || {}), here: { at: now, mode, list, ...(from ? { from } : {}) } };
     await db.update(env, "rb_trips", t.id, { state: t.state });
     return json(view(t, now));

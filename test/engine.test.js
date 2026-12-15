@@ -46,10 +46,10 @@ test("schon unterwegs: mögliche weitere Verspätung über 1 Std. vor der Ankunf
 test("Teilausfall: losgefahren, Ankunft gestrichen – Überschrift nennt, wo der Zug endet", () => {
   const obs = [{ dep: { rt: iso(0), t: 1, live: true }, arr: { rt: iso(70), t: 1, live: true, c: true } }, {}];
   const v1 = evaluate(trip(obs), T0 + 30 * 60e3);
-  assert.equal(v1.status, "LOST"); assert.match(v1.title, /ICE 507 fährt nicht bis Leipzig Hbf/); assert.match(v1.sub, /bleib im Zug/);
+  assert.equal(v1.status, "LOST"); assert.match(v1.title, /ICE 507 fährt nicht bis Leipzig Hbf/); assert.match(v1.sub, /Möglichkeiten gleich darunter – oder bleib drin/);
   obs[0].end = { name: "Halle (Saale) Hbf", plan: iso(55), rt: iso(58), t: 1 };
   const v2 = evaluate(trip(obs), T0 + 30 * 60e3);
-  assert.match(v2.title, /ICE 507 endet schon in Halle \(Saale\) Hbf/); assert.match(v2.sub, /Leipzig Hbf fällt aus.*an ca\. 12:58/);
+  assert.match(v2.title, /ICE 507 endet schon in Halle \(Saale\) Hbf/); assert.match(v2.sub, /Steig in Halle \(Saale\) Hbf aus \(an ca\. 12:58\)\. Bis Leipzig Hbf fährt ICE 507 nicht/);
 });
 
 test("Teilausfall ohne bestätigten Endpunkt (S 2 Buch, Sperrung vor Yorckstr.): „höchstens bis“ den Halt davor; am Bahnsteig „steig ein“", () => {
@@ -58,9 +58,9 @@ test("Teilausfall ohne bestätigten Endpunkt (S 2 Buch, Sperrung vor Yorckstr.):
   assert.match(riding.title, /ICE 507 fährt höchstens bis Halle \(Saale\) Hbf/); assert.match(riding.sub, /Steig spätestens in Halle \(Saale\) Hbf aus \(an ca\. 12:58\)/);
   assert.doesNotMatch(riding.sub, /bleib im Zug/);
   const waiting = evaluate(trip(obs), T0 - 5 * 60e3);
-  assert.match(waiting.sub, /Steig ein, aber plane den Ausstieg spätestens in Halle/);
+  assert.match(waiting.sub, /^Steig ein und steig spätestens in Halle \(Saale\) Hbf aus/);
   delete obs[0].end;
-  assert.match(evaluate(trip(obs), T0 - 5 * 60e3).sub, /steig ein und achte auf die Durchsagen/);
+  assert.match(evaluate(trip(obs), T0 - 5 * 60e3).sub, /Nimm am besten eine der Möglichkeiten gleich darunter\.$/);
 });
 
 test("Ankunft nach Abfahrt kurz vorher: Anschluss weg, Zugbindung bei Sparpreis", () => {

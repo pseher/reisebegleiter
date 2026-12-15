@@ -38,6 +38,10 @@ export async function sos(env, trip, here, now = Date.now()) {
   }
   const end = route.findIndex(x => x.eva === leg.to.eva);
   route = end >= 0 ? route.slice(0, end + 1) : [...route, { eva: leg.to.eva, name: leg.to.name }].filter(x => x.eva);
+  // Teilausfall: der Zug endet vorher – keine Ausstiege dahinter (schon gar nicht am gestrichenen Halt)
+  const o = trip.obs?.[ci], k0 = n => String(n || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/^(s\+u|s|u)\s+/, "").replace(/stra(ß|ss)e/g, "str").replace(/[^a-zäöüß0-9]/g, "");
+  if (o?.arr?.c && !o.dep?.c) { const e = o.end?.name ? route.findIndex(x => k0(x.name) === k0(o.end.name)) : -1;
+    route = e >= 0 ? route.slice(0, e + 1) : route.filter(x => x.eva !== leg.to.eva && k0(x.name) !== k0(leg.to.name)); }
 
   // Wo bist du ungefähr? Nächster Halt der Strecke zum Standort
   let from = 0;

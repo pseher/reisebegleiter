@@ -752,7 +752,7 @@ section.hero.s-WATCH + .card.next { border-left-color: var(--watch); } section.h
 .card.flat.chain-card { padding: 6px 14px; }
 .chain, .chain .ch { list-style: none; margin: 0; padding: 0; }
 .ch-leg.past { opacity: .55; }
-.ch > li, .ch-xfer { display: grid; grid-template-columns: 52px 22px 1fr auto; column-gap: 8px; align-items: start; }
+.ch > li, .ch-xfer { display: grid; grid-template-columns: minmax(52px, 3.9em) 22px 1fr auto; column-gap: 8px; align-items: start; }
 .ch-stop { min-height: 40px; }
 .ch-t { font-weight: 700; font-variant-numeric: tabular-nums; padding-top: 9px; line-height: 1.2; }
 .ch-t small { display: block; font-size: 0.75rem; margin-top: 1px; } .ch-t small span { font-weight: 600; }
@@ -1026,3 +1026,11 @@ div.ch-b { cursor: default; }
 /* Fußweg-Entfernung: dezent hervorgehoben */
 .m-tag { display: inline-block; padding: 0 6px; border-radius: 8px; background: var(--line); color: var(--ink); font-weight: 600; font-size: .92em; white-space: nowrap; }
 .pk-tx small.pk-walk { display: flex; align-items: center; gap: 4px; margin-top: 2px; color: var(--ink); font-weight: 600; }
+
+/* Neuer Plan, aber spät: nicht grün */
+.jetzt .jk .jpill.late-ok { color: var(--watch); }
+.ch-t { white-space: nowrap; }
+/* Rücknahme-Kasten: bei großer Schrift untereinander statt gequetscht */
+.undo-box { flex-wrap: wrap; gap: 8px; } .undo-box > span:first-child { flex: 1 1 14em !important; }
+.ch-t .late { white-space: normal; }
+.rec-now .cmp-act { flex-wrap: wrap; } .rec-now .cmp-act .btn { flex: 1 1 8em; min-width: 0; }

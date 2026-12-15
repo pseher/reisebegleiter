@@ -519,7 +519,7 @@ function jetztCard(t, slim = false) {
   const wf0 = t.legs[0].walkFrom?.min, when = t.phase === "enroute" ? "unterwegs" : wf0 ? (leaveAt(t.legs[0].dep.rt, wf0) <= Date.now() + MIN ? "jetzt los!" : `los ${inMin(new Date(leaveAt(t.legs[0].dep.rt, wf0)).toISOString())}`) : inMin(t.legs[0].dep.rt);
   const what = !n ? "" : n.cancelled ? `<span class="late">${esc(lbl)} fällt aus</span>` : `${esc(lbl)}${n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}`;
   return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}">
-    <div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span class="jpill">${esc(listState(t))}</span></div>
+    <div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span class="jpill${t.status === "OK" && (t.finalDelay || 0) >= 3 ? " late-ok" : ""}">${esc(listState(t))}</span></div>
     ${n?.leave && n.kind === "board" && t.phase === "before" ? (() => { const go = leaveAt(n.at, n.walkFrom.min), left = Math.round((go - Date.now()) / MIN);
       const lt = leaveTxt(n.at, n.walkFrom.min);
       return `<div class="jpos">${ic("walk", "i-in")}<span><b class="${lt.cls}">${lt.txt}</b> · ${n.walkFrom.min} Min. zu Fuß${accBuf() ? ` + ${accBuf()} Min. Puffer` : ""}</span></div>`; })() : ""}
@@ -1071,6 +1071,10 @@ function nextCard(n, t) {
     ? `<button class="link small miss" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen? Neu suchen</button>` : "";
   if (n.kind === "lost") return `<section class="card next"><div class="k">${n.cancelled ? "Anschluss fällt aus" : "Anschluss verpasst"}</div>
       <div><b>${esc(n.label)}</b> ${n.cancelled ? "fällt aus" : "ist schon weg"}. Bleib in <b>${esc(n.station)}</b>. Deine Möglichkeiten stehen oben und unter „Plan B“.</div></section>`;
+  // Teilausfall: dein Zug endet vorher – eine klare Ansage, wo du aussteigst (der gestrichene Halt kommt hier nicht mehr vor)
+  if (n.kind === "ride-end") return `<section class="card next"><div class="k">${n.guess ? "Aussteigen – spätestens hier" : "Aussteigen"}</div>
+      <div class="big">${hm(n.at)}</div><div>${n.boarded ? "" : `Steig in ${esc(n.label)} ein und `}${n.boarded ? "Aussteigen" : "steig"} in <b>${esc(cleanStop(n.station))}</b>${n.boarded ? "" : " aus"}${n.guess ? " – oder früher, wenn der Zug dort endgültig hält" : ""}.</div>
+      <div class="muted small">${esc(n.label)} fährt nicht bis ${esc(cleanStop(n.skipped))}. Wie es danach weitergeht, steht oben.</div></section>`;
   const head = { board: "Einsteigen", change: "Umsteigen", "ride-change": n.then?.lost ? "Nächster Halt" : "Nächster Halt: umsteigen", "ride-arrive": "Ankunft" }[n.kind];
   const pc = n.platformChanged ? `<span class="dly">${isStreet(leg) ? "Steigwechsel" : "Gleiswechsel"}${n.platformPlan ? ` (statt ${esc(platWord(leg || {}, n.platformPlan))})` : ""}</span>` : "";
   let body;
@@ -1129,7 +1133,8 @@ function planBCard(t) {
   const delta = a => { const d = Math.round((Date.parse(a.arr) - curArr) / MIN); return lost ? "" : d < -1 ? ` · <b class="ok-t">${-d} Min. früher</b>` : d > 1 ? ` · ${d} Min. später` : " · gleich"; };
   const firstPlan = Date.parse(t.legs[0].dep.plan);
   // Titel = was du tust; die Wirkung steht in der Zeile darunter
-  const tag = a => a.from === "start" && Date.parse(a.depPlan || a.dep) < firstPlan - MIN && a.kind !== "later" ? "Früher losfahren" : a.kind === "stay" || (a.legs?.length === 1 && a.label === curLeg.label) ? (a.from === "start" || t.phase === "before" ? `Mit ${esc(a.legs?.[0]?.label || a.label || curLeg.label)} direkt ans Ziel` : `Im ${esc(a.legs?.[0]?.label || a.label || curLeg.label)} sitzen bleiben`) : ({ safer: "Mehr Zeit zum Umsteigen", faster: "Schneller da", later: (a.legs?.length || 1) > 1 ? "Spätere Verbindung" : "Später, direkt ans Ziel", must: "Rechtzeitig zum festen Zug", rejoin: `Anders zu deinem ${esc(String(a.joinLabel || "Zug").split(" ")[0])}`, next: a.transfers ? "Nächste Möglichkeit" : "Nächster Zug direkt ans Ziel" }[a.kind] || "Andere Verbindung");
+  const nextFirst = Math.min(...(tr.alt || []).filter(x => x.kind === "next").map(x => Date.parse(x.dep)));
+  const tag = a => a.from === "start" && Date.parse(a.depPlan || a.dep) < firstPlan - MIN && a.kind !== "later" ? "Früher losfahren" : a.kind === "stay" || (a.legs?.length === 1 && a.label === curLeg.label) ? (a.from === "start" || t.phase === "before" ? `Mit ${esc(a.legs?.[0]?.label || a.label || curLeg.label)} direkt ans Ziel` : `Im ${esc(a.legs?.[0]?.label || a.label || curLeg.label)} sitzen bleiben`) : ({ safer: "Mehr Zeit zum Umsteigen", faster: "Schneller da", later: (a.legs?.length || 1) > 1 ? "Spätere Verbindung" : "Später, direkt ans Ziel", must: "Rechtzeitig zum festen Zug", rejoin: `Anders zu deinem ${esc(String(a.joinLabel || "Zug").split(" ")[0])}`, next: Date.parse(a.dep) > nextFirst + MIN ? `Später: ab ${hm(a.dep)}` : a.transfers ? "Nächste Möglichkeit" : "Nächster Zug direkt ans Ziel" }[a.kind] || "Andere Verbindung");
   const rec = bestIdx(tr.alt, t.plan.dep);
   // Dein Plan: der knappste offene Umstieg mit Echtzeit
   const cur = t.transfers.filter(x => x.status !== "DONE").sort((a, b) => a.gap - b.gap)[0];
@@ -1312,14 +1317,15 @@ function recNow(t) {
 // Oben in der Fahrt: was du JETZT tun solltest – statt des geplatzten Plans
 function recCard(t, r) {
   const a = r.a, tr = t.transfers[r.k], first = a.legs?.[0] || {};
-  return `<section class="card rec-now s-${t.status}"><div class="k">${t.status === "LOST" ? "Dein Anschluss klappt nicht – jetzt besser" : "Dein Anschluss ist gefährdet – sicherer"}</div>
+  const cutL = t.legs[tr.i], cut = cutL && cutL.arr.cancelled && !cutL.dep.cancelled;   // Teilausfall: der Zug kommt am Umstieg gar nicht an
+  return `<section class="card rec-now s-${t.status}"><div class="k">${cut ? `${esc(cutL.label)} kommt nicht bis ${esc(cleanStop(tr.at))} – so geht es weiter` : t.status === "LOST" ? "Dein Anschluss klappt nicht – jetzt besser" : "Dein Anschluss ist gefährdet – sicherer"}</div>
     <div class="rn-t"><b>${hm(a.dep)}</b> <span>ab ${esc(cleanStop(a.legs?.[0]?.from?.name || (a.from === "start" ? t.legs[0].dep.name : a.at)))}${a.depPl ? ` · ${esc(platWord(first, a.depPl))}` : ""}</span></div>
     ${a.walkStart >= 1 ? `<div class="small"><b>Los um ${hm(new Date(Date.parse(a.dep) - a.walkStart * MIN).toISOString())}</b> · ${a.walkStart} Min. zu Fuß zur Haltestelle</div>` : ""}
     <div class="pa-lines">${altLines(a)}</div>
     <div class="small">Ankunft <b>${hm(a.arr || a.dep)}</b> ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}${a.reach ? ` · ${esc(a.reach)}` : ""}</div>
     <div class="row cmp-act"><button class="btn" data-adopt="${t.id}|${r.k}|${r.ai}" data-zb="${a.zb ? "1" : ""}" data-adopt-text="${esc(`${a.label}: ab ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">Die nehme ich</button>
     <button class="btn sec small-btn" data-optopen="${t.id}">Andere ansehen</button></div>
-    <p class="muted small" style="margin:6px 0 0">Dein bisheriger Plan: ${esc(nice(t.legs[tr.i + 1] || t.legs[0]))} in ${esc(cleanStop(tr.at))}${tr.gap < 0 ? " – nicht mehr erreichbar" : ` – nur ${tr.gap} Min.`}</p></section>`;
+    <p class="muted small" style="margin:6px 0 0">${cut ? `Dein bisheriger Weg über ${esc(cleanStop(tr.at))} geht gerade nicht.` : `Dein bisheriger Plan: ${esc(nice(t.legs[tr.i + 1] || t.legs[0]))} in ${esc(cleanStop(tr.at))}${tr.gap < 0 ? " – nicht mehr erreichbar" : ` – nur ${tr.gap} Min. zum Umsteigen`}`}</p></section>`;
 }
 function betterAlt(a, tr, t) {
   const pg = tr.gap != null ? Math.round(tr.gap) : null;
@@ -1337,6 +1343,7 @@ function optionsBlock(t) {
   const st = planOnly(t) ? "OK" : t.status, k = t.transfers.findIndex(x => x.status !== "DONE" && x.alt?.length), nAlt = k >= 0 ? (() => { const L = t.transfers[k].alt, h = dupAlts(L, bestIdx(L, t.plan.dep)); return L.filter((a, i) => !h.has(i) && !infeasible(a) && a.kind !== "asplanned" && betterAlt(a, t.transfers[k], t)).length; })() : 0;
   const tone = st === "LOST" ? "bad" : st === "RISK" ? "risk" : st === "WATCH" ? "watch" : "calm";
   const sub = st === "LOST" ? "Anschluss weg – so kommst du weiter" : st === "RISK" ? "Anschluss gefährdet – Möglichkeiten ansehen" : st === "WATCH" ? (t.transfers.some(x => x.status === "WATCH") ? "Umstieg knapp – Möglichkeiten ansehen" : "Verspätung – Möglichkeiten ansehen") : "Andere Verbindung suchen";
+  if (!busy && OPT_OPEN !== t.id && recNow(t)) return "";   // oben steht schon die Empfehlung mit „Andere ansehen“ – kein zweiter Weg zu Plan B
   if (!busy && OPT_OPEN !== t.id) return `<button class="planb-btn ${tone}" data-optopen="${t.id}"><span class="pb-ic">${ic("alt")}</span><span class="pb-tx"><b>Plan B</b><span>${nAlt && tone !== "calm" && st !== "LOST" ? `${sub.replace(" – Möglichkeiten ansehen", "")} · ${nAlt} ${nAlt > 1 ? "Möglichkeiten" : "Möglichkeit"} ansehen` : sub}</span></span><span class="chev">›</span></button>`;
   const body = t.missed != null ? hereCard(t) : t.sos || sosBusy === t.id ? sosCard(t) : t.here || hereBusy === t.id ? hereCard(t) : planBCard(t) + hereCard(t);
   // Frühestens los: Plan B schlägt nichts vor, das vorher abfährt (z. B. weil du bis dahin arbeitest)
@@ -1378,7 +1385,7 @@ function sosCard(t) {
   return `<section class="card ${bad ? "sos" : "planb"}">
       <p style="margin:0 0 4px">${where} <span class="small muted">(${i.located && i.near ? "per Standort" : "geschätzt nach Fahrplan"})</span>.</p>
       ${exits ? `<p class="small muted" style="margin:0">Nächste Halte: ${exits}</p>` : ""}
-      ${rows ? `<div class="tiles" style="margin-top:8px">${plan}${rows}</div>` : `<p style="margin:8px 0 0"><b>${ok ? "Keine bessere Verbindung – dein Plan klappt." : "Gerade keine andere Verbindung gefunden."}</b> <span class="small muted">Ich behalte ${vehicleOf(t.legs[Math.max(0, t.current)]).dein} im Blick.</span></p>`}
+      ${rows ? `<div class="tiles" style="margin-top:8px">${plan}${rows}</div>` : `<p style="margin:8px 0 0"><b>${ok ? "Keine bessere Verbindung – dein Plan klappt." : recNow(t) ? "Ab den nächsten Halten nichts Besseres – nimm die Empfehlung oben." : "Gerade keine andere Verbindung gefunden."}</b> <span class="small muted">Ich behalte ${vehicleOf(t.legs[Math.max(0, t.current)]).dein} im Blick.</span></p>`}
       <div class="seg-info small"><span class="muted">Stand ${hm(new Date(s.at).toISOString())}</span><button class="link" data-sos="${t.id}">${ic("refresh", "i-in")} Erneut suchen</button></div></section>`;
 }
 
@@ -1392,6 +1399,7 @@ function searchSeg(t, cur) {
   // unterwegs: am nächsten Halt aussteigen (der Server kennt den Halt) – am Bahnsteig wartend: ab hier, sofort
   const waitHere = Date.now() < Date.parse((t.legs[Math.max(0, t.current)] || t.legs[0]).dep.rt);
   const opts = enroute ? [...sos, waitHere ? ["next", `Ab ${cleanStop(ns.name)}`, "jetzt"] : ["next", "Ab nächstem Halt", "dort aussteigen"], ["now", "Mein Standort", "jetzt"]]
+    : Date.parse(t.legs[0].dep.rt) - Date.now() < 30 * MIN ? [["start", `Ab ${cleanStop(t.legs[0].dep.name).replace(/\//g, "/\u200b")}`, "jetzt"], ["now", "Mein Standort", "jetzt"]]   // gleich geht's los: „zur Reisezeit“ = jetzt
     : [["start", `Ab ${cleanStop(t.legs[0].dep.name).replace(/\//g, "/\u200b")}`, "zur Reisezeit"], ["trip", "Mein Standort", "zur Reisezeit"], ["now", "Mein Standort", "jetzt"]];
   return `<div class="seg" role="group" aria-label="Selbst suchen" style="grid-template-columns:repeat(${opts.length},1fr)">${opts.map(([m, a, b]) =>
     m === "sos" ? `<button data-sos="${t.id}"><b>${esc(a)}</b><span>${esc(b)}</span></button>`
@@ -1422,7 +1430,7 @@ function hereCard(t) {
       ${zb0 && a.zb ? `<div class="cmp-live">${zbBadge}</div>` : ""}
       ${takeBtn(`${t.id}|0|${i}|here`, a, i === rec, `${a.label}: ab ${hm(a.dep)}, an ${hm(a.arr)}`)}
     </div></div>`; }).join("");
-  const title = mode === "start" ? `Ab ${esc(cleanStop(t.legs[0].dep.name))} · zur Reisezeit (${day(t.legs[0].dep.plan)})` : mode === "now" ? "Ab deinem Standort · ab jetzt" : `Ab deinem Standort · zur Reisezeit (${day(t.legs[0].dep.plan)})`;
+  const title = mode === "start" ? `Ab ${esc(cleanStop(t.legs[0].dep.name))} · ${Date.parse(t.legs[0].dep.rt) - Date.now() < 30 * MIN ? "jetzt" : `zur Reisezeit (${day(t.legs[0].dep.plan)})`}` : mode === "now" ? "Ab deinem Standort · ab jetzt" : `Ab deinem Standort · zur Reisezeit (${day(t.legs[0].dep.plan)})`;
   // Auswahl der Suche oben, darunter die Ergebnisse
   if (isMissed) return `<h3 class="sec-h">So kommst du jetzt weiter</h3>
     <div class="seg-info small muted"><span>ab ${esc(cleanStop(t.legs[mode === "cancel" ? t.here.idx ?? 0 : t.missed ?? 0].dep.name))}${mode === "cancel" ? " · ich aktualisiere das laufend" : " · sofort"}</span>${mode === "cancel" ? "" : `<button class="link" data-missed="${t.id}|${t.missed ?? 0}">${ic("refresh", "i-in")} Aktualisieren</button>`}</div>
@@ -1615,14 +1623,14 @@ function previewTrip(legs) {
 function timeline(t) {
   // Fahrtverlauf als Kette: senkrechte Linie, Kreis je Halt, gepunktet beim Umsteigen; Planzeit + kleine Abweichung, Gleis rechts
   const rows = [], pl = (l, p) => (p ? esc(platWord(l, p).replace(/^Gleis /, "Gl. ")) : "");
-  const tm = (x, c) => c ? `<span class="late">fällt aus</span><s class="muted small">${hm(x.plan)}</s>` : `${hm(x.plan)}${x.delay ? `<small>${dTag(x.delay).trim()}</small>` : ""}`;
+  const tm = (x, c) => c ? `<span class="late">${x.endsAt ? "entfällt" : "fällt aus"}</span><s class="muted small">${hm(x.plan)}</s>` : `${hm(x.plan)}${x.delay ? `<small>${dTag(x.delay).trim()}</small>` : ""}`;
   const stop = (l, x, name, cls, c) => `<li class="ch-stop ${cls}"><span class="ch-t">${tm(x, c)}</span><span class="ch-r"><i></i></span><span class="ch-n">${esc(name)}</span><span class="ch-p">${pl(l, x.platform)}</span></li>`;
   t.legs.forEach((l, i) => {
     const past = Date.parse(l.arr.rt) < Date.now(), open = openLeg === `${t.id}:${i}`, c = l.dep.cancelled || l.arr.cancelled;
     rows.push(`<li class="ch-leg${past ? " past" : ""}"><ol class="ch">
       ${stop(l, l.dep, l.dep.name, "first", l.dep.cancelled)}
       <li class="ch-ride"><span></span><span class="ch-r line"></span><${t.preview ? `div class="ch-b"` : `button class="ch-b" data-leg="${t.id}:${i}" aria-expanded="${open}"`}>
-        <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">Richtung ${esc(cleanStop(l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">fällt aus</span>` : ""}${l.live || t.preview ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}
+        <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">Richtung ${esc(cleanStop(l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">${!l.dep.cancelled && l.arr.endsAt ? `fährt nur bis ${esc(cleanStop(l.arr.endsAt.name))}` : !l.dep.cancelled ? "kommt hier nicht an" : "fällt aus"}</span>` : ""}${l.live || t.preview ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}
         ${t.preview ? "</div>" : `<svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`}</li>
       ${open ? `<li class="ch-detail"><span></span><span class="ch-r line"></span><div class="detail small">${isStreet(l) && !past ? `${spLine(l.dep)}<div class="stop-pin">${stopBtn(spStop(l.dep), l)}</div>` : ""}
         <div>Ab ${esc(l.dep.name)}: plan ${hm(l.dep.plan)}${l.dep.delay ? `, jetzt ${hm(l.dep.rt)}` : ""}${l.dep.platform ? `, ${esc(platWord(l, l.dep.platform))}` : ""}${!isStreet(l) && l.dep.platformPlan && l.dep.platform !== l.dep.platformPlan ? ` (statt ${esc(l.dep.platformPlan)})` : ""}</div>
@@ -1641,7 +1649,7 @@ function timeline(t) {
     if (tr) { const nx = t.legs[i + 1], moved = l.arr.eva && nx.dep.eva ? l.arr.eva !== nx.dep.eva : cleanStop(l.arr.name) !== cleanStop(nx.dep.name);
       const same = tr.samePlace || plainStop(l.arr.name) === plainStop(nx.dep.name), walk = moved && !same;
       rows.push(`<li class="ch-xfer x-${tr.status === "DONE" ? "OK" : tr.status}"><span></span><span class="ch-r dots"></span>
-      <span class="ch-x">${ic("walk", "i-in")} Umstieg${walk ? ` zu ${esc(cleanStop(nx.dep.name))} (Fußweg)` : moved && tr.walk ? ` (kurzer Fußweg, ca. ${tr.walk} Min.)` : ""} · ${transferText(tr)}
+      <span class="ch-x">${ic("walk", "i-in")} Umstieg${walk ? ` zu ${esc(cleanStop(nx.dep.name))} (Fußweg)` : moved && tr.walk ? ` (kurzer Fußweg, ca. ${tr.walk} Min.)` : ""} · ${transferText(tr, t)}
       ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}${walk && tr.status !== "DONE" && !nx.walkAlt && !l.walkAlt && !t.preview ? rideSlot(l.arr, nx.dep) : ""}
       ${nx.walkAlt && tr.status !== "DONE" ? `<span class="ride-alt muted">${ic("walk", "i-in")}<span>Bis ${esc(cleanStop(nx.arr.name))} geht es auch zu Fuß: ca. ${nx.walkAlt} Min.</span></span>` : ""}</span></li>`); }
   });
@@ -1657,11 +1665,11 @@ function timeline(t) {
   return `<ol class="chain">${rows.join("")}</ol>`;
 }
 
-function transferText(tr) {
+function transferText(tr, t = null) {
   const a = platWord(tr.fromLeg, tr.arrPl), d = platWord(tr.toLeg, tr.depPl);
   const pl = a && d ? ` · ${esc(a)} → ${esc(d)}` : d ? ` · weiter von ${esc(d)}` : "";
   if (tr.status === "DONE") return `erledigt`;
-  if (tr.status === "LOST") return tr.reason === "cancel" ? `<b>Anschluss fällt aus</b>` : `<b>Anschluss klappt nicht</b>${pl}`;
+  if (tr.status === "LOST") return t?.legs?.[tr.i]?.arr?.cancelled && !t.legs[tr.i].dep.cancelled ? `<b>hier nicht erreichbar</b>` : tr.reason === "cancel" ? `<b>Anschluss fällt aus</b>` : `<b>Anschluss klappt nicht</b>${pl}`;
   if (tr.toMust && (tr.status === "RISK" || tr.status === "LOST")) return `<b>${vehicleOf(tr.toLeg).fest} in Gefahr:</b> ${tr.gap >= 0 ? `${tr.gap} Min.` : `Ankunft ${-tr.gap} Min. nach Abfahrt`}${pl}`;
   if (tr.status === "RISK" && tr.own && tr.gap >= 0 && tr.gap < tr.own) return `<b>${tr.gap} Min., zu knapp für dich</b>${pl}`;
   if (tr.status === "WATCH" && tr.own && tr.gap >= 0 && tr.gap < tr.own) return `<b>${tr.gap} Min.</b> – etwas weniger als deine ${tr.own} Min.${pl}`;
@@ -1710,7 +1718,7 @@ function renderTrip(t, many) {
         return `<p>${Date.parse(t.legs[0].dep.plan) - Date.now() > 45 * MIN ? "Live-Daten gibt es meist erst kurz vor der Abfahrt. " : ""}Ich melde mich, wenn etwas nicht passt.</p>${tight.length ? `<p class="small warn-t">Umstieg in ${tight.map(x => `${esc(cleanStop(x.at || ""))} (${Math.round(x.gap)} Min.)`).join(", ")} ist schon laut Fahrplan knapp – über „⋯“ → „Ändern“ kannst du mehr Puffer wählen.</p>` : ""}`; })() : t.status === "OK" || t.status === "DONE" ? "" : `<p>${esc(t.sub.replace(/ (Plan B|Vorschlag):.*$/, "").replace(" Ich behalte das im Blick.", ""))}</p>`}${heroRec(t, SK)}</section>`}
     ${t.zbLifted && !SK ? `<div class="banner"><b>Dein Sparpreis gilt jetzt voraussichtlich auch in anderen Zügen.</b> Grund: ${esc(t.zbWhy || (t.legs.some(l => l.dep.cancelled || l.arr.cancelled) ? "Zugausfall" : "Verspätung bzw. absehbar verpasster Anschluss"))} (DB-Regeln zur Zugbindung). <a href="https://www.bahn.de/faq/zugbindung-aufgehoben-bedeutung" target="_blank" rel="noopener">Regeln</a></div>` : ""}
     ${t.win?.picked ? windowCard(t) : ""}
-    ${t.canUndo || t.canFirst ? `<div class="banner info small row" style="align-items:center"><span style="flex:3">Du fährst jetzt mit ${esc(t.legs.map(l => nice(l)).join(" → "))}.${t.ticket === "spar" && !t.zbLifted && t.undoZb ? " Achtung: Dein Sparpreis gilt hier evtl. nicht, solange die Zugbindung nicht aufgehoben ist." : ""}</span><span style="flex:0 0 auto;display:flex;flex-direction:column;gap:6px">${t.canUndo ? `<button class="chip" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>` : ""}${t.canFirst ? `<button class="chip" data-undo="${t.id}" data-first="1">Zum ursprünglichen Plan</button>` : ""}</span></div>` : ""}
+    ${t.canUndo || t.canFirst ? `<div class="banner info small row undo-box" style="align-items:center"><span style="flex:3">Du fährst jetzt mit ${esc(t.legs.map(l => nice(l)).join(" → "))}.${t.ticket === "spar" && !t.zbLifted && t.undoZb ? " Achtung: Dein Sparpreis gilt hier evtl. nicht, solange die Zugbindung nicht aufgehoben ist." : ""}</span><span style="flex:0 0 auto;display:flex;flex-direction:column;gap:6px">${t.canUndo ? `<button class="chip" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>` : ""}${t.canFirst ? `<button class="chip" data-undo="${t.id}" data-first="1">Zum ursprünglichen Plan</button>` : ""}</span></div>` : ""}
     ${t.rnote ? `<div class="banner info small">${ic("repeat", "i-in")} ${esc(t.rnote)}</div>` : ""}
     ${t.follow === true || SK ? "" : (() => { const r = recNow(t); return r ? recCard(t, r) : nextCard(t.next, t); })()}
     ${SK ? "" : himCard(t)}
@@ -2222,7 +2230,8 @@ function bindCommon() {
     const first = b.dataset.first === "1";
     if (!confirm(first ? "Zurück zur ursprünglichen Verbindung? Alle Wechsel dazwischen werden verworfen." : "Den letzten Wechsel zurücknehmen?")) return;
     b.disabled = true;
-    await api(`/api/trips/${b.dataset.undo}/undo`, { method: "POST", body: first ? { first: true } : {} }).catch(e => alert(e.message));
+    const ok = await api(`/api/trips/${b.dataset.undo}/undo`, { method: "POST", body: first ? { first: true } : {} }).then(() => true).catch(e => (alert(e.message), false));
+    if (ok) flash = first ? "Dein ursprünglicher Plan gilt wieder." : "Der vorherige Plan gilt wieder.";
     await loadTrips().catch(() => {}); render();
   });
   const p = document.getElementById("pushOn");

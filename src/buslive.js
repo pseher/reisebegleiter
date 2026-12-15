@@ -7,7 +7,7 @@ import { count } from "./stats.js";
 import { motisGet, stopsNear, stopDepartures } from "./routing.js";
 import { byEva } from "./stations.js";
 import { hafasOne, hafasLeg } from "./vbbhafas.js";
-import { isBerlinTest, delayOf } from "./mockberlin.js";
+import { isBerlinTest, delayOf, mockCut } from "./mockberlin.js";
 
 const MIN = 60e3;
 const fold = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]/g, "");
@@ -77,8 +77,11 @@ export async function busLive(env, leg, now, cache = new Map(), prev = {}) {
     const sh = iso => new Date(Date.parse(iso) + dl * MIN).toISOString();
     const d = Date.parse(sh(leg.from.plan)), a = Date.parse(sh(leg.to.plan));
     const pos = now < d ? { away: Math.max(1, Math.min(5, Math.ceil((d - now) / (2 * MIN)))), cur: "Testplatz", nxt: "Probestraße", est: false, t: now } : now < a ? { toGo: Math.max(1, Math.ceil((a - now) / (2 * MIN))), cur: "Testplatz", nxt: "Probestraße", est: false, t: now } : null;
-    return { dep: { rt: sh(leg.from.plan), c: false, live: true, t: now, src: "test", pl: bt ? leg.from.platform || "" : "Pos. 3", sp: { id: "300000", lat: (leg.from.lat ?? 52.5) + 0.0004, lon: leg.from.lon ?? 13.4, d: bt ? `${/^U\s?\d/.test(leg.label) ? "Bahnsteig" : "Bushalt"} ${String(leg.from.name).replace(/ \(Berlin\)$/, "")}${leg.from.platform ? ` ${/^U\s?\d/.test(leg.label) ? "Gleis" : "Position"} ${String(leg.from.platform).replace(/^Pos\.\s*/, "")}` : ""}` : "Bushalt Testplatz vor Probestraße Position 3" }, ...(bt ? {} : { occ: { s: "H", rt: false }, nx: { rt: new Date(d + 10 * MIN).toISOString(), occ: "L" } }) },
+    const o = { dep: { rt: sh(leg.from.plan), c: false, live: true, t: now, src: "test", pl: bt ? leg.from.platform || "" : "Pos. 3", sp: { id: "300000", lat: (leg.from.lat ?? 52.5) + 0.0004, lon: leg.from.lon ?? 13.4, d: bt ? `${/^U\s?\d/.test(leg.label) ? "Bahnsteig" : "Bushalt"} ${String(leg.from.name).replace(/ \(Berlin\)$/, "")}${leg.from.platform ? ` ${/^U\s?\d/.test(leg.label) ? "Gleis" : "Position"} ${String(leg.from.platform).replace(/^Pos\.\s*/, "")}` : ""}` : "Bushalt Testplatz vor Probestraße Position 3" }, ...(bt ? {} : { occ: { s: "H", rt: false }, nx: { rt: new Date(d + 10 * MIN).toISOString(), occ: "L" } }) },
       arr: { rt: sh(leg.to.plan), c: false, live: true, t: now, src: "test" }, ...(pos ? { pos } : {}) };
+    const cut = bt ? mockCut(leg) : null;   // Teilausfall im Testnetz (RB_MOCK_CUT)
+    if (cut) { o.arr = { ...o.arr, c: true, msgs: [cut.msg] }; if (cut.dep) o.dep = { ...o.dep, c: true }; }
+    return o;
   }
   // Berlin/Brandenburg: zuerst die offizielle VBB-Schnittstelle (Fahrtverlauf: Abfahrt, Ankunft, Haltepunkt, Position) – erst mit VBB_HAFAS_LIVE=1
   const useH = env.VBB_ACCESS_ID && env.VBB_HAFAS_LIVE === "1";

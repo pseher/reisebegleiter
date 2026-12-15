@@ -21,7 +21,7 @@ async function motis(env, params) {
       if (f && t && f !== t) {
         // Tür zu Tür: von der Adresse zu Fuß zum Testhalt bzw. vom Testhalt zur Adresse
         const wa = walkTo(a[0], a[1], f), wb = walkTo(b[0], b[1], t), ms = Date.parse(params.time);
-        const plan = berlinPlan(f, t, params.arriveBy === "true" ? ms - wb * MIN : ms + wa * MIN, params.arriveBy === "true", +params.minTransferTime || 2);
+        const plan = berlinPlan(f, t, params.arriveBy === "true" ? ms - wb * MIN : ms + wa * MIN, params.arriveBy === "true", +params.minTransferTime || 2, params._avoid || "");
         for (const it of plan.itineraries) {
           if (wa) { it.legs.unshift({ mode: "WALK", duration: wa * 60, distance: Math.round(wa * 75 / 1.1) }); it.startTime = new Date(Date.parse(it.startTime) - wa * MIN).toISOString(); }
           if (wb) { it.legs.push({ mode: "WALK", duration: wb * 60, distance: Math.round(wb * 75 / 1.1) }); it.endTime = new Date(Date.parse(it.endTime) + wb * MIN).toISOString(); }
@@ -32,7 +32,7 @@ async function motis(env, params) {
     return mockPlan(params);
   }
 
-  const { fromEva, toEva, ...rest } = params;
+  const { fromEva, toEva, _avoid, ...rest } = params;
   const qs = new URLSearchParams(rest).toString();
   for (const v of VER.plan ? [VER.plan] : ["v6", "v5", "v4"]) {
     count("motis"); count("mt_plan"); const r = await transitFetch(env, `/api/${v}/plan?${qs}`);
@@ -93,6 +93,7 @@ const FV_LABEL = /^(ICE|IC|EC|ECE|ICD|RJX?|NJ|EN|TGV|EST|FLX|D)\s?\d/i;
 export const isFlixLeg = l => /^FLX\s?\d/i.test(String(l?.label || "").trim());
 export const isFlixConn = c => c.legs.some(isFlixLeg);
 export const isFVConn = c => c.legs.some(l => FV_MODES.has(l.mode) || FV_LABEL.test(String(l.label || "")));
+const AVOID_MODES = ["TRAM", "SUBWAY", "FERRY", "BUS", "RAIL", "HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN"];
 export async function connections(env, from, to, timeMs, minT = 0, arriveBy = false, opts = {}) {
   const a = pointOf(from), b = pointOf(to);
   if (!a || !b) throw new Error("Bahnhof unbekannt");
@@ -108,7 +109,9 @@ export async function connections(env, from, to, timeMs, minT = 0, arriveBy = fa
     }
     const data = await motis(env, { fromPlace: `${a.lat},${a.lon}`, toPlace: `${b.lat},${b.lon}`, time: new Date(timeMs).toISOString(),
       numItineraries: arriveBy ? "10" : opts.regional ? "10" : "6", searchWindow: arriveBy ? "2700" : "5400",
-      ...(opts.regional && !opts.noModes ? { transitModes: "TRAM,SUBWAY,FERRY,BUS,RAIL,REGIONAL_FAST_RAIL,REGIONAL_RAIL,SUBURBAN,ODM" } : {}), minTransferTime: String(Math.max(0, Math.min(30, mt | 0))), ...(arriveBy ? { arriveBy: "true" } : {}), detailedTransfers: "false", joinInterlinedLegs: "true", language: "de", fromEva, toEva });
+      ...(opts.regional && !opts.noModes ? { transitModes: "TRAM,SUBWAY,FERRY,BUS,RAIL,REGIONAL_FAST_RAIL,REGIONAL_RAIL,SUBURBAN,ODM" } : {}),
+      // Umfahren einer gesperrten Linie: ohne ihr Verkehrsmittel suchen (MOTIS kennt keine einzelnen Linien zum Ausschließen)
+      ...(opts.avoid?.mode && !opts.regional ? { transitModes: AVOID_MODES.filter(m => m !== String(opts.avoid.mode).toUpperCase()).join(",") } : {}), ...(opts.avoid?.label ? { _avoid: opts.avoid.label } : {}), minTransferTime: String(Math.max(0, Math.min(30, mt | 0))), ...(arriveBy ? { arriveBy: "true" } : {}), detailedTransfers: "false", joinInterlinedLegs: "true", language: "de", fromEva, toEva });
     const seen = new Set();
     const l = simplify(data).filter(c => !c.legs.some(x => x.mode === "COACH" || x.mode === "AIRPLANE") && !(opts.regional && isFVConn(c)))   // Fernbus/Flug passen nicht zum Bahnticket
       .filter(c => { const k = c.legs.map(x => `${x.label}@${x.from.plan}`).join("|"); if (seen.has(k)) return false; seen.add(k); return true; })

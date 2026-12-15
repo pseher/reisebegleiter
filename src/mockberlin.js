@@ -76,14 +76,15 @@ function leg(L, start, i, k) {
 const walkLeg = (a, b, m, at) => ({ mode: "WALK", duration: m * 60, distance: m * 75, from: { name: BSTOPS[a][0], lat: BSTOPS[a][1], lon: BSTOPS[a][2] }, to: { name: BSTOPS[b][0], lat: BSTOPS[b][1], lon: BSTOPS[b][2] }, _arr: at + m * MIN, _to: b });
 
 // Alle Fahrten ab Halt `from` frühestens um `t` (Echtzeit), die bis `maxLegs` Teilstrecken lang zu `to` führen
-export function berlinPlan(from, to, t, arriveBy = false, minT = 2) {
+export function berlinPlan(from, to, t, arriveBy = false, minT = 2, avoid = "") {
+  const AV = String(avoid || "").toUpperCase().replace(/\s+/g, "");
   TRANSFER = Math.max(1, minT | 0);
   const tArr = t; if (arriveBy) t -= 75 * MIN;
   const res = [], t1 = t + 75 * MIN;
   const step = (at, ready, legs, used) => {
     if (legs.filter(l => l.mode !== "WALK").length >= 3) return;
     for (const L of LINES) {
-      if (used.has(L[0])) continue;
+      if (used.has(L[0]) || (AV && label(L[0], L[1]).toUpperCase().replace(/\s+/g, "") === AV)) continue;
       const i = L[5].findIndex(s => s[0] === at);
       if (i < 0 || i === L[5].length - 1) continue;
       for (const s of runs(L, ready - 40 * MIN, t1)) {
@@ -148,4 +149,23 @@ export function berlinSearch(q) {
   const k = f(q).replace(/^u|^s/, "");
   return Object.entries(BSTOPS).filter(([, s]) => f(s[0]).includes(k) || f(s[0]).replace(/^u|^s/, "").startsWith(k))
     .slice(0, 6).map(([id, s]) => ({ eva: "", id: `mock:${id}`, name: s[0].replace(/ \(Berlin\)$/, ""), area: "Berlin", lat: s[1], lon: s[2], stop: true }));
+}
+
+// Teilausfall im Testnetz: RB_MOCK_CUT="U 7:Mehringdamm" – die Linie erreicht diesen Halt (und alles danach) nicht.
+// Wie im echten Fall vom 15.12. (S 2, Sperrung vor Yorckstr.): gestrichen ist nur die Ankunft, wo die Fahrt endet, steht nirgends;
+// die Verbindungssuche kennt die Sperrung nicht und bietet die Linie weiter an. Zur Laufzeit: GET /api/mock/cut?set=… (leer = aus)
+export function mockCut(leg) {
+  const raw = String(globalThis.RB_MOCK_CUT ?? (typeof process !== "undefined" ? process.env?.RB_MOCK_CUT : "") ?? "").trim();
+  if (!raw.includes(":")) return null;
+  const [ln, stop] = raw.split(":").map(x => x.trim());
+  if (!ln || !stop) return null;
+  const norm = x => String(x || "").toUpperCase().replace(/\s+/g, "");
+  if (norm(ln) !== norm(leg.label)) return null;
+  const L = LINES.find(x => norm(label(x[0], x[1])) === norm(ln)); if (!L) return null;
+  const f = x => String(x || "").toLowerCase().replace(/\(berlin\)|^s\+u |^u |^s /g, "").replace(/[^a-zäöüß]/g, "");
+  const idx = name => L[5].findIndex(st => f(BSTOPS[st[0]][0]) === f(name));
+  const c = L[5].findIndex(st => f(BSTOPS[st[0]][0]).startsWith(f(stop))), a = idx(leg.from.name), b = idx(leg.to.name);
+  if (c < 0 || a < 0 || b < 0 || b < c) return null;
+  const prev = BSTOPS[L[5][Math.max(0, c - 1)][0]][0].replace(/ \(Berlin\)$/, ""), at = BSTOPS[L[5][c][0]][0].replace(/ \(Berlin\)$/, "");
+  return { dep: a >= c, arr: true, msg: `Wegen eines Polizeieinsatzes ist der Verkehr auf der Linie ${label(L[0], L[1])} zwischen ${prev} und ${at} unterbrochen.` };
 }
