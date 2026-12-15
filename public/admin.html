@@ -114,6 +114,10 @@
           <div class="card flat wrap"><table><tr><th>Schritt</th><th>Geräte</th><th>vom Öffnen</th></tr>${F.map(([, t], i) => `<tr><td>${t}</td><td>${num(n[i])}</td><td>${b ? pct(n[i], b) : "–"}</td></tr>`).join("")}</table></div>
           <h3 class="sec-h">Mitteilungen: was bei der Frage passiert (7 Tage)</h3><p class="sec-sub">Je Gerät nur einmal. Seit 15.12.</p>
           <div class="card flat wrap"><table><tr><th>Ergebnis</th><th>Geräte</th></tr>${P.map(([k, t]) => `<tr><td>${t}</td><td>${num(S(W, "f_" + k))}</td></tr>`).join("")}</table></div>
+          ${(() => { const bad = {}; for (const x of W) for (const [k, v] of Object.entries(x.ev || {})) if (k.startsWith("locbad_")) bad[k.slice(7)] = (bad[k.slice(7)] || 0) + (+v || 0);
+            const top = Object.entries(bad).sort((a, b) => b[1] - a[1]).slice(0, 15);
+            return `<h3 class="sec-h">VBB: abgelehnte Haltestellen-Nummern (7 Tage)</h3><p class="sec-sub">Diese Nummern kennt die VBB-Abfahrtstafel nicht („Haltestelle unbekannt“). Seit 15.12. fragt die App dann die Haltestellen in der Nähe ab (Ausweichen bisher: ${num(S(W, "vbbh_locfix"))}×).</p>
+            <div class="card flat wrap">${top.length ? `<table><tr><th>Nummer</th><th>abgelehnt</th></tr>${top.map(([id, n]) => `<tr><td>${id}</td><td>${num(n)}</td></tr>`).join("")}</table>` : `<p class="muted small">Keine.</p>`}</div>`; })()}
           <h3 class="sec-h">Neue Geräte nach Herkunft (7 Tage)</h3><p class="sec-sub">Nur die Art des Browsers beim ersten Öffnen. Seit 15.12.</p>
           <div class="card flat wrap"><table><tr><th>Browser</th><th>Geräte</th></tr>${R.map(([k, t]) => `<tr><td>${t}</td><td>${num(S(W, k))}</td></tr>`).join("")}</table></div>`; })()}
         <h3 class="sec-h">Geräte und Browser (aktiv in 30 Tagen)</h3><p class="sec-sub">Nur grob: System und Browser. Browser und „Mitteilungen möglich“ werden seit 25.11. erfasst (beim nächsten Öffnen).</p>

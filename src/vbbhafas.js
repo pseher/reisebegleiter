@@ -55,6 +55,8 @@ function spend(env) {
 }
 export const vbbBusy = env => { const m = Math.floor(Date.now() / MIN); const last = m === USE.m ? Math.max(USE.n, USE.prev) : m === USE.m + 1 ? USE.n : 0; return last >= 0.8 * budgetOf(env); };
 const STOPS = new Map();
+const BAD = new Map();   // Haltestellen-Nummern, die die VBB-Tafel ablehnt (SVC_LOC) → Zeitpunkt
+const isBad = id => { const t = BAD.get(String(id)); return t != null && Date.now() - t < 6 * 3600e3; };
 
 // letzte Auffälligkeit für den Selbsttest (ohne Schlüssel)
 let LAST = null;
@@ -74,6 +76,8 @@ export async function hafasGet(env, service, params) {
   // Fehler kommen als JSON oder als XML <Error errorCode=… errorText=…/>
   const code = d?.errorCode || body.match(/errorCode="([^"]+)"/)?.[1] || "", text = d?.errorText || body.match(/errorText="([^"]+)"/)?.[1] || "";
   if (code === "SVC_NO_RESULT" || code === "SVC_LOC_NEAR") { if (ck) await cachePut(ck, {}, Math.min(ttl, 60)); return {}; }   // laut Doku: HTTP 200 ohne Treffer
+  // „Haltestelle unbekannt“ bei einer Tafel: Nummer merken (Admin-Liste) und eine Weile nicht mehr damit fragen – hafasOne weicht dann auf die Suche in der Nähe aus
+  if (code === "SVC_LOC" && params?.id) { const id = String(params.id).replace(/\D/g, "").slice(0, 12); BAD.set(id, Date.now()); if (BAD.size > 500) BAD.clear(); count(`locbad_${id}`); }
   if (!r || !r.ok || code || !d) {
     LAST = { service, status: r?.status || 0, type: r?.headers.get("content-type") || "", code, text: tidy(text, key), body: code ? "" : tidy(body, key), net: netErr };
     count("err_vbbh"); count(!r ? "err_vbbh_net" : r.status === 429 ? "err_vbbh_429" : r.status >= 500 ? "err_vbbh_5xx" : r.ok ? "err_vbbh_api" : r.status === 401 || r.status === 403 ? "err_vbbh_auth" : "err_vbbh_4xx");
@@ -115,21 +119,24 @@ export async function hafasOne(env, s, label, kind, cache, dir = "") {
   // Haltestellen-Nummer (900…) steckt oft schon in der Fahrt (stopId „…de:11000:900003201::10“) – die Tafel der ganzen Haltestelle enthält alle Bahnsteige/Steige
   const own = (String(s.stopId || "").match(/:(9\d{8})(?=:|$)/) || [])[1];
   const key = `vbbh|${own || `${s.lat.toFixed(4)},${s.lon.toFixed(4)}`}`;
+  // Haltestellen in der Nähe (Name passend zuerst, dann die nächstgelegenen; je Haltestelle 900… statt je Haltepunkt)
+  const nearIds = async () => { if (s.lat == null || s.lon == null) return [];
+    const near = await nearbyStops(env, s.lat, s.lon).catch(() => []);
+    const want = fold(String(s.name).replace(/^(S\+U|S|U)\s+/i, "").replace(/^Berlin\s+/i, "")).slice(0, 8);
+    return [...near.filter(x => want && fold(x.name).includes(want)), ...near].map(x => x.mm || x.id).filter((v, i, a) => v && a.indexOf(v) === i && !isBad(v)).slice(0, 3); };
   let ids = cache?.get(key) || STOPS.get(key);
+  if (ids && ids.every(isBad)) ids = null;
   if (!ids) {
-    if (own) ids = [own];
-    else {
-      const near = await nearbyStops(env, s.lat, s.lon);
-      if (!near.length) return null;
-      const want = fold(String(s.name).replace(/^(S\+U|S|U)\s+/i, "").replace(/^Berlin\s+/i, "")).slice(0, 8);
-      // passende Namen zuerst, dann die nächstgelegenen; je Haltestelle (900…) statt je Haltepunkt
-      ids = [...near.filter(x => want && fold(x.name).includes(want)), ...near].map(x => x.mm || x.id).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 3);
-    }
+    ids = own && !isBad(own) ? [own] : await nearIds();
+    if (!ids.length) return null;
     cache?.set(key, ids); if (STOPS.size > 2000) STOPS.clear(); STOPS.set(key, ids);
   }
   const plan = Date.parse(s.plan), ln = lineOf(label), dk = fold(dir).replace(/berlin$/, "").slice(0, 10);
-  for (const id of ids.slice(0, 2)) {
+  for (let n = 0; n < 2 && n < ids.length; n++) {
+    const id = ids[n];
     const list = await board(env, id, kind, plan - 5 * MIN, 20);
+    // die Nummer aus der Fahrt kennt die VBB nicht: gleich über die Suche in der Nähe weiter (statt auf den Fahrplan ohne Ausfälle auszuweichen)
+    if (!list.length && isBad(id)) { const alt = await nearIds(); if (alt.length) { count("vbbh_locfix"); ids = [...ids.slice(0, n + 1), ...alt.filter(x => !ids.includes(x))]; cache?.set(key, ids.filter(x => !isBad(x))); STOPS.set(key, ids.filter(x => !isBad(x))); } continue; }
     const hits = list.filter(x => (lineOf(x.line) === ln || lineOf(x.name) === ln) && Math.abs(x.plan - plan) < 1.5 * MIN);
     const hit = (dk && hits.find(x => fold(x.dir).includes(dk))) || hits[0];
     if (hit) return { plan: new Date(hit.plan).toISOString(), rt: new Date(hit.rt ?? hit.plan).toISOString(), cancelled: hit.cancelled, live: hit.rt != null || hit.cancelled, track: hit.track, ref: hit.ref, sp: hit.sp, mm: hit.mm };
