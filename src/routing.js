@@ -341,7 +341,7 @@ export async function stopsNear(env, lat, lon) {
   const d = await motisGet(env, "reverse-geocode", { place: `${lat},${lon}`, type: "STOP" }).catch(() => []);
   const km = m => Math.hypot((m.lat - lat) * 111, (m.lon - lon) * 68);
   return (Array.isArray(d) ? d : []).filter(m => m.lat != null).map(m => ({ eva: "", id: m.id || "", name: m.name, area: (m.areas || []).find(a => a.default)?.name || "",
-    lat: +m.lat, lon: +m.lon, stop: true, dist: Math.round(km(m) * 1000) })).filter(x => x.dist < 1500).sort((a, b) => a.dist - b.dist).slice(0, 4);
+    lat: +m.lat, lon: +m.lon, stop: true, dist: Math.round(km(m) * 1000), ...(Array.isArray(m.modes) && m.modes.length ? { modes: m.modes.slice(0, 6) } : {}) })).filter(x => x.dist < 1500).sort((a, b) => a.dist - b.dist).slice(0, 4);
 }
 // Abfahrten an einer Haltestelle (gleiches Format wie die DB-Abfahrtstafel, soweit nötig)
 export async function stopDepartures(env, stop, fromMs) {

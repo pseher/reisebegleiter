@@ -1034,3 +1034,7 @@ div.ch-b { cursor: default; }
 .undo-box { flex-wrap: wrap; gap: 8px; } .undo-box > span:first-child { flex: 1 1 14em !important; }
 .ch-t .late { white-space: normal; }
 .rec-now .cmp-act { flex-wrap: wrap; } .rec-now .cmp-act .btn { flex: 1 1 8em; min-width: 0; }
+/* „Abfahrten hier“: Haltestellen in der Nähe im Stil der Suchtreffer (die .list-Knöpfe sind sonst Blöcke) */
+#res .pk-row { display: flex; flex-direction: row; }
+#res .pk-row .pk-ic { background: var(--bg); }
+#res .pk-tx { display: flex; flex-direction: column; } #res .pk-tx small { color: var(--muted); font-size: .8125rem; }

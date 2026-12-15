@@ -3216,21 +3216,25 @@ function renderWizard() {
     let t; q.oninput = () => { clearTimeout(t); W.q = q.value; t = setTimeout(() => searchInto(q.value, "res", choose, true), 250); };
     // Haltestellen und Bahnhöfe in der Nähe
     const nearBtn = $app.querySelector("[data-nearst]");
-    nearBtn.onclick = () => {
-      if (!navigator.geolocation) return alert("Dein Gerät gibt keinen Standort heraus.");
+    // quiet: beim Öffnen von selbst (Standort schon erlaubt) – Liste zeigen, Fehler still
+    const near = quiet => {
+      if (!navigator.geolocation) return quiet ? undefined : alert("Dein Gerät gibt keinen Standort heraus.");
       const auto = W.nearAuto; W.nearAuto = false;
       const ul = document.getElementById("res"); ul.innerHTML = `<li><div class="spinner"></div></li>`;
       navigator.geolocation.getCurrentPosition(async pos => {
         try {
           const list = await api(`/api/stations/near?stops=1&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`);
-          ul.innerHTML = list.length ? list.map((x, i) => `<li><button data-ns="${i}"><b>${esc(x.name)}</b><br><span class="small muted">${x.stop ? "Haltestelle · " : ""}ca. ${x.dist < 1000 ? `${Math.round(x.dist / 10) * 10} m` : `${(x.dist / 1000).toFixed(1).replace(".", ",")} km`}</span></button></li>`).join("") : `<li class="muted small">Nichts in der Nähe gefunden.</li>`;
+          ul.innerHTML = list.length ? (quiet ? `<li class="pk-h">In deiner Nähe</li>` : "") + list.map((x, i) => `<li><button data-ns="${i}" class="pk-row"><span class="pk-ic">${ic(stopIcon(x))}</span><span class="pk-tx"><b>${esc(cleanStop(x.name))}</b><small>${x.stop ? `${modeWord(x.modes) || "Haltestelle"} · ` : "Bahnhof · "}ca. ${x.dist < 1000 ? `${Math.round(x.dist / 10) * 10} m` : `${(x.dist / 1000).toFixed(1).replace(".", ",")} km`}</small></span></button></li>`).join("") : `<li class="muted small">Nichts in der Nähe gefunden.</li>`;
           ul.querySelectorAll("[data-ns]").forEach(b => b.onclick = () => { W.nearList = list.slice(0, 6); choose(list[+b.dataset.ns]); });
           // Kachel „Abfahrten hier“: gleich die Tafel der nächsten Haltestelle, die anderen zum Umschalten
           if (auto && list.length && W?.step === "station") { W.nearList = list.slice(0, 6); choose(list[0]); }
         } catch (e) { ul.innerHTML = `<li class="err">${esc(e.message)}</li>`; }
-      }, err => { ul.innerHTML = ""; alert(err.code === 1 ? "Ohne Erlaubnis für den Standort geht das nicht." : "Standort gerade nicht verfügbar."); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+      }, err => { ul.innerHTML = ""; if (!quiet) alert(err.code === 1 ? "Ohne Erlaubnis für den Standort geht das nicht." : "Standort gerade nicht verfügbar."); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
     };
-    if (W.nearAuto) nearBtn.click(); else if (W.q) q.oninput();
+    nearBtn.onclick = () => near(false);
+    // Standort schon erlaubt: die nächsten Haltestellen gleich zum Antippen zeigen (ohne erst „Mein Standort“)
+    if (W.nearAuto) near(false); else if (W.q) q.oninput();
+    else navigator.permissions?.query({ name: "geolocation" }).then(p => { if (p.state === "granted" && W?.step === "station" && !q.value) near(true); }).catch(() => {});
   }
 
   else if (W.step === "trains") {
