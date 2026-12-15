@@ -146,7 +146,7 @@ const cleanLeg = l => ({ jid: l.jid, ...(l.tid ? { tid: String(l.tid).slice(0, 2
   from: { eva: String(l.from.eva || ""), name: l.from.name.slice(0, 80), plan: l.from.plan, platform: String(l.from.platform || "").slice(0, 8), ...coord(l.from), ...sid(l.from) },
   to: { eva: String(l.to.eva || ""), name: l.to.name.slice(0, 80), plan: l.to.plan, platform: String(l.to.platform || "").slice(0, 8), ...coord(l.to), ...sid(l.to), ...(l.to.estimated ? { estimated: true } : {}), ...(l.to.abroad ? { abroad: true } : {}) }, ...(l.must ? { must: true } : {}), ...(l.walkTo?.name ? { walkTo: doorOf(l.walkTo) } : {}), ...(l.walkFrom?.name ? { walkFrom: doorOf(l.walkFrom) } : {}) });
 // Tür-zu-Tür-Fußweg: Name, Koordinate (für „Weg zeigen“), Minuten
-const doorOf = d => ({ name: String(d.name).slice(0, 80), ...geo(d), ...(+d.min > 0 ? { min: Math.min(60, Math.round(+d.min)) } : {}) });
+const doorOf = d => ({ name: String(d.name).slice(0, 80), ...geo(d), ...(+d.min > 0 ? { min: Math.min(60, Math.round(+d.min)) } : {}), ...(+d.m > 0 ? { m: Math.min(20000, Math.round(+d.m)) } : {}) });
 
 // Prüfung neuer Teilstrecken (Anlegen und Ändern)
 function tidyLegs(legs) {

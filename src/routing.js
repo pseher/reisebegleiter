@@ -64,12 +64,12 @@ const place = p => ({ name: p.name, lat: p.lat, lon: p.lon, stopId: p.stopId || 
 export function simplify(data) {
   return (data.itineraries || []).map(it => {
     const legs = [];
-    let walk = 0;
+    let walk = 0, walkM = 0;
     for (const l of it.legs || []) {
       // Fußweg: lieber aus der Entfernung (die Dauer enthält oft die gewünschte Umstiegszeit)
-      if (["WALK", "BIKE", "CAR"].includes(l.mode)) { walk += l.distance ? Math.max(1, Math.round(l.distance * 1.1 / 75)) : Math.round((l.duration || 0) / 60); continue; }
+      if (["WALK", "BIKE", "CAR"].includes(l.mode)) { walk += l.distance ? Math.max(1, Math.round(l.distance * 1.1 / 75)) : Math.round((l.duration || 0) / 60); walkM += l.distance || 0; continue; }
       if (legs.length && walk) legs[legs.length - 1].walk = walk;
-      walk = 0;
+      walk = 0; walkM = 0;
       legs.push({ mode: l.mode, rail: RAIL.has(l.mode), label: legLabel(l), num: l.tripShortName || "", line: l.routeShortName || "", tripId: l.tripId || "",
         headsign: l.headsign || "", cancelled: !!l.cancelled, live: !!l.realTime,
         from: { ...place(l.from), plan: l.scheduledStartTime || place(l.from).plan, rt: l.startTime },
@@ -79,7 +79,10 @@ export function simplify(data) {
     const walkStart = Math.round((it.legs || []).slice(0, Math.max(0, lead)).reduce((m, l) => m + (l.duration || 0), 0) / 60);
     // Fußweg nach der letzten Fahrt (z. B. von der U-Bahn zur Zieladresse/-haltestelle): mitzählen, nicht verschlucken
     const walkEnd = legs.length ? walk : 0;
-    return { dep: it.startTime, arr: it.endTime, minutes: Math.round((it.duration || 0) / 60), transfers: Math.max(0, legs.length - 1), walkStart, ...(walkEnd ? { walkEnd } : {}), legs };
+    // Länge der Fußwege in Metern (aus der Routensuche), für „5 Min. zu Fuß (ca. 400 m)“
+    const walkStartM = Math.round((it.legs || []).slice(0, Math.max(0, lead)).reduce((m, l) => m + (l.distance || 0), 0)), walkEndM = walkEnd ? Math.round(walkM) : 0;
+    return { dep: it.startTime, arr: it.endTime, minutes: Math.round((it.duration || 0) / 60), transfers: Math.max(0, legs.length - 1), walkStart, ...(walkEnd ? { walkEnd } : {}),
+      ...(walkStartM > 0 ? { walkStartM } : {}), ...(walkEndM > 0 ? { walkEndM } : {}), legs };
   }).filter(c => c.legs.length);
 }
 
@@ -241,8 +244,9 @@ const door = p => (p && p.lat != null && p.lon != null ? { name: String(p.name |
 export function withDoors(legs, c, from, to) {
   if (!legs?.length || !c) return legs;
   const out = legs.slice(), z = out.length - 1, a = door(from), b = door(to);
-  if (a && (c.walkStart || 0) >= 1) out[0] = { ...out[0], walkFrom: { ...a, min: Math.min(60, Math.round(c.walkStart)) } };
-  if (b && (c.walkEnd || 0) >= 1) out[z] = { ...out[z], walk: Math.min(60, Math.round(c.walkEnd)), walkTo: { ...b, min: Math.min(60, Math.round(c.walkEnd)) } };
+  const mOf = v => (Number.isFinite(+v) && +v > 0 ? { m: Math.min(20000, Math.round(+v)) } : {});
+  if (a && (c.walkStart || 0) >= 1) out[0] = { ...out[0], walkFrom: { ...a, min: Math.min(60, Math.round(c.walkStart)), ...mOf(c.walkStartM) } };
+  if (b && (c.walkEnd || 0) >= 1) out[z] = { ...out[z], walk: Math.min(60, Math.round(c.walkEnd)), walkTo: { ...b, min: Math.min(60, Math.round(c.walkEnd)), ...mOf(c.walkEndM) } };
   return out;
 }
 export async function resolveConnection(env, legs) {

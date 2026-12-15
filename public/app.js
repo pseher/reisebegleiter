@@ -1645,9 +1645,13 @@ function timeline(t) {
   });
   // Tür zu Tür: Fußweg von der Startadresse und zur Zieladresse
   const f0 = t.legs[0], z = t.legs[t.legs.length - 1];
+  // Länge des Fußwegs: aus der Routensuche oder geschätzt aus der Luftlinie (+30 % für Umwege), gerundet
+  const wd = (w, a) => { let m = w?.m;
+    if (!m && w?.lat != null && a?.lat != null) { const r = x => x * Math.PI / 180, h = Math.sin(r(a.lat - w.lat) / 2) ** 2 + Math.cos(r(w.lat)) * Math.cos(r(a.lat)) * Math.sin(r(a.lon - w.lon) / 2) ** 2; m = 2 * 6371000 * Math.asin(Math.sqrt(h)) * 1.3; }
+    return !m || m < 30 ? "" : ` (ca. ${m < 1000 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`})`; };
   const doorRow = (txt, a, b, show) => `<li class="ch-xfer x-OK ch-door"><span></span><span class="ch-r dots"></span><span class="ch-x">${ic("walk", "i-in")} ${txt}${show ? walkBtn(a, b) : ""}</span></li>`;
-  if (f0.walkFrom) rows.unshift(doorRow(`Ab <b>${esc(cleanStop(f0.walkFrom.name))}</b> · ${f0.walkFrom.min || ""} Min. zu Fuß ${plainStop(f0.walkFrom.name) === plainStop(f0.dep.name) ? "zur Haltestelle" : `zu ${esc(cleanStop(f0.dep.name))}`}${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before"));
-  if (z.walkTo) rows.push(doorRow(`Danach ${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß zu <b>${esc(cleanStop(z.walkTo.name))}</b> · an ca. <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
+  if (f0.walkFrom) rows.unshift(doorRow(`Ab <b>${esc(cleanStop(f0.walkFrom.name))}</b> · ${f0.walkFrom.min || ""} Min. zu Fuß${wd(f0.walkFrom, f0.dep)} ${plainStop(f0.walkFrom.name) === plainStop(f0.dep.name) ? "zur Haltestelle" : `zu ${esc(cleanStop(f0.dep.name))}`}${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before"));
+  if (z.walkTo) rows.push(doorRow(`Danach ${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß${wd(z.walkTo, z.arr)} zu <b>${esc(cleanStop(z.walkTo.name))}</b> · an ca. <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
   return `<ol class="chain">${rows.join("")}</ol>`;
 }
 
@@ -3448,8 +3452,9 @@ async function withHouseNo(x) {
 function withDoors(legs, c, from, to) {
   if (!legs?.length || !c) return legs;
   const out = legs.slice(), z = out.length - 1, d = p => (p && p.lat != null && p.lon != null ? { name: p.name, lat: +p.lat, lon: +p.lon } : null), a = d(from), b = d(to);
-  if (a && (c.walkStart || 0) >= 1) out[0] = { ...out[0], walkFrom: { ...a, min: Math.round(c.walkStart) } };
-  if (b && (c.walkEnd || 0) >= 1) out[z] = { ...out[z], walk: Math.round(c.walkEnd), walkTo: { ...b, min: Math.round(c.walkEnd) } };
+  const mOf = v => (+v > 0 ? { m: Math.round(+v) } : {});
+  if (a && (c.walkStart || 0) >= 1) out[0] = { ...out[0], walkFrom: { ...a, min: Math.round(c.walkStart), ...mOf(c.walkStartM) } };
+  if (b && (c.walkEnd || 0) >= 1) out[z] = { ...out[z], walk: Math.round(c.walkEnd), walkTo: { ...b, min: Math.round(c.walkEnd), ...mOf(c.walkEndM) } };
   return out;
 }
 async function pickConnection(c) {
