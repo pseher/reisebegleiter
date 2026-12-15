@@ -2093,18 +2093,30 @@ function hintCard() {
 // Schritte passend zum Browser; der Code zum Mitnehmen der Fahrten steht gleich dabei (die App startet leer).
 function iosCard() {
   if (!isIOS || standalone || !hasSomething() || later("ios")) return "";
+  const codeOk = DEV.code && Date.parse(DEV.until) > Date.now();
+  // offen: ohne Home-Bildschirm gibt es auf iPhone/iPad keine Warnungen – das soll man nicht übersehen
+  return `<details class="card ios-card" open><summary><b>📱 Warnungen sind aus:</b> Umstiegsheld auf den Home-Bildschirm legen</summary>
+    <p class="small" style="margin-top:8px">Auf iPhone und iPad kommen Warnungen nur, wenn Umstiegsheld als App auf dem Home-Bildschirm liegt. Das dauert eine Minute:</p>
+    ${iosSteps(codeOk ? DEV.code : "", DEV.until)}
+    ${codeOk ? "" : `<p class="small" style="margin:6px 0 0"><button class="link" data-ioscode>Code zum Mitnehmen anzeigen</button></p>`}
+    <div class="hint-foot"><button class="link small" data-later-ios>In 3 Tagen erinnern</button></div></details>`;
+}
+// Schritte zum Home-Bildschirm (für Karte und Fenster); code: Code zum Mitnehmen der Fahrten in die App (die App startet leer)
+function iosSteps(code, until) {
   const saf = BROWSER === "Safari", cr = /^(Chrome|Edge)$/.test(BROWSER), sh = `<span class="ios-share" aria-hidden="true">⬆︎</span>`;
   const s1 = saf ? `Unten auf „Teilen“ ${sh} tippen – bei neuerem iOS zuerst auf „⋯“.` : cr ? `Oben in der Adresszeile auf „Teilen“ ${sh} tippen.` : `Auf „Teilen“ ${sh} tippen.`;
-  const codeOk = DEV.code && Date.parse(DEV.until) > Date.now();
-  // kurz und zugeklappt: eine Zeile, die Anleitung erst auf Tipp
-  return `<details class="card ios-card"><summary><b>📱 Damit ich dich warnen kann:</b> Umstiegsheld auf den Home-Bildschirm legen · <span class="link">So geht's</span></summary>
-    <p class="small" style="margin-top:8px">Auf dem iPhone kommen Warnungen nur, wenn Umstiegsheld als App auf dem Home-Bildschirm liegt. Das dauert eine Minute:</p>
-    <ol class="ios-steps"><li>${s1}</li>
+  return `<ol class="ios-steps"><li>${s1}</li>
       <li>„Zum Home-Bildschirm“ wählen (evtl. etwas nach unten scrollen), dann „Hinzufügen“.</li>
       <li>Umstiegsheld über das neue Symbol öffnen und „Mitteilungen einschalten“.</li>
-      <li>Fahrten mitnehmen: in der App „Code eingeben“ ${codeOk ? `– dein Code: <b class="code-inline">${fmtCode(DEV.code)}</b> <span class="small muted">(gilt bis ${hm(DEV.until)} Uhr)</span>` : `– <button class="link" data-ioscode>Code anzeigen</button>`}</li></ol>
-    ${saf ? "" : `<p class="small muted" style="margin:8px 0 0">Fehlt „Zum Home-Bildschirm“ im Teilen-Menü? Dann kann ${BROWSER === "Browser" ? "dieser Browser" : esc(BROWSER)} das nicht – öffne umstiegsheld.de in Safari. <button class="link small" data-ioscopy>Link kopieren</button></p>`}
-    <div class="hint-foot"><button class="link small" data-later-ios>In 3 Tagen erinnern</button></div></details>`;
+      <li>Deine Fahrten mitnehmen: in der App „Code eingeben“${code ? ` – dein Code: <b class="code-inline">${fmtCode(code)}</b> <span class="small muted">(gilt bis ${hm(until)} Uhr)</span>` : ""}.</li></ol>
+    ${saf ? "" : `<p class="small muted" style="margin:8px 0 0">Fehlt „Zum Home-Bildschirm“ im Teilen-Menü? Dann kann ${BROWSER === "Browser" ? "dieser Browser" : esc(BROWSER)} das nicht – öffne umstiegsheld.de in Safari.</p>`}`;
+}
+// Gleich nach dem Anlegen auf iPhone/iPad im Browser: ein Fenster, das die Lage ehrlich sagt – mit fertigem Code zum Mitnehmen
+async function iosGuide() {
+  funnel("ios_guide");
+  if (!(DEV.code && Date.parse(DEV.until) > Date.now() + 5 * MIN)) { try { const r = await api("/api/link/start", { method: "POST" }); DEV.code = r.code; DEV.until = r.until; } catch {} }
+  return infoDlg("Noch ein Schritt, damit ich dich warnen kann", `<p>Deine Fahrt ist gespeichert. <b>Warnungen aufs ${/iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? "iPad" : "iPhone"} kann ich aber nur schicken, wenn Umstiegsheld auf dem Home-Bildschirm liegt.</b> Im Browser geht das bei Apple nicht. Das dauert eine Minute:</p>
+    ${iosSteps(DEV.code, DEV.until)}`);
 }
 // iPhone in Safari, noch nichts angelegt: zuerst installieren – sonst landen die Fahrten in Safari statt in der App
 const iosFirst = () => (isIOS && !standalone && !later("iosfirst") ? `<div class="banner info hint row" style="align-items:center"><span><b>Tipp fürs iPhone:</b> Erst auf den Home-Bildschirm legen – Safari „Teilen“ <span aria-hidden="true">⬆︎</span> → „Zum Home-Bildschirm“ – und Umstiegsheld von dort öffnen.
@@ -3612,7 +3624,7 @@ async function askPush() {
   }
   notNow();
   if (ps === "blocked") return alert(`Mitteilungen sind blockiert\n\nDamit ich dir Bescheid geben kann: ${unblockHow()}`);
-  if (isIOS) return;   // iPhone: die Startseite zeigt unter deinen Fahrten einmal kurz, wie es geht – kein zusätzliches Fenster
+  if (isIOS) return standalone ? undefined : iosGuide();   // iPhone/iPad im Browser: gleich nach dem Anlegen klar sagen, dass es ohne Home-Bildschirm keine Warnungen gibt
   return infoDlg("Mitteilungen in diesem Browser nicht möglich", `<p>${esc(BNAME() === "diesem Browser" ? "Dieser Browser" : BNAME())} kann keine Mitteilungen anzeigen. Warnungen siehst du, sobald du Umstiegsheld öffnest.</p>
     <p class="small muted" style="margin:8px 0 6px">Für Mitteilungen aufs Handy hier öffnen – deine Fahrten nimmst du über „Gerät hinzufügen“ mit:</p>${browserGrid()}`);
 }
