@@ -1637,7 +1637,7 @@ function timeline(t) {
         <div>Ab ${esc(l.dep.name)}: plan ${hm(l.dep.plan)}${l.dep.delay ? `, jetzt ${hm(l.dep.rt)}` : ""}${l.dep.platform ? `, ${esc(platWord(l, l.dep.platform))}` : ""}${!isStreet(l) && l.dep.platformPlan && l.dep.platform !== l.dep.platformPlan ? ` (statt ${esc(l.dep.platformPlan)})` : ""}</div>
         ${legStopsHtml(t, i)}
         <div>An ${esc(l.arr.name)}: plan ${hm(l.arr.plan)}${l.arr.delay ? `, jetzt ${hm(l.arr.rt)}${l.arr.estimated ? " (geschätzt)" : ""}` : ""}${l.arr.platform ? `, ${esc(platWord(l, l.arr.platform))}` : ""}</div>
-        ${[...(l.dep.messages || []), ...(l.arr.messages || []), ...(t.him || []).filter(x => x.i === i).map(x => `${x.head}: ${x.text}`)].slice(0, 4).map(m => `<div class="muted">${esc(m)}</div>`).join("")}
+        ${[...new Set([...(l.dep.messages || []), ...(l.arr.messages || []), ...(t.him || []).filter(x => x.i === i).map(x => `${x.head}: ${x.text}`)].map(m => String(m).trim()))].slice(0, 4).map(m => `<div class="muted">${esc(m)}</div>`).join("")}
         ${l.live ? "" : `<div class="muted">${l.jid ? (Date.parse(l.dep.rt) < Date.now() ? "Die Bahn liefert zu diesem Zug gerade keine Prognose – angezeigt wird der Fahrplan." : "Noch keine Prognose der Bahn – kommt meist kurz vor der Abfahrt.")
           : isTrain(l) ? "Zu diesem Zug habe ich (noch) keine Live-Daten der Bahn – angezeigt wird der Fahrplan. Ich versuche es weiter."
           : Date.parse(l.dep.rt) < Date.now() ? "Für diese Fahrt liefert der Verkehrsbetrieb keine Live-Zeiten – angezeigt wird der Fahrplan."
@@ -2785,7 +2785,7 @@ function connList(list) {
       ${wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß${mTag(c.walkStartM)}, ${esc(L[0].label)} ab ${hm(dep)}` : ""}${wE ? ` · an Haltestelle ${hm(lastL.to.plan)}, dann ${wE} Min. zu Fuß${mTag(c.walkEndM)}` : ""}</span>` : ""}
       <span class="d" style="grid-column:1/3">${nT ? `${nT} Umstieg${nT > 1 ? "e" : ""} · ` : "direkt · "}${labels.join(" → ")}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>
       ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
-      ${sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}${real.length > 1 ? ` <span class="muted">(knappster)</span>` : ""}</span>` : ""}
+      ${c.liveBad ? "" : sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}${real.length > 1 ? ` <span class="muted">(knappster)</span>` : ""}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
       ${band}
     </div></button></li>`; }).join("")}</ul>`;
@@ -3292,6 +3292,7 @@ function renderWizard() {
     funnel("pick");
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
+      ${W.liveBad ? `<div class="banner warnbox small"><b>${esc(W.liveBad)}.</b> Nach dem Anlegen prüfe ich es sofort live und zeige dir, wie es sonst geht – oder wähle oben eine andere Verbindung.</div>` : ""}
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Nach dem Anlegen zeige ich dir Verbindungen, die etwas früher losfahren oder mehr Luft haben, und beobachte sie mit.</div>` : ""}
       <div class="card flat chain-card">${timeline(previewTrip(W.legs))}</div>
       ${W.legs.some(l => l.walkAlt) ? `<p class="small muted">${ic("walk", "i-in")} ${W.legs.filter(l => l.walkAlt).map(l => `${esc(nice(l))} bis ${esc(cleanStop(l.to.name))}: geht auch zu Fuß, ca. ${l.walkAlt} Min.`).join(" · ")}</p>` : ""}
@@ -3494,7 +3495,7 @@ function withDoors(legs, c, from, to) {
 async function pickConnection(c) {
   const lastArr = Date.parse(c.legs[c.legs.length - 1].to.rt || c.legs[c.legs.length - 1].to.plan);
   if (lastArr < Date.now()) return alert("Diese Verbindung ist schon vorbei\n\nBitte eine spätere wählen – oder oben einen anderen Tag.");
-  W.busy = "Verbindung wird vorbereitet …"; render();
+  W.busy = "Verbindung wird vorbereitet …"; W.liveBad = c.liveBad || ""; render();
   let legs = null, err = "";
   try { legs = await api("/api/resolve", { method: "POST", body: { legs: c.legs } }); } catch (e) { err = e.message; }
   if (!W) return;

@@ -61,9 +61,12 @@ test("Unterwegs bei Teilausfall: „Nächster Halt“ ist der Endpunkt, nicht de
 // Berliner Testnetz: U 7 Wilmersdorfer Str. → Mehringdamm, Bus 248 → Marheinekeplatz; Sperre „U 7:Mehringdamm“
 async function berlinTrip() {
   globalThis.RB_MOCK_BERLIN = true; globalThis.RB_MOCK_CUT = "";
-  const env = { MOCK: "1" }, now = Date.now();
-  const cs = await connections(env, { lat: 52.5066, lon: 13.3069 }, { lat: 52.4889, lon: 13.3954 }, now - 14 * MIN, 0);
-  const c = cs.find(c => c.legs.length === 2 && /U ?7/.test(c.legs[0].label) && Date.parse(c.legs[0].from.plan) < now - 3 * MIN && Date.parse(c.legs[0].to.plan) > now + 6 * MIN);
+  // feste Uhrzeit (morgen 12:00 Berlin), damit der Test nicht von der Tageszeit abhängt; „jetzt“ = 10 Min. nach Abfahrt der U 7
+  const env = { MOCK: "1" }, d = new Date(Date.now() + 24 * 3600e3), t0 = Date.parse(`${d.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" })}T12:00:00+01:00`);   // morgen 12:00
+  const cs = await connections(env, { lat: 52.5066, lon: 13.3069 }, { lat: 52.4889, lon: 13.3954 }, t0, 0);
+  const c = cs.find(c => c.legs.length === 2 && /U ?7/.test(c.legs[0].label));
+  assert.ok(c, "Testverbindung U 7 → Bus 248 gefunden");
+  const now = Date.parse(c.legs[0].from.plan) + 10 * MIN;
   const trip = { id: "b", ticket: "dticket", state: {}, legs: c.legs.map(l => ({ jid: "", tid: l.tripId, label: l.label, mode: l.mode, from: l.from, to: l.to })) };
   globalThis.RB_MOCK_CUT = "U 7:Mehringdamm";
   trip.obs = await Promise.all(trip.legs.map(l => busLive(env, l, now)));
@@ -102,6 +105,7 @@ test("Strecke wieder frei: nur Bescheid, wenn der alte Weg noch zu schaffen und 
   const alts = await planB(env, trip, evaluate(trip, now), 0, now);
   trip.state = { alt: { 0: alts } };
   await adopt(env, trip, 0, 0);
+  trip.state.block.t = now;   // Testzeit (morgen): Merkzeit der Sperre wie im echten Ablauf
   // Sperre noch da: still
   let r = await assess(env, trip, now + 30e3);
   assert.ok(!r.msgs.some(m => /wieder frei/.test(m.title)));

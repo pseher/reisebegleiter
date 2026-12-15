@@ -86,7 +86,10 @@ async function liveCheck(env, list, now = Date.now()) {
   for (const a of alts) { const w = a.watch; if (!w) continue;
     w.legs?.forEach((x, i) => { if (x.c && a.c.legs[i]) a.c.legs[i].cancelled = true; });
     if (w.cancelled) { a.c.cancelled = true; count("conn_cut"); }
-    else if (w.minGap != null && w.minGap < 1) { a.c.liveBad = `Umstieg ${w.point?.at ? `in ${w.point.at} ` : ""}klappt laut Live-Daten nicht`; count("conn_bad"); } }
+    // geplatzter Umstieg nur, wenn beide Züge am Umstieg echte Prognosen haben (sonst wäre es geraten) – mit den Zeiten, damit man es nachprüfen kann
+    else if (w.minGap != null && w.minGap < 1 && w.point) { const gi = a.legs.findIndex((l, i) => i < a.legs.length - 1 && String(l.to.name || "").replace(/\s*\(tief\)$/i, "") === w.point.at);
+      const L1 = w.legs[gi], L2 = w.legs[gi + 1], hmB = x => new Date(x).toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
+      if (gi >= 0 && L1?.live && L2?.live) { a.c.liveBad = `Umstieg in ${w.point.at} klappt laut Live-Daten nicht: ${L1.label} an ${hmB(w.point.arr)}, ${L2.label} ab ${hmB(w.point.dep)}`; count("conn_bad"); } } }
   return list;
 }
 
