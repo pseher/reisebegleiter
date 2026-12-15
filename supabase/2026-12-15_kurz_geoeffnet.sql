@@ -1,6 +1,14 @@
--- Ehrliche Gerätezahl: Geräte, die die Startseite nie fertig geladen haben (kein Browser erfasst, nach < 2 Min. weg),
--- getrennt zählen – meist Link-Vorschauen oder sofort wieder geschlossen.
+-- Ehrliche Gerätezahl: Geräte, die die Startseite nie fertig geladen haben (kein Browser erfasst, nach < 2 Min. weg)
+-- und nichts angelegt haben (keine Fahrt, keine regelmäßige Fahrt), getrennt zählen – meist Link-Vorschauen oder sofort wieder geschlossen.
+-- (Korrektur am Abend: ein iPad ohne Browser-Angabe hatte zwei regelmäßige Fahrten angelegt.)
 create or replace function public.rb_overview() returns json language sql security definer set search_path = public as $$
+  with short as (
+    select d.id, d.created_at from rb_devices d join rb_accounts a on a.id = d.account_id
+    where d.browser is null and coalesce(d.last_seen, d.created_at) < d.created_at + interval '2 minutes'
+      and a.used_at is null
+      and not exists (select 1 from rb_routines r where r.account_id = d.account_id)
+      and not exists (select 1 from rb_trips t where t.account_id = d.account_id)
+  )
   select json_build_object(
     'accounts', (select count(*) from rb_accounts),
     'used', (select count(*) from rb_accounts where used_at is not null),
@@ -15,8 +23,8 @@ create or replace function public.rb_overview() returns json language sql securi
     'acc_active_7d', (select count(distinct account_id) from rb_devices where last_seen > now() - interval '7 days'),
     'devices_new_7d', (select count(*) from rb_devices where created_at > now() - interval '7 days'),
     'devices_new_30d', (select count(*) from rb_devices where created_at > now() - interval '30 days'),
-    'devices_short_7d', (select count(*) from rb_devices where created_at > now() - interval '7 days' and browser is null and coalesce(last_seen, created_at) < created_at + interval '2 minutes'),
-    'devices_short_30d', (select count(*) from rb_devices where created_at > now() - interval '30 days' and browser is null and coalesce(last_seen, created_at) < created_at + interval '2 minutes'),
+    'devices_short_7d', (select count(*) from short where created_at > now() - interval '7 days'),
+    'devices_short_30d', (select count(*) from short where created_at > now() - interval '30 days'),
     'ret_base', (select count(*) from rb_devices where created_at between now() - interval '14 days' and now() - interval '7 days'),
     'ret_kept', (select count(*) from rb_devices where created_at between now() - interval '14 days' and now() - interval '7 days' and last_seen > created_at + interval '6 days'),
     'app', (select count(*) from rb_devices where app and last_seen > now() - interval '30 days'),
