@@ -107,7 +107,7 @@ function view(trip, now = Date.now()) {
   const canFirst = !!st.first?.legs?.length && (canUndo ? st.first.at !== st.undo.at : true) && now - (st.first.at || 0) < 6 * 3600e3 && v.phase !== "done";   // auch nach „Einen Schritt zurück“       // nur dann betrifft die Änderung die Zugbindung
   // Zugbindung je Möglichkeit immer frisch bewerten (auch für früher gespeicherte Ergebnisse)
   const hasFV = trip.legs.some(isFV);
-  const hereRaw = st.here && now - st.here.at < (st.here.mode === "morning" ? 6 * 3600e3 : st.here.mode === "missed" || st.here.mode === "cancel" ? 3 * 3600e3 : 30 * MIN) ? st.here : null;          // Standort-Ergebnisse sind nur kurz gültig
+  const hereRaw = st.here && now - st.here.at < (st.here.off ? 10 * MIN : st.here.mode === "morning" ? 6 * 3600e3 : st.here.mode === "missed" || st.here.mode === "cancel" ? 3 * 3600e3 : 30 * MIN) ? st.here : null;   // „woanders“ nur kurz gültig          // Standort-Ergebnisse sind nur kurz gültig
   const restLegs = hereRaw?.mode === "next" ? trip.legs.slice(Math.max(0, v.current) + 1) : hereRaw?.mode === "missed" ? trip.legs.slice(st.missed?.i || 0) : hereRaw?.mode === "cancel" || hereRaw?.mode === "morning" ? trip.legs.slice(hereRaw.idx || 0) : trip.legs, restFV = restLegs.some(isFV);
   const here = hereRaw ? { ...hereRaw, list: (hereRaw.list || []).map(a => { const zb = restFV && changesFV(restLegs, a.legs || []);
     return { ...a, zb, kind: a.kind === "asplanned" && hereRaw.mode !== "missed" ? a.kind : restFV && !zb ? "samefv" : "here" }; }) } : null;
@@ -801,9 +801,10 @@ async function api(req, env, url) {
     if (!(lat > 45 && lat < 56 && lon > 4 && lon < 18) || acc > 300) return json({ off: false });
     const now = Date.now(), tc = { ...t, legs: t.legs.map(l => ({ ...l, from: withCoords(l.from), to: withCoords(l.to) })) }, v = evaluate(tc, now);
     if (t.state?.here?.off && now - t.state.here.at < 3 * MIN) return json({ off: true, ...view(t, now) });   // gerade erst gesucht
-    const w = await whereCheck(env, tc, v, { lat, lon, acc }, now).catch(e => (console.log("Woanders:", e.message), { off: false }));
+    // Läuft alles (grün): nicht prüfen. Wieder auf der Strecke: ein altes „woanders“ gleich wegnehmen
+    const w = v.status === "OK" ? { off: false } : await whereCheck(env, tc, v, { lat, lon, acc }, now).catch(e => (console.log("Woanders:", e.message), { off: false }));
     count(w.off ? "where_off" : "where_on");
-    if (!w.off) return json({ off: false });
+    if (!w.off) { if (t.state?.here?.off) { t.state = { ...t.state, here: null }; await db.update(env, "rb_trips", t.id, { state: t.state }); return json({ off: false, cleared: true }); } return json({ off: false }); }
     const here = { lat: +lat.toFixed(4), lon: +lon.toFixed(4) };
     const near = (await stopsNear(env, lat, lon).catch(() => [])).sort((x, y) => (x.dist ?? 1e9) - (y.dist ?? 1e9))[0];
     const list = (await planFromHere(env, t, v, here, now, "now").catch(e => (console.log("Woanders, Weg ab hier:", e.message), [])));

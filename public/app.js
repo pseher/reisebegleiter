@@ -1141,6 +1141,8 @@ function comingBox(t) {
   }
   const rows = c?.rows || [];
   if (rows.length < 2) return "";
+  // Läuft alles (grün): nur zeigen, wenn vor deiner Bahn etwas anderes abfährt – nur dann kann man sich vertun
+  if (t.status === "OK" && t.next?.kind !== "lost" && !(rows.findIndex(r => r.mine) > 0)) return "";
   return `<div class="coming"><p class="cm-h">Was gerade kommt</p>${rows.map(r => {
     const right = r.mine ? `<span class="cm-ok">✓ dein Plan</span>` : r.ok ? `<span class="cm-ok">✓ an ${hm(r.arr)}${r.idx != null ? " ›" : ""}</span>` : `<span class="cm-no">passt nicht</span>`;
     const inner = `<span class="cl-l">${esc(nice(r))}</span><span class="cm-dir">${esc(cleanStop(r.dir))}</span>${right}<span class="cm-t">${anIn(r.rt)}${r.platform ? ` · ${esc(platWord(r, r.platform))}` : ""}</span>`;
@@ -1184,7 +1186,7 @@ function offCard(t) {
 function ansageCard(t) {
   const n = t.next;
   if (t.follow === true || t.phase === "done") return null;
-  if (t.here?.off) { const oc = offCard(t); if (oc) return oc; }
+  if (t.here?.off && t.status !== "OK") { const oc = offCard(t); if (oc) return oc; }   // läuft wieder alles: kein „Neuer Weg“ mehr
   if (!n || !["board", "change", "ride-change", "ride-arrive"].includes(n.kind)) return null;
   if (t.phase === "done" || n.cancelled || (t.status === "LOST" && n.kind !== "ride-change")) return null;
   // vor der Abfahrt erst kurz vorher (vorher ist der Überblick wichtiger als eine Ansage)
@@ -1868,7 +1870,8 @@ function ticketNote(t) {
 }
 const WHERE_AT = {}, WHERE_OK = {};
 async function maybeWhere(t) {
-  if (!t || t.phase !== "enroute" || t.follow === true || !navigator.geolocation || !navigator.permissions?.query) return;
+  // Nur wenn etwas nicht rund läuft (gelb/rot) – bei „Läuft“ kein Standort, keine Rückfrage (Peter, 16.12.)
+  if (!t || t.phase !== "enroute" || t.status === "OK" || t.follow === true || !navigator.geolocation || !navigator.permissions?.query) return;
   if (Date.now() - (WHERE_AT[t.id] || 0) < 3 * MIN || Date.now() - (WHERE_OK[t.id] || 0) < 10 * MIN) return;
   WHERE_AT[t.id] = Date.now();
   const st = await navigator.permissions.query({ name: "geolocation" }).then(r => r.state).catch(() => "");
@@ -1877,7 +1880,8 @@ async function maybeWhere(t) {
     const c = pos.coords;
     if (c.accuracy > 300) return;
     try { const r = await api(`/api/trips/${t.id}/where`, { method: "POST", body: { lat: c.latitude, lon: c.longitude, acc: Math.round(c.accuracy) } });
-      if (r?.off && r.id) { trips = trips.map(x => (x.id === r.id ? r : x)); if (openId === t.id) render(); } } catch {}
+      if (r?.off && r.id) { trips = trips.map(x => (x.id === r.id ? r : x)); if (openId === t.id) render(); }
+      else if (r?.cleared) { trips = trips.map(x => (x.id === t.id ? { ...x, here: null } : x)); if (openId === t.id) render(); } } catch {}
   }, () => {}, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
 }
 // Unterwegs: Kopf klein – nur Ziel und Ankunft (der Start interessiert dann nicht mehr), Knöpfe nur als Zeichen
