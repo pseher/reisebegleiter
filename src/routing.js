@@ -413,7 +413,22 @@ export async function accessTime(env, from, to, mode) {
 }
 
 // Adressen und Orte (für „Meine Orte“: Zuhause, Arbeit, Arzt …) – Haltestellen inklusive
-export async function searchPlaces(env, q, limit = 8) {
+// Sortierung der Adresssuche (Hinweis einer Nutzerin, 16.12.: „Die Straße, die ich eingegeben hatte, war nicht oben … Orte außerhalb von Berlin“):
+// 1. genau die eingetippte Straße (mit Hausnummer) zuerst, 2. in der Nähe (Startort bzw. Berlin) vor weit weg – außer man nennt einen anderen Ort.
+const normQ = s => String(s || "").toLowerCase().replace(/ß/g, "ss").replace(/stra(ss|ß)e\b/g, "str").replace(/str\./g, "str").replace(/[^a-z0-9äöü ]/g, " ").replace(/\s+/g, " ").trim();
+export function rankPlaces(list, q, near) {
+  const nq = normQ(q), words = nq.split(" "), num = (nq.match(/\b(\d+[a-z]?)\b/) || [])[1] || "", street = nq.replace(/\b\d+[a-z]?\b.*$/, "").trim();
+  const km = x => (near && x.lat != null ? Math.hypot((x.lat - near.lat) * 111, (x.lon - near.lon) * 68) : null);
+  const named = x => normQ(x.area).length > 2 && words.some(w => w.length > 3 && normQ(x.area).includes(w));   // anderer Ort ausdrücklich genannt
+  const score = x => { const n = normQ(x.name); let s = 0;
+    if (street && (n === street || n.startsWith(`${street} `))) s += 4; else if (street && n.startsWith(street)) s += 2; else if (words.every(w => n.includes(w))) s += 1;
+    if (num && new RegExp(`\\b${num}\\b`).test(n)) s += 2;
+    const d = km(x); if (named(x)) s += 4; else if (d != null) s += d < 25 ? 3 : d < 80 ? 1 : d > 300 ? -2 : 0;
+    if (x.foreign) s -= 3;
+    return s; };
+  return list.map((x, i) => ({ x, i, s: score(x) })).sort((a, b) => b.s - a.s || a.i - b.i).map(o => o.x);
+}
+export async function searchPlaces(env, q, limit = 8, near = null) {
   if (!q || q.trim().length < 3) return [];
   if (env.MOCK === "1" && isBerlinTest() && berlinSearch(q).length) return berlinSearch(q);
   if (env.MOCK === "1") {   // Testadressen: Anfangsbuchstabe A–M nahe Rathaus Schmargendorf (ca. 4 Min. zu Fuß), sonst nahe Marheinekeplatz (ca. 3 Min.)
@@ -422,7 +437,8 @@ export async function searchPlaces(env, q, limit = 8) {
       : [{ eva: "", name: q.trim(), area: "Berlin", lat: lat + 0.0003, lon, addr: true, needNum: true, street: q.trim() }];
   }
 
-  const qs = new URLSearchParams({ text: q.trim(), numResults: String(limit + 4), language: "de" });
+  const bias = near?.lat != null ? near : { lat: 52.5200, lon: 13.4050 };   // ohne Angabe: Berlin
+  const qs = new URLSearchParams({ text: q.trim(), numResults: String(limit + 4), language: "de", place: `${(+bias.lat).toFixed(4)},${(+bias.lon).toFixed(4)}` });
   const [r, vbb] = await Promise.all([geoFetch(env, `/api/v1/geocode?${qs}`), vbbPlaces(env, q).catch(() => [])]);
   const list = r?.ok ? await r.json().catch(() => []) : [], seen = new Set();
   // Orte (POIs wie „Mall of Berlin“) vom VBB zuerst, dann Transitous (Haltestellen, Adressen), dann VBB-Adressen als Ergänzung
@@ -434,7 +450,7 @@ export async function searchPlaces(env, q, limit = 8) {
     const foreign = foreignOf(m);
     return { eva: "", name, area, lat: +(+m.lat).toFixed(5), lon: +(+m.lon).toFixed(5), ...(m.type === "STOP" ? { stop: true, id: m.id || "" } : { addr: true, ...(needNum ? { needNum: true, street: m.street } : {}) }), ...(foreign ? { foreign } : {}) };
   }), ...vbb.filter(x => !x.poi)].filter(x => { const k = `${x.name.toLowerCase()}|${x.area.toLowerCase()}`; if (seen.has(k)) return false; seen.add(k); return true; });
-  return deFirst(all).slice(0, limit);
+  return rankPlaces(deFirst(all), q, bias).slice(0, limit);
 }
 
 // ---------- Bausteine: andere Fahrten für genau eine Teilstrecke (Fahrt ändern) ----------

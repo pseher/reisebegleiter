@@ -238,8 +238,9 @@ export async function comingAt(env, t, now) {
   for (const x of items) if (x.ok && !x.mine && x.c) { const st = altStatus(tc, ni - 1, { from: ni > 0 ? ni - 1 : "start", legs: x.c.legs }, now); if (st && st !== "OK") { x.ok = false; x.tight = true; } }
   // Zeigen: was bis zur zweiten passenden Abfahrt kommt (das sind die, bei denen man zögert) – Fremdes nur derselben Art (z. B. S-Bahn), höchstens 4 Zeilen
   const kindOf = l => lineKind({ label: l.label, mode: l.mode }), k0 = kindOf(L);
-  const okIdx = items.map((x, i) => (x.ok ? i : -1)).filter(i => i >= 0), until = okIdx.length ? okIdx[Math.min(1, okIdx.length - 1)] : -1;
-  const shown = items.filter((x, i) => i <= until && (x.ok || x.tight || kindOf(x.e) === k0)).slice(0, 4);
+  const okIdx = items.map((x, i) => (x.ok ? i : -1)).filter(i => i >= 0), until = Math.max(okIdx.length ? okIdx[Math.min(1, okIdx.length - 1)] : -1, items.findIndex(x => x.mine));   // der eigene Zug immer mit
+  const shown0 = items.filter((x, i) => i <= until && (x.ok || x.tight || kindOf(x.e) === k0)), mi = shown0.findIndex(x => x.mine);
+  const shown = mi >= 4 ? [...shown0.slice(0, 3), shown0[mi]] : shown0.slice(0, 4);
   if (shown.length < 2) return { stop: L.from.name, rows: [], list: [] };   // nur der eigene Zug: steht schon in der Ansage
   const list = [], rows = shown.map(x => {
     let idx = null;
@@ -1314,7 +1315,9 @@ async function api(req, env, url) {
     return json(prefs);
   }
   // Meine Orte (Zuhause, Arbeit …) – wie Favoriten am Konto, also auf allen verbundenen Geräten gleich
-  if (p === "/api/places/search") return json(await searchPlaces(env, url.searchParams.get("q") || "").catch(() => []));
+  if (p === "/api/places/search") { const [la, lo] = String(url.searchParams.get("near") || "").split(",").map(Number);
+    const near = la > 45 && la < 56 && lo > 4 && lo < 18 ? { lat: la, lon: lo } : null;   // Ausrichtung der Suche (Startort, gespeicherter Ort) – sonst Berlin
+    return json(await searchPlaces(env, url.searchParams.get("q") || "", 8, near).catch(() => [])); }
   if (p === "/api/places" && method === "GET") { const a = await db.get(env, "rb_accounts", dev.account_id); return json(a?.prefs?.places || []); }
   if (p === "/api/places" && method === "PUT") {
     const b = await req.json().catch(() => null);

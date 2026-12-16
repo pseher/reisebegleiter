@@ -18,7 +18,7 @@ test("Orte wie „Mall of Berlin“ kommen über die VBB-Ortssuche, Transitous-T
     return Response.json([{ type: "STOP", name: "Leipziger Platz", id: "x", lat: 52.5, lon: 13.37, areas: [{ name: "Berlin", default: true }], modes: ["BUS"] }]); };
   try {
     const r = await searchPlaces(env, "Mall of Berlin");
-    assert.deepEqual(r.map(x => [x.name, x.area, !!x.poi, !!x.stop]), [["Mall of Berlin", "Berlin", true, false], ["BackBaron", "Berlin-Buch", true, false], ["LEGO Store Mall of Berlin", "Leipziger Platz 12, Berlin-Mitte", true, false], ["Leipziger Platz", "Berlin", false, true], ["Leipziger Platz 12", "Berlin-Mitte", false, false]]);
+    assert.deepEqual(r.map(x => [x.name, x.area, !!x.poi, !!x.stop]), [["Mall of Berlin", "Berlin", true, false], ["LEGO Store Mall of Berlin", "Leipziger Platz 12, Berlin-Mitte", true, false], ["BackBaron", "Berlin-Buch", true, false], ["Leipziger Platz", "Berlin", false, true], ["Leipziger Platz 12", "Berlin-Mitte", false, false]]);
     assert.equal(r[0].lat, 52.5103);
   } finally { globalThis.fetch = orig; hafasReset(); }
 });

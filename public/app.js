@@ -2662,6 +2662,9 @@ const placeParam = s => (s.eva ? s.eva : `@${(+s.lat).toFixed(5)},${(+s.lon).toF
 
 // ---------- Meine Orte: Zuhause, Arbeit, Arzt … (am Konto gespeichert, wie Favoriten) ----------
 let PLACES = []; try { PLACES = JSON.parse(localStorage.getItem("rb_places") || "[]"); } catch {}
+// Adresssuche ausrichten: auf den gewählten Start, sonst auf einen gespeicherten Ort (z. B. Zuhause), sonst die letzte Fahrt – ohne Standortabfrage
+const nearQ = () => { const p = (W?.rFrom?.lat != null && W.rFrom) || PLACES.find(x => x.place?.lat != null)?.place || trips.find(t => t.legs?.[0]?.dep?.lat != null)?.legs[0].dep;
+  return `?${p && p.lat != null ? `near=${(+p.lat).toFixed(3)},${(+p.lon).toFixed(3)}` : "near="}`; };
 const PL_PRESETS = [["🏠", "Zuhause"], ["💼", "Arbeit"], ["🩺", "Arzt"], ["🏃", "Sport"], ["🛒", "Einkaufen"], ["👪", "Familie"], ["🎓", "Schule/Uni"]];
 async function savePlaces(list) {
   PLACES = list; try { localStorage.setItem("rb_places", JSON.stringify(PLACES)); } catch {}
@@ -2750,7 +2753,7 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
         const eq = body.querySelector("#eQ"); let tm2;
         if (eq) eq.oninput = () => { clearTimeout(tm2); tm2 = setTimeout(async () => { const v = eq.value.trim(); const ul = body.querySelector("#eRes"); if (!ul) return;
           if (v.length < 3) { ul.innerHTML = ""; return; }
-          try { res = await api(`/api/places/search?q=${encodeURIComponent(v)}`);
+          try { res = await api(`/api/places/search${nearQ()}&q=${encodeURIComponent(v)}`);
             ul.innerHTML = res.length ? res.map((x, k) => row(`data-eres="${k}"`, ic("pin"), x.name, `${x.stop ? "Haltestelle" : x.poi ? "Ort" : x.needNum ? "Straße – Hausnummer folgt" : "Adresse/Ort"}${x.area ? ` · ${x.area}` : ""}`)).join("") : `<li class="muted small" style="padding:8px 4px">Nichts gefunden.</li>`;
             ul.querySelectorAll("[data-eres]").forEach(b => b.onclick = async () => { keep(); const h = await withHouseNo(res[+b.dataset.eres]); if (!h) return; P.place = h; msg = ""; draw(); });
           } catch (e) { ul.innerHTML = `<li class="err">${esc(e.message)}</li>`; } }, 300); };
@@ -2819,7 +2822,7 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
     if (q) q.oninput = () => { clearTimeout(tm); const v = q.value.trim(); if (v.length < 2) return home();
       tm = setTimeout(async () => { const my = ++seq; body.innerHTML = `<div class="spinner"></div>`;
         try { // Haltestellen und – ab 3 Zeichen – Adressen (für Tür zu Tür) gleichzeitig suchen
-          const [res, adr] = await Promise.all([api(`/api/stations?q=${encodeURIComponent(v)}&stops=1`), v.length >= 3 ? api(`/api/places/search?q=${encodeURIComponent(v)}`).catch(() => []) : []]);
+          const [res, adr] = await Promise.all([api(`/api/stations?q=${encodeURIComponent(v)}&stops=1`), v.length >= 3 ? api(`/api/places/search${nearQ()}&q=${encodeURIComponent(v)}`).catch(() => []) : []]);
           if (my !== seq) return;
           const ad = (adr || []).filter(x => x.addr && !x.stop).slice(0, 4);
           if (!res.length && !ad.length) { body.innerHTML = `<p class="muted small" style="margin:12px 4px">Nichts gefunden.</p>`; return; }
@@ -3212,7 +3215,7 @@ function renderWizard() {
     $app.querySelector("[data-plclear]")?.addEventListener("click", () => { keep(); P.place = null; render(); });
     const q = document.getElementById("plq");
     if (q) { let tm; const find = async () => { const ul = document.getElementById("plRes"); if (!ul) return; if (q.value.trim().length < 3) { ul.innerHTML = ""; return; }
-        try { const res = await api(`/api/places/search?q=${encodeURIComponent(q.value)}`);
+        try { const res = await api(`/api/places/search${nearQ()}&q=${encodeURIComponent(q.value)}`);
           ul.innerHTML = res.length ? res.map((x, i) => `<li><button data-plr="${i}"><b>${esc(x.name)}</b><br><span class="small muted">${x.stop ? "Haltestelle" : x.poi ? "Ort" : x.needNum ? "Straße – Hausnummer folgt" : "Adresse/Ort"}${x.area ? ` · ${esc(x.area)}` : ""}</span></button></li>`).join("") : `<li class="muted small">Nichts gefunden – mit Hausnummer und Ort versuchen.</li>`;
           ul.querySelectorAll("[data-plr]").forEach(b => b.onclick = async () => { keep(); const h = await withHouseNo(res[+b.dataset.plr]); if (!h) return; P.place = h; W.plq = ""; render(); });
         } catch (e) { ul.innerHTML = `<li class="err">${esc(e.message)}</li>`; } };
@@ -3705,7 +3708,7 @@ async function withHouseNo(x) {
   if (raw == null) return null;   // abgebrochen: nichts übernehmen
   const n = raw.trim();
   if (!n) return x;
-  try { const r = await api(`/api/places/search?q=${encodeURIComponent(`${x.street || x.name} ${n}${x.area ? `, ${x.area}` : ""}`)}`);
+  try { const r = await api(`/api/places/search${nearQ()}&q=${encodeURIComponent(`${x.street || x.name} ${n}${x.area ? `, ${x.area}` : ""}`)}`);
     const hit = (r || []).find(y => y.addr && !y.needNum && new RegExp(`\\b${n.replace(/[^0-9a-z]/gi, "")}\\b`, "i").test(y.name)) || (r || []).find(y => y.addr && !y.needNum);
     if (hit) return hit;
   } catch {}
