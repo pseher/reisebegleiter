@@ -1264,6 +1264,8 @@ function ansageCard(t) {
     then = `aussteigen ${esc(cleanStop(end))} · ${hm(leg.arr.endsAt?.at || leg.arr.rt)}`;
   } else {
     doW = "Aussteigen"; where = esc(cleanStop(n.station)); at = n.at; delay = n.delay || 0;
+    // Wo ist das Fahrzeug gerade (nur mit Live-Position): „noch 2 Halte“ – hilft, wenn die Uhrzeit im Stau falsch prognostiziert ist (Thomas, 16.12.)
+    { const p = leg.pos; if (p && !p.est && p.toGo > 0) sub = p.toGo === 1 ? "<b>Nächster Halt: aussteigen</b>" : `noch <b>${halte(p.toGo)}</b>`; }
     if (n.kind === "ride-arrive") then = leg.walkTo?.name ? `zu Fuß zum Ziel · ${leg.walkEnd || leg.walkTo.min || ""} Min.`.replace(/ · Min\.$/, "") : "";
     else if (lostNow && sw) {
       // Der geplante Anschluss ist weg, der nächste fährt denselben Weg: einfach den nehmen – keine Entscheidung nötig
@@ -1301,7 +1303,7 @@ function ansageCard(t) {
   const pk = n.kind === "change" && n.i > 0 ? n.i - 1 : n.kind === "ride-change" ? n.i : -1, pv = pk >= 0 ? t.legs[pk] : null, sinceArr = pv ? Date.now() - Date.parse(pv.arr.rt) : -1;
   if (pv && sinceArr >= 0 && sinceArr <= 6 * MIN) links.push(`<button class="link small" data-overshot="${t.id}|${pk}">Nicht ausgestiegen?</button>`);
   // Immer erreichbar, aber still: falls du ganz woanders bist (falscher Zug, falsch ausgestiegen …) – nur wenn „Andere Wege“ nicht schon da ist
-  else if (!links.some(x => /data-optopen/.test(x)) && t.follow !== true) links.push(`<button class="link small" data-here="${t.id}" data-mode="now" data-woanders="1">Ich bin woanders</button>`);
+  else if (!links.length && t.follow !== true) links.push(`<button class="link small" data-here="${t.id}" data-mode="now" data-woanders="1">Ich bin woanders</button>`);
   const pulse = AN_PULSE && AN_PULSE.id === t.id && Date.now() - AN_PULSE.at < 4e3;
   return `<section class="ansage an-${tone}${pulse ? " an-pulse" : ""}" aria-live="polite">
     <span class="an-pill">${esc(pill)}</span>
@@ -1805,12 +1807,20 @@ const LEGSTOPS = new Map();
 // Sitzt man gerade in dieser Teilstrecke?
 const curLeg = (t, i) => { const l = t.legs[i], n = Date.now(); return !!l && Date.parse(l.dep.rt) <= n && n < Date.parse(l.arr.rt); };
 // Zugeklappt: wo bin ich? „Nächster Halt: Lynarstr.“ (Halte werden dafür einmal geladen)
+const LEGSTOPS_AT = new Map();
 function nextStopTag(t, i) {
   if (!curLeg(t, i)) return "";
-  const k = `${t.id}:${i}`, d = LEGSTOPS.get(k);
-  if (!d) { LEGSTOPS.set(k, "…"); api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.stops || []); if (openId === t.id) render(); }).catch(() => LEGSTOPS.set(k, [])); return ""; }
+  const l = t.legs[i], p = l.pos;
+  // Live-Position des Fahrzeugs geht vor (die Halte-Zeiten laufen im Stau sonst „davon“)
+  if (p && !p.est && p.toGo > 0) return `<span class="now-at">${ic("pin", "i-in")} Nächster Halt: <b>${esc(cleanStop(p.toGo === 1 || !p.nxt ? l.arr.name : p.nxt))}</b>${p.toGo > 1 ? ` · noch ${halte(p.toGo)}` : ""}</span>`;
+  const k = `${t.id}:${i}`, d = LEGSTOPS.get(k), old = Date.now() - (LEGSTOPS_AT.get(k) || 0) > 2 * MIN;
+  if (!d || (old && Array.isArray(d))) { if (!d) LEGSTOPS.set(k, "…"); LEGSTOPS_AT.set(k, Date.now());
+    api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.stops || []); if (openId === t.id) render(); }).catch(() => { if (!Array.isArray(LEGSTOPS.get(k))) LEGSTOPS.set(k, []); }); if (!d) return ""; }
   if (!Array.isArray(d)) return "";
-  const x = d.find(s => !s.cancelled && Date.parse(s.rt || s.plan) > Date.now() - 30e3), l = t.legs[i];
+  // ohne Live-Zeit am Halt: Fahrplan um die aktuelle Verspätung verschieben, sonst gilt im Stau alles als „schon vorbei“
+  const late = Math.max(0, Date.parse(l.arr.rt) - Date.parse(l.arr.plan), Date.parse(l.dep.rt) - Date.parse(l.dep.plan));
+  const when = s => (s.rt && s.rt !== s.plan ? Date.parse(s.rt) : Date.parse(s.plan) + late);
+  const x = d.find(s => !s.cancelled && when(s) > Date.now() - 30e3);
   return `<span class="now-at">${ic("pin", "i-in")} Nächster Halt: <b>${esc(cleanStop(x ? x.name : l.arr.name))}</b></span>`;
 }
 function legStopsHtml(t, i) {
