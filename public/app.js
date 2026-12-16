@@ -1279,7 +1279,7 @@ function ansageCard(t) {
   ].filter(Boolean);
   return `<section class="ansage an-${tone}" aria-live="polite">
     <span class="an-pill">${esc(pill)}</span>
-    <p class="an-do">${doW}</p><p class="an-where">${where}</p>${sub ? `<p class="an-sub">${sub}</p>` : ""}
+    <p class="an-do">${doW}</p><p class="an-where">${String(where).replace(/(?<![<"=])\/(?![>"])/g, "/<wbr>")}</p>${sub ? `<p class="an-sub">${sub}</p>` : ""}
     <p class="an-t"><b>${anIn(at)}</b> <span>${hm(at)}${anDelay(delay)}</span></p>
     ${then ? `<p class="an-then"><span class="an-k">Dann</span> ${then}</p>` : ""}${extra}
     ${(n.kind === "board" || n.kind === "change") && !leaveFirst ? comingBox(t) : ""}
@@ -1829,7 +1829,7 @@ function timeline(t) {
   // Fahrtverlauf als Kette: senkrechte Linie, Kreis je Halt, gepunktet beim Umsteigen; Planzeit + kleine Abweichung, Gleis rechts
   const rows = [], pl = (l, p) => (p ? esc(platWord(l, p).replace(/^Gleis /, "Gl. ")) : "");
   const tm = (x, c) => c ? `<span class="late">${x.endsAt ? "entfällt" : "fällt aus"}</span><s class="muted small">${hm(x.plan)}</s>` : `${hm(x.plan)}${x.delay ? `<small>${dTag(x.delay).trim()}</small>` : ""}`;
-  const stop = (l, x, name, cls, c) => `<li class="ch-stop ${cls}"><span class="ch-t">${tm(x, c)}</span><span class="ch-r"><i></i></span><span class="ch-n">${esc(cleanStop(name))}</span><span class="ch-p">${pl(l, x.platform)}</span></li>`;
+  const stop = (l, x, name, cls, c) => `<li class="ch-stop ${cls}"><span class="ch-t">${tm(x, c)}</span><span class="ch-r"><i></i></span><span class="ch-n">${esc(cleanStop(name)).replace(/\//g, "/<wbr>")}</span><span class="ch-p">${pl(l, x.platform)}</span></li>`;
   t.legs.forEach((l, i) => {
     const past = Date.parse(l.arr.rt) < Date.now(), open = openLeg === `${t.id}:${i}`, c = l.dep.cancelled || l.arr.cancelled;
     rows.push(`<li class="ch-leg${past ? " past" : ""}"><ol class="ch">
