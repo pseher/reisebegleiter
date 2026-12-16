@@ -51,7 +51,11 @@ async function motis(env, params) {
 }
 
 const PREFIX = { BUS: "Bus", COACH: "Bus", TRAM: "Tram", FERRY: "Fähre", SUBWAY: "U", METRO: "U" };
-export function legLabel(l) { const s = rawLabel(l), p = PREFIX[l.mode];
+// Ohne Linienangabe (z. B. zusätzlicher Zug der Bahn, Transitous liefert „?“): „Zug“ – die Linie holt resolveLeg aus der Abfahrtstafel
+export const NOLABEL = "Zug";
+export function legLabel(l) { const s0 = String(rawLabel(l) || "").trim();
+  if (!s0 || s0 === "?" || s0 === l.mode) return /BUS|COACH/.test(l.mode || "") ? "Bus" : NOLABEL;
+  const s = s0, p = PREFIX[l.mode];
   if (!p || new RegExp(`^${p}\\b|^${p}\\s?\\d`, "i").test(s) || (p === "U" && /^U\s?\d/i.test(s))) return s;
   return `${p} ${s.replace(/^(STR|Bus)\s*/i, "")}`;
 }
@@ -250,7 +254,8 @@ export async function resolveLeg(env, l, cache = new Map()) {
   const base = { jid: "", tid: l.tripId || "", label: l.label, mode: l.mode, walk: l.walk || 0, ...(l.walkAlt ? { walkAlt: l.walkAlt } : {}), ...(l.headsign ? { dir: String(l.headsign).slice(0, 80) } : {}),
     from: { eva: "", name: l.from.name, plan: l.from.plan, platform: l.from.track || "", lat: l.from.lat, lon: l.from.lon, stopId: l.from.stopId || "" },
     to: { eva: "", name: l.to.name, plan: l.to.plan, platform: l.to.track || "", lat: l.to.lat, lon: l.to.lon, stopId: l.to.stopId || "" } };
-  if (!l.rail) return base;
+  const unknown = l.label === NOLABEL && !/BUS|COACH|TRAM|SUBWAY|FERRY/.test(l.mode || "");
+  if (!l.rail && !unknown) return base;
   const f = l.from.eva ? byEva(l.from.eva) : nearest(l.from.lat, l.from.lon), t = l.to.eva ? byEva(l.to.eva) : nearest(l.to.lat, l.to.lon);
   if (!f) return base;
   base.from.eva = f.eva; if (t) base.to.eva = t.eva;
@@ -265,11 +270,11 @@ export async function resolveLeg(env, l, cache = new Map()) {
     if (t && (e.via.some(v => v.eva === t.eva) || e.direction.some(d => d.eva === t.eva))) s += 2;
     return { e, s };
   }).filter(x => x.s >= (t ? 2 : 4)).sort((a, b) => b.s - a.s);
-  const e = scored[0]?.e;
+  const e = unknown ? scored.filter(x => Math.abs(Date.parse(x.e.plan) - dep) <= MIN)[0]?.e : scored[0]?.e;   // ohne Linie: nur bei genau passender Zeit
   if (!e) return base;
   const arr = t ? await findJourney(env, "arr", t.eva, e.jid, Date.parse(l.to.plan), { windows: 2, cache, label: e.label, after: dep, expect: Date.parse(l.to.plan) }).catch(() => null) : null;
   // live: Echtzeit zum Zeitpunkt der Zuordnung (für die Beobachtung von Alternativen)
-  return { ...base, jid: e.jid, label: e.label,
+  return { ...base, jid: e.jid, label: e.label, ...(unknown ? { mode: /^S\s?\d/i.test(e.label) ? "SUBURBAN" : "REGIONAL_RAIL" } : {}),
     live: { dep: { rt: e.rt, pl: e.platform, c: e.cancelled, rtKnown: e.realtime }, arr: arr ? { rt: arr.rt, pl: arr.platform, c: arr.cancelled, rtKnown: arr.realtime } : null },
     from: { eva: f.eva, name: f.name, plan: e.plan, platform: e.platformPlan || e.platform || base.from.platform, lat: l.from.lat ?? byEva(f.eva)?.lat, lon: l.from.lon ?? byEva(f.eva)?.lon },
     to: t ? { eva: t.eva, name: t.name, plan: arr?.plan || l.to.plan, platform: arr ? (arr.platformPlan || arr.platform) : base.to.platform, lat: l.to.lat ?? byEva(t.eva)?.lat, lon: l.to.lon ?? byEva(t.eva)?.lon }

@@ -76,3 +76,11 @@ test("Was gerade kommt: frühere Bahn deiner Linie zählt (über ihren Fahrtverl
   assert.match(e2.via.name, /Möckernbrücke/);
   assert.equal(r2.list[e2.idx].until, 1, "danach geht es mit der U 3 wie geplant weiter");
 });
+
+test("Zug ohne Linienangabe (Transitous „?“): „Zug“ statt „?“", async () => {
+  const { legLabel } = await import("../src/routing.js");
+  assert.equal(legLabel({ mode: "OTHER", displayName: "?" }), "Zug");
+  assert.equal(legLabel({ mode: "OTHER" }), "Zug");
+  assert.equal(legLabel({ mode: "BUS", displayName: "?" }), "Bus");
+  assert.equal(legLabel({ mode: "SUBURBAN", displayName: "S8" }), "S 8");
+});

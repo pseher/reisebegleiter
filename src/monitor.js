@@ -715,14 +715,15 @@ export async function bindLate(env, trip, now, cache) {
   for (let i = 0; i < trip.legs.length; i++) {
     const l = trip.legs[i], dep = Date.parse(l.from.plan), key = `bind${i}`;
     // Auch Züge aus Plan B / Transitous ohne DB-Nummer nachträglich zuordnen – bis zur Ankunft, nicht nur vor der Abfahrt
-    if (l.jid || !RAILY.test(l.label) || dep - now > 6 * 3600e3 || Date.parse(l.to.plan) < now) continue;
+    const noLine = /^(\?|Zug)?$/.test(String(l.label || "").trim()) && !/BUS|COACH|TRAM|SUBWAY|FERRY/.test(l.mode || "");   // Zug ohne Linienangabe: Linie aus der Abfahrtstafel holen
+    if (l.jid || (!RAILY.test(l.label) && !noLine) || dep - now > 6 * 3600e3 || Date.parse(l.to.plan) < now) continue;
     if (!l.from.eva && l.from.lat == null) continue;
     if (now - (trip.state?.[key] || 0) < 15 * MIN) continue;
     trip.state = { ...(trip.state || {}), [key]: now };
     const num = (l.label.match(/(\d{2,6})\s*$/) || [])[1] || "";
-    const r = await resolveLeg(env, { rail: true, label: l.label, num, line: l.label.replace(/\s+/g, ""), mode: l.mode || "RAIL",
+    const r = await resolveLeg(env, { rail: !noLine, label: noLine ? "Zug" : l.label, num, line: noLine ? "" : l.label.replace(/\s+/g, ""), mode: noLine ? "OTHER" : l.mode || "RAIL",
       from: { ...l.from, track: l.from.platform }, to: { ...l.to, track: l.to.platform } }, cache).catch(() => null);
-    if (r?.jid) { trip.legs[i] = { ...l, jid: r.jid, label: r.label, from: { ...l.from, eva: r.from.eva, name: r.from.name, plan: r.from.plan, platform: r.from.platform },
+    if (r?.jid) { trip.legs[i] = { ...l, jid: r.jid, label: r.label, ...(noLine && r.mode ? { mode: r.mode } : {}), from: { ...l.from, eva: r.from.eva, name: r.from.name, plan: r.from.plan, platform: r.from.platform },
       to: { ...l.to, eva: r.to.eva || "", ...(r.to.eva ? { name: r.to.name } : { abroad: true }), plan: r.to.plan, platform: r.to.platform, estimated: false } }; changed = true; }
     // Was die Bahn beim Zuordnen schon wusste (z. B. Verspätung bei der Abfahrt), gleich übernehmen
     if (r?.jid && r.live?.dep?.rtKnown) { trip.obs = trip.obs || []; const o = trip.obs[i] || {};

@@ -1290,7 +1290,8 @@ function ansageCard(t) {
 // Vergleich: pro Option nur das Entscheidende – der knappste Umstieg (an → weiter) und die Ankunft am Ziel.
 // Züge, Gleise, Startbahnhof erst auf Antippen.
 let openCmp = null;
-const sameStation = (a, b) => { const k = x => cleanStop(x).replace(/^Berlin[- ]/, "").replace(/[^a-zäöüß0-9]/gi, "").toLowerCase(); return k(a) === k(b); };
+const stKey = n => cleanStop(n).replace(/^Berlin[- ]/, "").toLowerCase().replace(/stra(ß|ss)e\b/g, "str").replace(/[^a-zäöüß0-9]/g, "");
+const sameStation = (a, b) => stKey(a) === stKey(b);
 const cleanStop = n => String(n || "").replace(/^(S\+U|S|U)\s+/, "").replace(/\s+Bhf\b/, "").replace(/\s*\((Berlin|tief)\)/g, "").trim();
 function tightest(legs) {   // aus Plan-B-Teilstrecken (MOTIS)
   let best = null;
@@ -1802,7 +1803,8 @@ const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" t
 const MODE = { BUS: ["Bus", "Bus"], COACH: ["Bus", "Bus"], TRAM: ["Tram", "Tram"], FERRY: ["Fähre", "Fähre"], SUBWAY: ["U", "U-Bahn"], METRO: ["U", "U-Bahn"] };
 // Linien einer Möglichkeit in einer Zeile: „Bus 249 → U 7 → 9 Min. zu Fuß“ bzw. „… → dann wie geplant (Bus 248)“
 const altLines = a => [...(a.walkStart >= 1 ? [`<span class="muted">${a.walkStart} Min. zu Fuß</span>`] : []), ...(a.legs || []).map(l => `<span class="lbadge">${esc(nice(l))}</span>`), ...(a.walkEnd ? [`<span class="muted">${a.walkEnd} Min. zu Fuß</span>`] : []), ...(a.reach ? [`<span class="muted">dann wie geplant</span>`] : [])].join(" → ");
-const nice = l => { const m = MODE[l.mode]; return m && /^\d/.test(l.label) ? `${m[0]} ${l.label}` : l.label; };
+// Ohne Linienangabe in den Daten (z. B. zusätzlicher Zug der Bahn): „Zug“ statt „?“
+const nice = l => { const m = MODE[l.mode], lb = String(l.label || "").trim(); if (!lb || lb === "?") return /BUS/i.test(l.mode || "") ? "Bus" : "Zug"; return m && /^\d/.test(lb) ? `${m[0]} ${lb}` : lb; };
 // Richtiges Wort fürs Verkehrsmittel (wie im Server): Zug, Bus, Tram, U-Bahn, Fähre
 const isTrain = l => /RAIL/.test(String(l?.mode || "")) || /^(ICE|IC|EC|ECE|RJX?|NJ|EN|IRE|RE|RB|S|FLX|D|TGV|ES|EST|MEX|ALX|ODEG|HEX)\s*\d/i.test(String(l?.label || "").trim());
 const vehicleOf = l => { const m = String(l?.mode || ""), lb = String(l?.label || "").trim();
@@ -1850,7 +1852,9 @@ function timeline(t) {
       </div></li>` : ""}
       ${stop(l, l.arr, l.arr.name, "last", l.arr.cancelled)}</ol></li>`);
     const tr = t.transfers[i];
-    if (tr) { const nx = t.legs[i + 1], moved = l.arr.eva && nx.dep.eva ? l.arr.eva !== nx.dep.eva : cleanStop(l.arr.name) !== cleanStop(nx.dep.name);
+    if (tr) { const nx = t.legs[i + 1], near = l.arr.lat != null && nx.dep.lat != null && Math.hypot((l.arr.lat - nx.dep.lat) * 111, (l.arr.lon - nx.dep.lon) * 68) < 0.12;
+      // gleicher Bahnhof, nur anders geschrieben („Bornholmer Straße“ / „Bornholmer Str.“) oder aus zwei Datenquellen: kein Fußweg, kein „Weg zeigen“
+      const moved = l.arr.eva && nx.dep.eva ? l.arr.eva !== nx.dep.eva : !(near || stKey(l.arr.name) === stKey(nx.dep.name));
       const same = tr.samePlace || plainStop(l.arr.name) === plainStop(nx.dep.name), walk = moved && !same;
       rows.push(`<li class="ch-xfer x-${tr.status === "DONE" ? "OK" : tr.status}"><span></span><span class="ch-r dots"></span>
       <span class="ch-x">${ic("walk", "i-in")} Umstieg${walk ? ` zu ${esc(cleanStop(nx.dep.name))}` : ""} · ${transferText(tr, t)}${moved && tr.walk && tr.status !== "DONE" ? `, davon ${tr.walk} zu Fuß` : ""}
