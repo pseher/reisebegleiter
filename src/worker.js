@@ -10,7 +10,7 @@ import { answer as helpAnswer, mailOwner } from "./help.js";
 import { healthCheck, importReport, opsState } from "./transit.js";
 import { board, findJourney, isoBerlin, rawBoard, normalize, WINDOW_MIN } from "./openboards.js";
 import { evaluate, changesFV, isFV, lineKind } from "./engine.js";
-import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts, whereCheck, altStatus } from "./monitor.js";
+import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts, whereCheck, altStatus, getsWarn, warnAuto } from "./monitor.js";
 import { budgetLeft } from "./budget.js";
 import { sos } from "./sos.js";
 import { vapid, b64u } from "./push.js";
@@ -640,10 +640,10 @@ async function api(req, env, url) {
     }
     // Keine Live-Abfragen beim Öffnen: die Überwachung läuft ohnehin jede Minute – so startet die App sofort
     // grob: als App installiert? welcher Browser? Mitteilungen möglich? (für die Betriebsstatistik)
-    const app = req.headers.get("X-RB-App") === "1", [bw0, cp0] = String(req.headers.get("X-RB-Env") || "").split("|");
+    const app = req.headers.get("X-RB-App") === "1", [bw0, cp0, mb0] = String(req.headers.get("X-RB-Env") || "").split("|"), mobile = mb0 === "1" ? true : mb0 === "0" ? false : null;
     const browser = ["Chrome", "Samsung Internet", "Firefox", "Edge", "Opera", "Brave", "Safari", "DuckDuckGo", "diesem Browser"].includes(bw0) ? (bw0 === "diesem Browser" ? "unbekannt" : bw0) : null, canPush = cp0 === "1";
-    if (Date.parse(dev.last_seen || 0) < now - 3600e3 || !!dev.app !== app || (browser && dev.browser !== browser) || !!dev.can_push !== canPush)
-      await db.update(env, "rb_devices", dev.id, { last_seen: new Date().toISOString(), app, ...(browser ? { browser } : {}), can_push: canPush }).catch(() => {});
+    if (Date.parse(dev.last_seen || 0) < now - 3600e3 || !!dev.app !== app || (browser && dev.browser !== browser) || !!dev.can_push !== canPush || (mobile != null && dev.mobile !== mobile))
+      await db.update(env, "rb_devices", dev.id, { last_seen: new Date().toISOString(), app, ...(browser ? { browser } : {}), can_push: canPush, ...(mobile != null ? { mobile } : {}) }).catch(() => {});
     return json(trips.map(t => view(t, now)));
   }
 
@@ -1258,8 +1258,17 @@ async function api(req, env, url) {
 
   // ---------- Geräte verbinden (ohne Anmeldung): Code auf dem einen Gerät zeigen, auf dem anderen eingeben ----------
   if (p === "/api/devices" && method === "GET") {
-    const list = await db.devicesOf(env, [dev.account_id]);
-    return json(list.map(d => ({ id: d.id, label: d.label || "Gerät", me: d.id === dev.id, push: !!d.push, since: d.created_at, seen: d.last_seen })));
+    const list = await db.devicesOf(env, [dev.account_id], "id,push,account_id,label,created_at,last_seen,mobile,warn");
+    return json(list.map(d => ({ id: d.id, label: d.label || "Gerät", me: d.id === dev.id, push: !!d.push, since: d.created_at, seen: d.last_seen, mobile: d.mobile, warn: getsWarn(d, list), own: !!d.warn })));
+  }
+  // Warnungen unterwegs auf diesem/einem eigenen Gerät an oder aus (entspricht es der Automatik, wird die eigene Wahl wieder gelöscht)
+  if (/^\/api\/devices\/[^/]+\/warn$/.test(p) && method === "POST") {
+    const id = p.split("/")[3], b = await jsonBody(req), list = await db.devicesOf(env, [dev.account_id], "id,push,account_id,mobile,warn");
+    const d = list.find(x => x.id === id);
+    if (!d) return fail(404, "Gerät nicht gefunden");
+    const on = !!b.on, auto = warnAuto(d, list.map(x => (x.id === id ? { ...x, warn: null } : x)));
+    await db.update(env, "rb_devices", id, { warn: on === auto ? null : on ? "on" : "off" });
+    return json({ ok: true });
   }
   if (p === "/api/devices/label" && method === "POST") {
     const b = await jsonBody(req);

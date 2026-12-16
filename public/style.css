@@ -295,6 +295,7 @@ button.link { padding: 10px 4px; }
 .dev-list { list-style: none; margin: 4px 0 10px; padding: 0; }
 .dev-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .dev-row:first-child { border-top: 0; }
+.dev-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .seg.seg2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .link-code { background: var(--bg); border-radius: 12px; padding: 12px; margin: 4px 0 8px; }
 .code-big { font-size: 2.5rem; font-weight: 800; letter-spacing: .08em; text-align: center; margin: 8px 0; font-variant-numeric: tabular-nums; }

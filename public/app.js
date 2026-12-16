@@ -97,11 +97,13 @@ async function api(path, opts = {}, retry = true) {
 // Erst anmelden, wenn jemand die App wirklich nutzt (sucht, anlegt …) – bloßes Öffnen, Vorschau-Bots oder Testaufrufe zählen so nicht als Nutzer
 const EMPTY = { "/api/trips": [], "/api/routines": [], "/api/favs": [], "/api/prefs": {}, "/api/places": [], "/api/devices": [] };
 let REG = null;
+// Handy/Tablet oder Laptop/PC? (Warnungen unterwegs gehen automatisch nur an Handys)
+function isMobileDev() { const ua = navigator.userAgent || ""; return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua)); }
 async function api0(path, { method = "GET", body } = {}, retry = true) {
   if (!AUTH && method === "GET" && path in EMPTY) return structuredClone(EMPTY[path]);
   if (!AUTH) await (REG ||= register().finally(() => { REG = null; }));   // nur EINE Anmeldung, auch wenn mehrere Anfragen gleichzeitig starten
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), 45000);   // nie endlos warten (z. B. Netz weg, Server hängt)
-  const r = await fetch(path, { signal: ac.signal, method, headers: { Authorization: `Bearer ${AUTH.id}.${AUTH.token}`, ...(standalone ? { "X-RB-App": "1" } : {}), "X-RB-Env": `${typeof BNAME === "function" ? BNAME() : ""}|${typeof pushHere === "function" && pushHere() ? 1 : 0}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(path, { signal: ac.signal, method, headers: { Authorization: `Bearer ${AUTH.id}.${AUTH.token}`, ...(standalone ? { "X-RB-App": "1" } : {}), "X-RB-Env": `${typeof BNAME === "function" ? BNAME() : ""}|${typeof pushHere === "function" && pushHere() ? 1 : 0}|${isMobileDev() ? 1 : 0}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401 && retry) { AUTH = null; try { localStorage.removeItem("rb_auth"); } catch {} return api0(path, { method, body }, false); }   // Gerät unbekannt (z. B. aufgeräumt): neu anfangen
   const data = await r.json().catch(() => ({})); clearTimeout(to);
   if (!r.ok) throw new Error(data.error || `Fehler ${r.status}`);
@@ -2180,8 +2182,8 @@ function devicesCard() {
   if (!DEV.list) { api("/api/devices").then(l => { DEV.list = l; if (view === "settings") render(); }).catch(() => {}); }
   const list = DEV.list || [], others = list.filter(d => !d.me);
   const rows = list.map(d => `<li class="dev-row"><span><b>${esc(d.label)}</b>${d.me ? ` <span class="muted">(dieses Gerät)</span>` : ""}<br>
-      <span class="small muted">${d.me ? "" : `zuletzt ${sameDay(Date.parse(d.seen), Date.now()) ? "heute" : `am ${dayShort(d.seen)}`} · `}Mitteilungen ${d.push ? "an" : "aus"}</span></span>
-      ${d.me ? "" : `<button class="chip" data-devdel="${d.id}">Trennen</button>`}</li>`).join("");
+      <span class="small muted">${d.me ? "" : `zuletzt ${sameDay(Date.parse(d.seen), Date.now()) ? "heute" : `am ${dayShort(d.seen)}`} · `}${!d.push ? "Mitteilungen aus" : d.warn ? "bekommt Warnungen unterwegs" : "keine Warnungen unterwegs"}</span></span>
+      <span class="dev-act">${d.push ? `<button class="chip" data-devwarn="${d.id}|${d.warn ? 0 : 1}">${d.warn ? "Warnungen aus" : "Warnungen an"}</button>` : ""}${d.me ? "" : `<button class="chip" data-devdel="${d.id}">Trennen</button>`}</span></li>`).join("");
   const codeBox = DEV.code && Date.parse(DEV.until) > Date.now() ? `<div class="link-code">
       <p class="small" style="margin:0">Auf dem anderen Gerät Umstiegsheld öffnen → Einstellungen → „Code eingeben“:</p>
       <div class="code-big" aria-label="Code ${esc(DEV.code.split("").join(" "))}">${fmtCode(DEV.code)}</div>
@@ -2193,7 +2195,7 @@ function devicesCard() {
       ${DEV.err ? `<p class="small late" style="margin:4px 0 0">${esc(DEV.err)}</p>` : ""}
       <div class="row" style="margin-top:8px"><button class="btn small-btn" id="devJoin" ${DEV.busy ? "disabled" : ""}>${DEV.busy ? "Verbinde …" : "Verbinden"}</button><button class="btn quiet small-btn" id="devJoinX">Abbrechen</button></div></div>` : "";
   return `<section class="card" id="devices"><div class="k">Deine Geräte</div>
-    <p class="small" style="margin-top:0">Verbundene Geräte zeigen dieselben Reisen und Favoriten – ohne Anmeldung, ohne E-Mail. Mitteilungen schaltest du auf jedem Gerät selbst ein.</p>
+    <p class="small" style="margin-top:0">Verbundene Geräte zeigen dieselben Reisen und Favoriten – ohne Anmeldung, ohne E-Mail. Mitteilungen schaltest du auf jedem Gerät selbst ein.${list.filter(d => d.push).length > 1 ? " Warnungen unterwegs gehen nur ans Handy – unterwegs hast du meist das Handy dabei, nicht den Laptop. Hier kannst du das je Gerät ändern." : ""}</p>
     ${list.length ? `<ul class="dev-list">${rows}</ul>` : ""}
     ${codeBox || joinBox || `<div class="seg seg2"><button id="devCode"><b>Gerät hinzufügen</b><span>Code hier anzeigen</span></button><button id="devJoinOpen"><b>Code eingeben</b><span>von anderem Gerät</span></button></div>`}
     ${others.length ? `<button class="btn quiet small-btn" id="devLeave">Dieses Gerät trennen</button>` : ""}</section>`;
@@ -2211,6 +2213,11 @@ function bindDevices() {
   $("devIn")?.addEventListener("input", e => { DEV.input = e.target.value; });
   $("devIn")?.addEventListener("keydown", e => { if (e.key === "Enter") $("devJoin")?.click(); });
   $("devJoin")?.addEventListener("click", () => joinDevice(DEV.input));
+  $app.querySelectorAll("[data-devwarn]").forEach(b => b.onclick = async () => {
+    const [id, on] = b.dataset.devwarn.split("|");
+    await api(`/api/devices/${id}/warn`, { method: "POST", body: { on: on === "1" } }).catch(e => alert(e.message));
+    DEV.list = null; render();
+  });
   $app.querySelectorAll("[data-devdel]").forEach(b => b.onclick = async () => {
     const d = (DEV.list || []).find(x => x.id === b.dataset.devdel);
     if (!(await ask(`${d?.label || "Gerät"} trennen?\n\nDas Gerät sieht deine Fahrten dann nicht mehr und bekommt keine Mitteilungen mehr.`, { ok: "Trennen", danger: true }))) return;

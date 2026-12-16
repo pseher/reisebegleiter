@@ -803,17 +803,19 @@ async function runMonitor0(env, now) {
     if (t._dirty || t._legsDirty || !t.active || noAt(t.state) !== before || checked.has(t.id)) await saveTrip(env, t).catch(e => console.log("Speichern:", e.message));
     const acc = t.account_id || t.device_id;   // Meldungen gehen an alle Geräte des Kontos
     for (const m of msgs) { count(`p_${pushKind(m)}`); if (m.lead != null && m.lead >= 0) { if (m.lead <= 360) { count("lead_sum", m.lead); count("lead_n"); } else count("lead_early"); } }
-    if (msgs.length) out.set(acc, [...(out.get(acc) || []), { ...bundle(msgs), tag: `rb-${t.id}`, silent: msgs.every(m => m.silent), url: `/?trip=${encodeURIComponent(t.id)}${msgs.some(m => /Vorschlag:|klappt|gefährdet|fällt aus|kommt nicht bis|Plan B/.test(`${m.title} ${m.body}`)) ? "&pb=1" : ""}` }]);
+    // ttl: eine Warnung unterwegs ist nach 10 Min. überholt – nicht zugestellt (Gerät aus) verfällt sie, statt abends nachzukommen
+    if (msgs.length) out.set(acc, [...(out.get(acc) || []), { ...bundle(msgs), ttl: 600, tag: `rb-${t.id}`, silent: msgs.every(m => m.silent), url: `/?trip=${encodeURIComponent(t.id)}${msgs.some(m => /Vorschlag:|klappt|gefährdet|fällt aus|kommt nicht bis|Plan B/.test(`${m.title} ${m.body}`)) ? "&pb=1" : ""}` }]);
   } catch (e) { console.log("Fahrt", t.id, e.message); count("err_run"); }   // eine kaputte Fahrt darf nicht alle anderen aufhalten
-  for (const m of rMsgs) { const { acc, ...msg } = m; count("p_regel"); out.set(acc, [...(out.get(acc) || []), msg]); }
+  for (const m of rMsgs) { const { acc, ...msg } = m; count("p_regel"); out.set(acc, [...(out.get(acc) || []), { ttl: 900, ...msg }]); }
   // Abends Bescheid für morgen (20 Uhr, einmal am Tag)
-  for (const m of await eveningCheck(env, now).catch(e => (console.log("Abends:", e.message), []))) { const { acc, ...msg } = m; out.set(acc, [...(out.get(acc) || []), msg]); }
+  for (const m of await eveningCheck(env, now).catch(e => (console.log("Abends:", e.message), []))) { const { acc, ...msg } = m; out.set(acc, [...(out.get(acc) || []), { ttl: 3 * 3600, ...msg }]); }
   let sent = 0;
   if (out.size) await essential(async () => {
-    const devs = await db.devicesOf(env, [...out.keys()], "id,push,account_id");
+    const devs = await db.devicesOf(env, [...out.keys()], "id,push,account_id,mobile,warn");
     for (const d of devs) {
       if (!d.push && env.MOCK === "1") { out.get(d.account_id).forEach(m => console.log("PUSH (kein Abo)", m.title, "–", m.body)); continue; }
       if (!d.push) continue;
+      if (!getsWarn(d, devs.filter(x => x.account_id === d.account_id))) { count("p_skip_dev"); continue; }   // z. B. Laptop zu Hause, Handy ist unterwegs dabei
       for (const m of out.get(d.account_id)) {
         const st = await deliver(env, d.push, { url: "/", ...m });
         if (st === 404 || st === 410) { await db.update(env, "rb_devices", d.id, { push: null }); break; }
@@ -850,6 +852,13 @@ async function followSync(env, f, trips) {
 }
 const hmB = iso => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 
+// Wer bekommt Warnungen unterwegs? Automatisch die Handys/Tablets des Kontos; ein Laptop/PC nur, wenn es kein Handy mit Mitteilungen gibt.
+// Je Gerät überschreibbar (warn: "on" / "off"). Unbekannter Gerätetyp (ältere Geräte) zählt wie ein Handy – wie bisher.
+export function warnAuto(d, devs) {
+  const phones = devs.filter(x => x.push && x.mobile !== false && x.warn !== "off");
+  return d.mobile !== false || phones.length === 0;
+}
+export const getsWarn = (d, devs) => !!d.push && (d.warn === "on" || (d.warn !== "off" && warnAuto(d, devs)));
 export async function deliver(env, sub, msg) {
   if (env.MOCK === "1") { console.log("PUSH", msg.title, "–", msg.body); return 201; }
   return sendPush(env, sub, msg);
