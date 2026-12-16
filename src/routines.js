@@ -136,7 +136,8 @@ const toLegs = async (env, c, minT, r) => withDoors((await resolveConnection(env
 // Reise im Fenster aktuell halten: verpasste Abfahrt → nächste Fahrt im Fenster, Liste der übrigen erneuern (alle 5 Min.)
 export async function refreshWindow(env, t, now, watch) {
   const w = t.state?.win; if (!w || w.picked) return false;
-  const dep0 = Date.parse(t.legs[0].from.plan), stale = !w.at || now - w.at > 5 * MIN, gone = now > dep0 + MIN;
+  // neu durchsuchen: alle 5 Min., solange die Abfahrt noch mehr als 30 Min. entfernt ist nur alle 10 Min. (spart Suchanfragen am Morgen)
+  const dep0 = Date.parse(t.legs[0].from.plan), every = dep0 - now > 30 * MIN ? 10 : 5, stale = !w.at || now - w.at > every * MIN, gone = now > dep0 + MIN;
   if (!stale && !gone) return false;
   const r = { tpl: [{ from: w.from0 || t.legs[0].from, to: w.to0 || t.legs[t.legs.length - 1].to }], win_from: w.from, win_to: w.to, min_t: +t.legs[0].minT || 0 };
   const list = await windowConns(env, r, w.date, now - MIN);

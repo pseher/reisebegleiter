@@ -14,6 +14,11 @@ const FV_MODES = new Set(["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL"]);
 const key = s => String(s || "").toUpperCase().replace(/[\s\-]/g, "");
 const spaced = s => String(s || "").replace(/^([A-Za-z]+)(\d.*)$/, "$1 $2");
 
+// Transitous meldet „zu viele Anfragen“ (429) oder einen Serverfehler (5xx): eine Minute lang nicht weiter anklopfen.
+// Die Suche läuft in Berlin/Brandenburg ohnehin zuerst über die VBB; sonst kommt „gerade nicht erreichbar“ statt weiterer Fehlversuche.
+let MOTIS_PAUSE = 0;
+function motisBackoff(status) { if (status === 429 || status >= 500) { MOTIS_PAUSE = Date.now() + 60e3; count("motis_pause"); } }
+function motisPaused() { if (Date.now() < MOTIS_PAUSE) { count("motis_skip"); throw new Error("Verbindungssuche gerade überlastet – gleich noch einmal"); } }
 async function motis(env, params) {
   if (env.MOCK === "1") {
     if (isBerlinTest()) {   // Berliner Testnetz (RB_MOCK_BERLIN=1 oder RB_MOCK_DELAY gesetzt)
@@ -34,11 +39,12 @@ async function motis(env, params) {
 
   const { fromEva, toEva, _avoid, ...rest } = params;
   const qs = new URLSearchParams(rest).toString();
+  motisPaused();
   for (const v of VER.plan ? [VER.plan] : ["v6", "v5", "v4"]) {
     count("motis"); count("mt_plan"); const r = await transitFetch(env, `/api/${v}/plan?${qs}`);
     if (!r) { count("err_motis"); throw new Error("Verbindungssuche nicht erreichbar"); }
     if (r.status === 404 && !VER.plan) continue;
-    if (!r.ok) { count("err_motis"); throw new Error(`Verbindungssuche: HTTP ${r.status}`); }
+    if (!r.ok) { count("err_motis"); motisBackoff(r.status); throw new Error(`Verbindungssuche: HTTP ${r.status}`); }
     VER.plan = v; return r.json();
   }
   throw new Error("Verbindungssuche nicht erreichbar");
@@ -320,12 +326,13 @@ async function motisGet(env, path, params) {
   const qs = new URLSearchParams(params).toString(), mk = `${path}?${qs}`;
   const hit = MEMO.get(mk); if (hit && Date.now() - hit.t < MEMO_MS) { count("motis_memo"); return hit.p; }
   const p = (async () => {
+    motisPaused();
     const vs = VER[path] ? [VER[path]] : ["v5", "v4", "v3", "v2", "v1"];
     for (const v of vs) {
       count("motis"); count(`mt_${path}`); const r = await transitFetch(env, `/api/${v}/${path}?${qs}`);
       if (!r) continue;
       if (r.status === 404 && !VER[path]) continue;
-      if (!r.ok) throw new Error(`Haltestelle: HTTP ${r.status}`);
+      if (!r.ok) { motisBackoff(r.status); throw new Error(`Haltestelle: HTTP ${r.status}`); }
       VER[path] = v; return r.json();
     }
     throw new Error("Haltestellen-Abfahrten nicht erreichbar");
