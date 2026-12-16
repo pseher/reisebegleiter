@@ -84,3 +84,14 @@ test("Zug ohne Linienangabe (Transitous „?“): „Zug“ statt „?“", asyn
   assert.equal(legLabel({ mode: "BUS", displayName: "?" }), "Bus");
   assert.equal(legLabel({ mode: "SUBURBAN", displayName: "S8" }), "S 8");
 });
+
+test("Bus laut Live-Position noch nicht da: weiter „Einsteigen“ statt schon „Aussteigen“", async () => {
+  const { evaluate } = await import("../src/engine.js");
+  const now = Date.now(), iso = ms => new Date(ms).toISOString();
+  const trip = { legs: [{ label: "Bus M43", mode: "BUS", from: { name: "S Ostkreuz Bhf (Berlin)", plan: iso(now - 3 * MIN) }, to: { name: "Wildenbruchplatz (Berlin)", plan: iso(now + 9 * MIN) } }],
+    obs: [{ dep: { rt: iso(now - 3 * MIN), live: true, t: now }, pos: { away: 2, cur: "Tunnelstr.", est: false, t: now } }], state: {} };
+  const v = evaluate(trip, now);
+  assert.equal(v.next.kind, "board"); assert.equal(v.next.overdue, true);
+  trip.obs[0].pos.est = true;   // nur geschätzt: wie bisher nach Fahrplan
+  assert.equal(evaluate(trip, now).next.kind, "ride-arrive");
+});

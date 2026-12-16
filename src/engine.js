@@ -195,8 +195,10 @@ export function nextStep(v, now = Date.now()) {
     if (i > 0 && before?.status === "LOST" && now >= legs[i - 1].arr.rt - MIN) {
       return { kind: "lost", at: before.arrRt, station: before.at, label: before.toLabel, cancelled: before.reason === "cancel", lat: legs[i - 1].arr.lat, lon: legs[i - 1].arr.lon };
     }
-    if (now < l.dep.rt - MIN / 2) {                       // noch nicht eingestiegen
-      return { i, kind: i === 0 ? "board" : "change", ...(i === 0 && l.walkFrom?.min ? { leave: l.dep.rt - l.walkFrom.min * MIN, walkFrom: l.walkFrom } : {}), mode: l.mode, at: l.dep.rt, plan: l.dep.plan, delay: l.dep.delay, label: l.label, station: l.dep.name,
+    // Bus/Tram laut Live-Position noch nicht da (die Zeit an der Haltestelle hinkt oft hinterher): weiter „Einsteigen“, nicht schon „Aussteigen“
+    const coming = !!(l.pos && !l.pos.est && l.pos.away > 0 && !l.dep.cancelled && now >= l.dep.rt - MIN / 2 && now - l.dep.rt < 20 * MIN);
+    if (now < l.dep.rt - MIN / 2 || coming) {                       // noch nicht eingestiegen
+      return { i, kind: i === 0 ? "board" : "change", ...(i === 0 && l.walkFrom?.min ? { leave: l.dep.rt - l.walkFrom.min * MIN, walkFrom: l.walkFrom } : {}), mode: l.mode, at: coming ? now : l.dep.rt, ...(coming ? { overdue: true } : {}), plan: l.dep.plan, delay: l.dep.delay, label: l.label, station: l.dep.name,
         platform: l.dep.platform, platformChanged: !isStreet(l) && !!(l.dep.platformPlan && l.dep.platform && l.dep.platformPlan !== l.dep.platform), platformPlan: l.dep.platformPlan,
         cancelled: l.dep.cancelled, from: i > 0 ? { platform: legs[i - 1].arr.platform, gap: transfers[i - 1]?.gap, name: legs[i - 1].arr.name, lat: legs[i - 1].arr.lat, lon: legs[i - 1].arr.lon } : null,
         dest: l.arr.endsAt ? l.arr.endsAt.name : l.arr.name, ...(l.arr.endsAt ? { endsAt: l.arr.endsAt } : {}), lat: l.dep.lat, lon: l.dep.lon, ...(l.pos?.away != null ? { pos: l.pos } : {}), ...(l.dep.sp ? { sp: l.dep.sp } : {}), ...(l.dep.occ ? { occ: l.dep.occ } : {}), ...(l.dep.nx ? { nx: l.dep.nx } : {}) };

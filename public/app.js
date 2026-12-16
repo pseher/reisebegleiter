@@ -1259,7 +1259,7 @@ function ansageCard(t) {
     then = `${trainTag(leg, leg.dir)} · ${hm(n.at)}${n.platform ? ` · ${esc(platWord(leg, n.platform))}` : ""}`;
   } else if (n.kind === "board" || n.kind === "change") {
     doW = "Einsteigen"; where = trainTag(leg, leg.dir); at = n.at; delay = n.delay || 0;
-    sub = `${esc(cleanStop(n.station))}${n.platform ? ` · <b>${esc(platWord(leg, n.platform))}</b>` : ""}${n.platformChanged ? ` <span class="dly">${isStreet(leg) ? "Steigwechsel" : "Gleiswechsel"}</span>` : ""}`;   // Fußweg nur vor der Losgeh-Zeit (danach bist du unterwegs oder schon da)
+    sub = `${esc(cleanStop(n.station))}${n.platform ? ` · <b>${esc(platWord(leg, n.platform))}</b>` : ""}${n.platformChanged ? ` <span class="dly">${isStreet(leg) ? "Steigwechsel" : "Gleiswechsel"}</span>` : ""}${n.overdue && n.pos?.away > 0 ? ` · <b>noch ${halte(n.pos.away)} entfernt</b>` : ""}`;   // Fußweg nur vor der Losgeh-Zeit (danach bist du unterwegs oder schon da)
     const end = leg.arr.endsAt?.name || leg.arr.name;
     then = `aussteigen ${esc(cleanStop(end))} · ${hm(leg.arr.endsAt?.at || leg.arr.rt)}`;
   } else {
@@ -1853,14 +1853,16 @@ function previewTrip(legs) {
     return { at: L[i].arr.name, gap, walkMin: w, status: lv === "ok" ? "OK" : lv === "warn" ? "WATCH" : "RISK", fromLeg: L[i], toLeg: nx, arrPl: L[i].arr.platform, depPl: nx.dep.platform }; });
   return { id: "preview", preview: true, phase: "before", legs: L, transfers };
 }
+const PAST_OPEN = new Set();
 function timeline(t) {
   // Fahrtverlauf als Kette: senkrechte Linie, Kreis je Halt, gepunktet beim Umsteigen; Planzeit + kleine Abweichung, Gleis rechts
-  const rows = [], pl = (l, p) => (p ? esc(platWord(l, p).replace(/^Gleis /, "Gl. ")) : "");
+  const rows = [], pastRows = new Set(), pl = (l, p) => (p ? esc(platWord(l, p).replace(/^Gleis /, "Gl. ")) : "");
   const tm = (x, c) => c ? `<span class="late">${x.endsAt ? "entfällt" : "fällt aus"}</span><s class="muted small">${hm(x.plan)}</s>` : `${hm(x.plan)}${x.delay ? `<small>${dTag(x.delay).trim()}</small>` : ""}`;
   const stop = (l, x, name, cls, c) => `<li class="ch-stop ${cls}"><span class="ch-t">${tm(x, c)}</span><span class="ch-r"><i></i></span><span class="ch-n">${esc(cleanStop(name)).replace(/\//g, "/<wbr>")}</span><span class="ch-p">${pl(l, x.platform)}</span></li>`;
   t.legs.forEach((l, i) => {
     const past = Date.parse(l.arr.rt) < Date.now(), open = openLeg === `${t.id}:${i}`, c = l.dep.cancelled || l.arr.cancelled;
     const gone = !past && Date.parse(l.dep.rt) < Date.now() - MIN / 2 && !t.preview;   // schon abgefahren: Abfahrt grau, betont bleibt „Nächster Halt“ und der Ausstieg
+    if (past) pastRows.add(rows.length);
     rows.push(`<li class="ch-leg${past ? " past" : ""}"><ol class="ch">
       ${stop(l, l.dep, l.dep.name, `first${gone ? " gone" : ""}`, l.dep.cancelled)}
       <li class="ch-ride"><span></span><span class="ch-r line"></span><${t.preview ? `div class="ch-b"` : `button class="ch-b" data-leg="${t.id}:${i}" aria-expanded="${open}"`}>
@@ -1883,6 +1885,7 @@ function timeline(t) {
       // gleicher Bahnhof, nur anders geschrieben („Bornholmer Straße“ / „Bornholmer Str.“) oder aus zwei Datenquellen: kein Fußweg, kein „Weg zeigen“
       const moved = l.arr.eva && nx.dep.eva ? l.arr.eva !== nx.dep.eva : !(near || stKey(l.arr.name) === stKey(nx.dep.name));
       const same = tr.samePlace || plainStop(l.arr.name) === plainStop(nx.dep.name), walk = moved && !same;
+      if (past && tr.status === "DONE") pastRows.add(rows.length);
       rows.push(`<li class="ch-xfer x-${tr.status === "DONE" ? "OK" : tr.status}"><span></span><span class="ch-r dots"></span>
       <span class="ch-x">${ic("walk", "i-in")} Umstieg${walk ? ` zu ${esc(cleanStop(nx.dep.name))}` : ""} · ${transferText(tr, t)}${moved && tr.walk && tr.status !== "DONE" ? `, davon ${tr.walk} zu Fuß` : ""}
       ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}${walk && tr.status !== "DONE" && !nx.walkAlt && !l.walkAlt && !t.preview ? rideSlot(l.arr, nx.dep) : ""}
@@ -1897,6 +1900,14 @@ function timeline(t) {
   const doorRow = (txt, a, b, show) => `<li class="ch-xfer x-OK ch-door"><span></span><span class="ch-r dots"></span><span class="ch-x">${ic("walk", "i-in")} ${txt}${show ? walkBtn(a, b) : ""}</span></li>`;
   if (f0.walkFrom) rows.unshift((Date.parse(f0.dep.rt) < Date.now() && !t.preview ? s => s.replace('ch-door"', 'ch-door gone"') : s => s)(doorRow(`${f0.walkFrom.min || ""} Min. zu Fuß${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before")));
   if (z.walkTo) rows.push(doorRow(`${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß zu <b>${esc(shortPlace(z.walkTo.name))}</b> · an <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
+  // Erledigte Abschnitte (Thomas, 16.12.: „Was interessieren mich die letzten Stationen“): eine Zeile, aufklappbar
+  const pastIdx = f0.walkFrom ? new Set([...[...pastRows].map(k => k + 1), ...(pastRows.has(0) ? [0] : [])]) : pastRows;   // Fußweg zum Start steht vorn
+  let lead = 0; while (pastIdx.has(lead)) lead++;
+  const doneAt = lead && t.legs.findIndex(l => !(Date.parse(l.arr.rt) < Date.now()));
+  if (lead && !PAST_OPEN.has(t.id) && !t.preview) {
+    const upto = t.legs[(doneAt < 0 ? t.legs.length : doneAt) - 1];
+    rows.splice(0, lead, `<li class="ch-xfer ch-sum"><span></span><span class="ch-r dots"></span><span class="ch-x"><button class="link small" data-pastopen="${t.id}">✓ Bis ${esc(cleanStop(upto.arr.name))} geschafft · anzeigen</button></span></li>`);
+  }
   return `<ol class="chain">${rows.join("")}</ol>`;
 }
 
@@ -2473,6 +2484,7 @@ function bindCommon() {
     CAUGHT.add(caughtKey(t)); try { localStorage.setItem("rb_caught", JSON.stringify([...CAUGHT].slice(-30))); } catch {}
     render();
   });
+  $app.querySelectorAll("[data-pastopen]").forEach(b => b.onclick = () => { PAST_OPEN.add(b.dataset.pastopen); render(); });
   $app.querySelectorAll("[data-overshot]").forEach(b => b.onclick = async () => {
     const [id, i] = b.dataset.overshot.split("|");
     b.disabled = true; b.textContent = "Suche ab dem nächsten Halt …";
