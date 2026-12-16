@@ -85,3 +85,18 @@ test("Woanders? Standort weit weg von dem Ort, an dem man laut Plan sein müsste
   assert.equal((await whereCheck({}, t, vR, { lat: 52.5030, lon: 13.4690, acc: 50 }, ride)).off, false, "bei Ostkreuz: auf der Strecke");
   assert.equal((await whereCheck({}, t, vR, { lat: 52.5096, lon: 13.3759, acc: 50 }, ride)).off, true, "Potsdamer Platz: ganz woanders");
 });
+
+test("Umstiegszeiten: S-Bahn ↔ S-Bahn am selben Bahnsteig 2 Min., knappe Umstiege anonym festhalten", async () => {
+  const { transferMinutes } = await import("../src/engine.js");
+  const { xfLog } = await import("../src/monitor.js");
+  assert.equal(transferMinutes("", "4", "", "3", true), 2, "Bornholmer Str. Gleis 4 → 3, S → S");
+  assert.equal(transferMinutes("", "4", "", "3", false), 3, "sonst wie bisher");
+  const t = thomas(3), v = evaluate(t, Date.parse(at("09:10")));   // S 85 +3 → 8:56, S 2 8:58 geschafft (2 Min.)
+  assert.equal(v.transfers[0].status, "DONE");
+  const env = { MOCK: "1" };
+  const xf = await xfLog(env, t, v, {}, Date.parse(at("09:10")));
+  assert.deepEqual(xf, { 0: 1 });
+  assert.equal(await xfLog(env, t, v, { xf }, Date.parse(at("09:11"))), null, "nur einmal");
+  assert.equal(await xfLog(env, t, v, {}, Date.parse(at("09:00"))), null, "erst 10 Min. nach der Abfahrt");
+  assert.deepEqual(await xfLog(env, t, v, { missed: { i: 1 } }, Date.parse(at("09:00"))), { 0: 1 }, "verpasst: sofort");
+});

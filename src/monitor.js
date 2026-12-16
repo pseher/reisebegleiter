@@ -1,7 +1,7 @@
 import { flush, count } from "./stats.js";
 import { budgetStart, budgetEnd, budgetLeft, essential } from "./budget.js";
 // Überwachung: Echtzeit für laufende Reisen holen, bewerten, Plan B vorbereiten, Meldungen schicken.
-import { evaluate, diff, transferMinutes, changesFV, overnight, platWord, isStreet, stopKey, sameStopKey, lineKey, femLine, shortName, sameWay } from "./engine.js";
+import { evaluate, diff, transferMinutes, changesFV, overnight, platWord, isStreet, stopKey, sameStopKey, lineKey, femLine, shortName, sameWay, lineKind } from "./engine.js";
 export { stopKey, femLine, sameWay };
 import { findJourney } from "./openboards.js";
 import { connections, resolveConnection, resolveLeg, rideOn, tripStops } from "./routing.js";
@@ -591,6 +591,25 @@ async function backCheck(env, trip, v, st, now) {
   return { title: `✅ Strecke wieder frei – dein alter Weg geht`, body: `Über ${via} bist du ca. ${hmB(new Date(oldArr).toISOString())} da statt ${hmB(new Date(curArr).toISOString())}. Tippe, um zurückzuwechseln.`, tag: `${trip.id}-back`, urgent: true };
 }
 
+// Umstiegszeiten lernen (Stufe 5): knappe Umstiege anonym festhalten – Bahnhof, Linienart, Gleise, Minuten, geschafft?
+// Ohne Person, Gerät, Konto oder Fahrt; nur der Tag. „Verpasst“ kommt aus „Doch nicht eingestiegen?“, sonst gilt ein Umstieg
+// 10 Min. nach der Abfahrt als geschafft (wer ihn verpasst, sucht meist neu – das ist dann ein „miss“).
+export async function xfLog(env, trip, v, prev, now) {
+  if (trip.state?.follow?.trip) return null;
+  const xf = { ...(prev.xf || {}) }; let changed = false;
+  for (const [k, t] of v.transfers.entries()) {
+    if (xf[k] || t.gap > 6 || !t.samePlace) continue;
+    const miss = prev.missed?.i === k + 1;
+    if (!miss && !(t.status === "DONE" && now > t.depRt + 10 * MIN)) continue;
+    xf[k] = 1; changed = true;
+    const clip = n => Math.max(-99, Math.min(99, Math.round(n)));
+    await db.insert(env, "rb_xfer", { day: new Date(now).toISOString().slice(0, 10), st: stopKey(t.at).slice(0, 60), fm: lineKind(v.legs[k]), tm: lineKind(v.legs[k + 1]),
+      pl: t.arrPl && t.depPl ? `${t.arrPl}>${t.depPl}`.slice(0, 20) : "", plan_gap: clip(t.planGap), gap: clip(t.gap), res: miss ? "miss" : "ok" }).catch(e => console.log("Umstiegszeit:", e.message));
+    count("xf_log");
+  }
+  return changed ? xf : null;
+}
+
 export async function assess(env, trip, now, cache, opts = {}) {
   await findEnds(env, trip, now).catch(e => console.log("Teilausfall:", e.message));
   let v = evaluate(trip, now);
@@ -643,7 +662,8 @@ export async function assess(env, trip, now, cache, opts = {}) {
   const backMsg = await backCheck(env, trip, v, prev, now).catch(e => (console.log("Alter Weg:", e.message), null));
   if (backMsg) msgs.push(backMsg);
   const endAt = Object.fromEntries((trip.obs || []).map((o, i) => [i, o?.end?.name || ""]).filter(([, n]) => n));
-  trip.state = { ...prev, ...state, alt, altAt, altSt, here, endAt, status: v.status, at: now };   // übrige Merker (z. B. undo, geo, bind…) behalten
+  const xf = opts.auto ? await xfLog(env, trip, v, prev, now).catch(e => (console.log("Umstiegszeit:", e.message), null)) : null;
+  trip.state = { ...prev, ...state, alt, altAt, altSt, here, endAt, status: v.status, at: now, ...(xf ? { xf } : {}) };   // übrige Merker (z. B. undo, geo, bind…) behalten
   const last = v.legs[v.legs.length - 1];
   if ((v.phase === "done" && now > last.arr.rt + 30 * MIN) || now > last.arr.rt + 4 * 3600e3) trip.active = false;
   trip.ends_at = new Date(last.arr.rt).toISOString();
@@ -883,7 +903,7 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   const low = (obj, n) => Object.fromEntries(Object.entries(obj || {}).filter(([i]) => +String(i).replace(/\D/g, "") < n));
   const st = trip.state || {};
   const blk = blockOf({ ...trip, legs: undo.legs, obs: undo.obs, state: st }, k);   // Sperrung gilt weiter – auch für die neuen Teilstrecken
-  trip.state = { ...st, ...(blk ? { block: { ...blk, k: st.block?.k ?? k, t: Date.now() } } : {}), back: null, tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, first: st0.first || undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null, him: null, auto: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen
+  trip.state = { ...st, ...(blk ? { block: { ...blk, k: st.block?.k ?? k, t: Date.now() } } : {}), back: null, tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), xf: low(st.xf, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, first: st0.first || undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null, him: null, auto: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen
   trip.ends_at = trip.legs[trip.legs.length - 1].to.plan;
   return trip;
 }

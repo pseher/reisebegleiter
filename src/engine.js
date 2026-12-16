@@ -43,14 +43,19 @@ export function sameWay(trip, k, a) {
     && Date.parse(a.depPlan || a.dep) > Date.parse(rest[0].from.plan);
 }
 
+// Art der Linie (für Umstiegszeiten): S, U, Bus, Tram, FV (Fernverkehr), RV (Regionalverkehr), sonst Bahn
+export const lineKind = l => { const lb = String(l?.label || "").trim(), m = String(l?.mode || "");
+  return /^S\s?\d/i.test(lb) || /SUBURBAN/i.test(m) ? "S" : /^U\s?\d/i.test(lb) || /SUBWAY|METRO/i.test(m) ? "U" : /TRAM/i.test(m) || /^(Tram|STR)\b/i.test(lb) ? "Tram"
+    : /BUS|COACH/i.test(m) || /^(Bus|ALT|AST)\b/i.test(lb) ? "Bus" : FV_RE.test(lb) || /HIGHSPEED|LONG_DISTANCE|NIGHT_RAIL/i.test(m) ? "FV" : /^(RE|RB|IRE|MEX|FEX|ODEG|HBX|NWB|ERB|ME|BRB|STB)\b/i.test(lb) || /REGIONAL/i.test(m) ? "RV" : "Bahn"; };
 // Umstiegszeit in Minuten
 // Gleise 1/2, 3/4, 5/6 … liegen meist am selben Bahnsteig (Faustregel)
 const islandOf = pl => { const n = parseInt(pl, 10); return Number.isFinite(n) && /^\d+$/.test(String(pl).trim()) ? Math.ceil(n / 2) : null; };
-export function transferMinutes(arrEva, arrPl, depEva, depPl) {
+// city: S-Bahn ↔ S-Bahn bzw. U-Bahn ↔ U-Bahn – kurze Züge, Bahnsteig gegenüber in 1–2 Min. (Thomas, 16.12.: Bornholmer Str. Gleis 4 → 3 „schaffe ich in 1 Min.“)
+export function transferMinutes(arrEva, arrPl, depEva, depPl, city = false) {
   if (arrEva && depEva && arrEva !== depEva) return HUBS.has(arrEva) ? 10 : 8;   // anderer Bahnhofsteil, z. B. Berlin Hbf oben ↔ tief
-  if (arrPl && depPl && arrPl === depPl) return 3;                                 // gleiches Gleis
+  if (arrPl && depPl && arrPl === depPl) return city ? 2 : 3;                      // gleiches Gleis
   const a = islandOf(arrPl), d = islandOf(depPl);
-  if (a != null && a === d) return HUBS.has(arrEva) ? 4 : 3;                        // vermutlich gleicher Bahnsteig
+  if (a != null && a === d) return city ? 2 : HUBS.has(arrEva) ? 4 : 3;             // vermutlich gleicher Bahnsteig
   return HUBS.has(arrEva) ? 8 : 5;
 }
 
@@ -109,7 +114,8 @@ export function evaluate(trip, now = Date.now()) {
     const localSame = local && !walk && samePlace, street = isStreet(legs[i]) && isStreet(legs[i + 1]);
     // Gleicher Bahnhof, nur andere Kennung (z. B. S-Bahn-Teil aus VBB-Daten): kein „anderer Bahnhofsteil“ – außer oben ↔ tief
     const sameHall = samePlace && !/tief/i.test(`${a.name} ${d.name}`);
-    const usual = localSame ? (street ? 3 : 4) : walk ? Math.max(walk + (fv ? 4 : 2), 4) : Math.max(transferMinutes(a.eva, a.platform, sameHall ? a.eva : d.eva, d.platform), fv ? 5 : 0);
+    const city = lineKind(legs[i]) === lineKind(legs[i + 1]) && ["S", "U"].includes(lineKind(legs[i]));
+    const usual = localSame ? (street ? 3 : 4) : walk ? Math.max(walk + (fv ? 4 : 2), 4) : Math.max(transferMinutes(a.eva, a.platform, sameHall ? a.eva : d.eva, d.platform, city), fv ? 5 : 0);
     const need = Math.max(2, own, Math.min(usual, planGap));
     const tightPlan = own > 0 ? planGap < own : planGap < usual + 3;   // schon im Fahrplan knapp → Ausweichmöglichkeiten bereithalten (mit eigener Umstiegszeit: erst darunter)
     // Stadtverkehr (Bus, Tram, U-Bahn): kurze Wege, dichter Takt – kein Zusatzpuffer für „wachsende“ Verspätungen (sonst wird ein passender Umstieg rot)

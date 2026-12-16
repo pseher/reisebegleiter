@@ -1,7 +1,7 @@
 // Speicher: Supabase (PlanFlink-Projekt, Tabellen rb_devices / rb_trips) über REST mit dem Secret Key.
 // Mit MOCK=1 ein Speicher im Arbeitsspeicher (nur für lokale Tests).
 
-const MEM = { rb_devices: new Map(), rb_trips: new Map(), rb_accounts: new Map(), rb_routines: new Map(), rb_stats: new Map(), rb_guard: new Map(), rb_shares: new Map(), rb_help: new Map(), rb_feedback: new Map() };
+const MEM = { rb_devices: new Map(), rb_trips: new Map(), rb_accounts: new Map(), rb_routines: new Map(), rb_stats: new Map(), rb_guard: new Map(), rb_shares: new Map(), rb_help: new Map(), rb_feedback: new Map(), rb_xfer: new Map() };
 
 function hdr(env) {
   const k = env.SUPABASE_SERVICE_KEY;
@@ -98,6 +98,7 @@ export async function cleanup(env) {
   await rest(env, `rb_guard?t=lt.${day}`, { method: "DELETE" }).catch(() => {});
   await rest(env, `rb_shares?ends_at=lt.${day}`, { method: "DELETE" }).catch(() => {});
   await rest(env, `rb_feedback?created_at=lt.${new Date(Date.now() - 365 * 864e5).toISOString()}`, { method: "DELETE" }).catch(() => {});   // Rückmeldungen nach einem Jahr weg
+  await rest(env, `rb_xfer?created_at=lt.${new Date(Date.now() - 730 * 864e5).toISOString()}`, { method: "DELETE" }).catch(() => {});   // anonyme Umstiegszeiten nach 2 Jahren weg
   await rest(env, `rb_help?created_at=lt.${new Date(Date.now() - 180 * 864e5).toISOString()}`, { method: "DELETE" }).catch(() => {});   // Hilfe-Fragen nach 180 Tagen weg   // geteilte Links nach der Fahrt weg   // Schutz-Zähler nach einem Tag weg
   // Konten ohne Geräte (alle entfernt oder lange unbenutzt) samt Reisen löschen
   // (zusätzlich hier prüfen, dass wirklich kein Gerät mehr dranhängt)
