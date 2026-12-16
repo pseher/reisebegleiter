@@ -1,7 +1,7 @@
 import { flush, count } from "./stats.js";
 import { budgetStart, budgetEnd, budgetLeft, essential } from "./budget.js";
 // Überwachung: Echtzeit für laufende Reisen holen, bewerten, Plan B vorbereiten, Meldungen schicken.
-import { evaluate, diff, transferMinutes, changesFV, overnight } from "./engine.js";
+import { evaluate, diff, transferMinutes, changesFV, overnight, platWord, isStreet } from "./engine.js";
 import { findJourney } from "./openboards.js";
 import { connections, resolveConnection, resolveLeg, rideOn, tripStops } from "./routing.js";
 import { search as searchStationsSync, byEva } from "./stations.js";
@@ -311,6 +311,30 @@ export const stopKey = n => {
 };
 const sameStopKey = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 5 && (a.startsWith(b) || b.startsWith(a))));
 const lineKey = s => String(s || "").replace(/\s|\(.*\)/g, "").toUpperCase();
+export const femLine = l => /^(S|U)\s?\d/i.test(String(l?.label || "").trim()) || /TRAM|SUBWAY|FERRY|SUBURBAN/i.test(String(l?.mode || "")) || /^(Tram|STR|Fähre)\b/i.test(String(l?.label || "").trim());
+const shortName = n => String(n || "").replace(/^(S\+U|S|U)\s+/, "").replace(/\s+Bhf\b/, "").replace(/\s*\((Berlin|tief)\)/g, "").trim();
+// Gleicher Weg, nur ein späterer Zug: ab demselben Umsteigehalt dieselben Linien in derselben Reihenfolge wie dein Plan
+// (z. B. S 2 um 9:08 statt 8:58). Dann gibt es nichts zu entscheiden – Thomas, 16.12.: „Was passiert, wenn ich das drücke?“
+export function sameWay(trip, k, a) {
+  if (!a || a.from !== k || a.reach || a.until != null || a.cut || a.kind === "stay" || a.stay) return false;
+  const rest = trip.legs.slice(k + 1), L = a.legs || [];
+  return rest.length > 0 && L.length === rest.length && L.every((l, j) => lineKey(l.label) === lineKey(rest[j].label))
+    && sameStopKey(stopKey(L[0].from?.name), stopKey(rest[0].from.name)) && !L.some(l => l.cancelled) && a.watch?.ok !== false
+    && Date.parse(a.depPlan || a.dep) > Date.parse(rest[0].from.plan);
+}
+// Anschluss sicher weg (nicht der eigene Zug ausgefallen) und die nächste Möglichkeit ist derselbe Weg: still übernehmen
+export function autoPick(trip, v, alt) {
+  if (v.phase !== "enroute" || trip.state?.follow?.trip || trip.state?.missed || trip.state?.sos) return null;
+  const k = v.transfers.findIndex(t => t.status !== "DONE");
+  const t = v.transfers[k];
+  if (!t || t.status !== "LOST" || trip.state?.noAuto || v.legs[k].arr.cancelled || v.legs[k].dep.cancelled) return null;
+  const list = alt[k] || [];
+  const ok = list.map((a, i) => ({ a, i })).filter(o => !o.a.legs?.some(l => l.cancelled) && o.a.watch?.ok !== false);
+  const best = Math.min(...ok.map(o => Date.parse(o.a.arr || o.a.dep)));
+  // Ein anderer Weg ist deutlich schneller? Dann ist es eine echte Entscheidung – nicht still umstellen
+  const pick = ok.filter(o => sameWay(trip, k, o.a) && Date.parse(o.a.arr || o.a.dep) <= best + 3 * MIN).sort((x, y) => Date.parse(x.a.dep) - Date.parse(y.a.dep))[0];
+  return pick ? { k, idx: pick.i } : null;
+}
 // Sperrung aus der Meldung lesen: „… auf den Linien S1, S2 , S25 und S26 derzeit zwischen Anhalter Bahnhof und Yorckstr. unterbrochen“
 export function readBlock(msgs) {
   const txt = (msgs || []).join(" ");
@@ -552,7 +576,7 @@ async function backCheck(env, trip, v, st, now) {
   return { title: `✅ Strecke wieder frei – dein alter Weg geht`, body: `Über ${via} bist du ca. ${hmB(new Date(oldArr).toISOString())} da statt ${hmB(new Date(curArr).toISOString())}. Tippe, um zurückzuwechseln.`, tag: `${trip.id}-back`, urgent: true };
 }
 
-export async function assess(env, trip, now, cache) {
+export async function assess(env, trip, now, cache, opts = {}) {
   await findEnds(env, trip, now).catch(e => console.log("Teilausfall:", e.message));
   let v = evaluate(trip, now);
   const prev = { ...(trip.state || {}) }, alt = { ...(prev.alt || {}) }, altAt = { ...(prev.altAt || {}) }, altSt = { ...(prev.altSt || {}) };
@@ -575,6 +599,22 @@ export async function assess(env, trip, now, cache) {
         if (trip.ticket === "dticket") alt[k] = alt[k].filter(a => !(a.legs || []).some(isFVLeg)); /* Deutschlandticket: kein Fernverkehr vorschlagen */ } catch (e) { console.log("Plan B:", e.message); } }
     } else if (t.status === "OK" || t.status === "DONE") { delete alt[k]; delete altAt[k]; delete altSt[k]; }
   }
+  // Anschluss weg, nächste Möglichkeit ist derselbe Weg (spätere S 2 vom selben Bahnsteig): still übernehmen, eine kurze Meldung
+  const ap = opts.auto ? autoPick(trip, v, alt) : null;
+  if (ap) try {
+    const old = v.legs[ap.k + 1];
+    trip.state = { ...prev, alt, altAt, altSt };
+    await adopt(env, trip, ap.k, ap.idx);
+    trip._legsDirty = true;
+    const nv = evaluate(trip, now), nl = nv.legs[ap.k + 1], z = nv.legs[nv.legs.length - 1];
+    const same = nl.dep.platform && old.dep.platform && String(nl.dep.platform) === String(old.dep.platform);
+    trip.state = { ...trip.state, auto: { at: now, k: ap.k, was: hmB(old.dep.plan), label: nl.label }, status: nv.status, at: now };
+    count("auto_same");
+    const pl = nl.dep.platform ? `${same ? (isStreet(nl) ? "Gleicher " : "Gleiches ") : ""}${platWord(nl, nl.dep.platform)}` : "";
+    const fem = femLine(nl);   // die S 2 / die U 7 / die Tram – der Bus / der RE
+    return { v: nv, msgs: [{ title: `🔄 ${fem ? "Deine" : "Dein"} ${nl.label} ist jetzt ${fem ? "die" : "der"} um ${hmB(nl.dep.plan)}`,
+      body: `${fem ? "Die" : "Den"} um ${hmB(old.dep.plan)} schaffst du nicht.${pl ? ` ${pl}.` : ""} An ${shortName(z.arr.name)} ca. ${hmB(z.arr.rt)}.`, tag: `${trip.id}-auto` }] };
+  } catch (e) { console.log("Automatisch umstellen:", e.message); trip.state = prev; }
   // Ausfall ohne Umstieg dahinter (z. B. nur ein Zug): selbst die nächsten Möglichkeiten ab dieser Station suchen
   let here = prev.here;
   if (v.legCancel != null && v.phase !== "done" && !v.transfers.some(t => t.reason === "cancel" && alt[v.transfers.indexOf(t)]?.length)) {
@@ -647,6 +687,7 @@ export function pushKind(m) {
   if (/^🚧/.test(t)) return "stoerung";
   if (/^🎫/.test(t)) return "zugbindung";
   if (/^Gleich /.test(t)) return "aussteigen";
+  if (/^🔄 Dein/.test(t)) return "umgestellt";
   return "sonst";
 }
 export function bundle(msgs) {
@@ -682,7 +723,7 @@ async function runMonitor0(env, now) {
     const before = noAt(t.state);
     if (t.state?.win && !t.state.win.picked && budgetLeft() > 60) await refreshWindow(env, t, now, opts => watchAlts(env, opts, now, +t.legs[0]?.minT || 0, cache)).catch(e => console.log("Zeitfenster:", e.message));
     if (!t.active) { await saveTrip(env, t).catch(() => {}); continue; }
-    const { msgs } = await assess(env, t, now, cache);
+    const { msgs } = await assess(env, t, now, cache, { auto: true });
     if (!t.state?.follow?.trip && budgetLeft() > 40) { const hm = await himCheck(env, t, now).catch(e => (console.log("VBB-Störungen:", e.message), null)); if (hm) msgs.push(hm); }
     if (fMsgs.has(t.id)) msgs.unshift(fMsgs.get(t.id));
     // Mitverfolgende (z. B. wer abholt): nur Ausfälle, verpasste/gefährdete Anschlüsse, Entwarnung und eine geänderte Ankunft – keine Umsteige-Hinweise
@@ -825,7 +866,7 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   const low = (obj, n) => Object.fromEntries(Object.entries(obj || {}).filter(([i]) => +String(i).replace(/\D/g, "") < n));
   const st = trip.state || {};
   const blk = blockOf({ ...trip, legs: undo.legs, obs: undo.obs, state: st }, k);   // Sperrung gilt weiter – auch für die neuen Teilstrecken
-  trip.state = { ...st, ...(blk ? { block: { ...blk, k: st.block?.k ?? k, t: Date.now() } } : {}), back: null, tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, first: st0.first || undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null, him: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen
+  trip.state = { ...st, ...(blk ? { block: { ...blk, k: st.block?.k ?? k, t: Date.now() } } : {}), back: null, tr: [], alt: {}, altAt: {}, here: null, sos: null, rem: low(st.rem, keep), legC: low(st.legC, keep), pl: low(st.pl, depKeep), start: depKeep === 0 ? null : st.start, undo, first: st0.first || undo, origArr, zbAt, zbWhy: zbAt ? zbWhy : null, missed: null, follow: null, him: null, auto: null };   // eigener Plan B: nicht mehr mit dem Original abgleichen
   trip.ends_at = trip.legs[trip.legs.length - 1].to.plan;
   return trip;
 }
@@ -841,7 +882,8 @@ export function undoAdopt(trip, toFirst = false) {
   const st = toFirst && bk ? (({ block, back, ...r }) => r)(st0) : st0;   // zurück, weil die Strecke wieder frei ist: Sperre vergessen
   // ein Schritt zurück: der ursprüngliche Plan bleibt erreichbar, solange der jetzige nicht selbst der ursprüngliche ist
   const keepFirst = !toFirst && first?.legs?.length && first.at !== u.at ? { first } : {};
-  trip.state = { ...st, ...keepFirst, tr: [], alt: {}, altAt: {}, legC: u.legC || {}, pl: u.pl || {}, rem: u.rem || {}, origArr: u.origArr || undefined, missed: u.missed || null, zbAt: u.zbAt || null, zbWhy: u.zbWhy || null, him: null };
+  // Wer selbst zurückgeht, entscheidet ab jetzt selbst: nicht wieder still umstellen
+  trip.state = { ...st, ...keepFirst, tr: [], alt: {}, altAt: {}, legC: u.legC || {}, pl: u.pl || {}, rem: u.rem || {}, origArr: u.origArr || undefined, missed: u.missed || null, zbAt: u.zbAt || null, zbWhy: u.zbWhy || null, him: null, auto: null, noAuto: true };
   trip.ends_at = trip.legs[trip.legs.length - 1].to.plan;
   return trip;
 }

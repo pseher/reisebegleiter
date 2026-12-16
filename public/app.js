@@ -444,7 +444,7 @@ let ACC = {}; try { ACC = JSON.parse(localStorage.getItem("rb_access") || "{}");
 const saveAcc = () => { try { localStorage.setItem("rb_access", JSON.stringify(ACC)); } catch {} };
 // Bei regelmäßigen Fahrten gilt das Ergebnis auch für die nächsten Tage (gleicher Start) – Art und Minuten werden gemerkt
 const accOf = (t, pick) => (pick ? ACC[`${t.id}:pick`] : ACC[t.id] || (t.routine && ACC[`r:${t.routine}`])) || null;
-const BUFS = [2, 4, 7, 10], accBuf = () => (BUFS.includes(ACC._buf) ? ACC._buf : 2);
+const accBuf = () => 2;   // kleine feste Reserve zum Losgehen – keine Einstellung (Thomas, 16.12.: „Was stelle ich beim Puffer ein?“)
 // Tür zu Tür: eine einzige Los-Zeit überall – Abfahrt minus Fußweg minus Puffer
 const leaveAt = (dep, wmin) => Date.parse(dep) - ((+wmin || 0) + accBuf()) * MIN;
 // „Los um“ mit Puffer; rot („los – seit“) erst, wenn auch ohne Puffer die Zeit vorbei ist – sonst ruhig „Jetzt los!“
@@ -456,26 +456,24 @@ function accessBox(t, pick = false) {
   if (wf?.min) { const buf = accBuf(), go = leaveAt(t.legs[0].dep.rt, wf.min), left = Math.round((go - Date.now()) / MIN);
     const lt = leaveTxt(t.legs[0].dep.rt, wf.min);
     return `<div class="acc"><div class="acc-line"><b class="${lt.cls}">${lt.txt}</b>
-      <span class="small muted">ab ${esc(cleanStop(wf.name))} · ${wf.min} Min. zu Fuß${buf ? ` + ${buf} Min. Puffer` : ""}</span></div>
-      <div class="chips"><span class="small muted" style="align-self:center">Puffer:</span>${BUFS.map(v => `<button class="chip sm" data-abuf="${v}" aria-pressed="${buf === v}">${v}</button>`).join("")}<span class="small muted" style="align-self:center">Min.</span>${walkBtn(wf, t.legs[0].dep)}</div></div>`; }
+      <span class="small muted">ab ${esc(cleanStop(wf.name))} · ${wf.min} Min. zu Fuß</span></div>
+      <div class="chips">${walkBtn(wf, t.legs[0].dep)}</div></div>`; }
   const a = accOf(t, pick), dep = pick ? Date.parse(t.legs[t.legs.length - 1].arr.rt) : Date.parse(t.legs[0].dep.rt), pref = t.routine && ACC[`r:${t.routine}`]?.mode, pk = pick ? "|pick" : "";
   if (a?.busy) return `<div class="acc"><div class="spinner"></div></div>`;
   if (!a?.min) { const ch = [["WALK", `${ic("walk", "i-in")} Zu Fuß`], ["CAR", `${ic("car", "i-in")} Mit dem Auto`]].sort((x, y) => (y[0] === pref) - (x[0] === pref));
     return `<div class="acc"><span class="small"><b>${pick ? "Wann muss ich zum Abholen los?" : "Wann muss ich los?"}</b> Ab deinem Standort${pick ? ` zu ${esc(cleanStop(t.legs[t.legs.length - 1].arr.name))}` : ""}:</span>
     <div class="chips">${ch.map(([m, l]) => `<button class="chip" data-acc="${t.id}|${m}${pk}">${l}</button>`).join("")}</div>${a?.err ? `<div class="small late">${esc(a.err)}</div>` : ""}</div>`; }
   const buf = accBuf(), park = a.mode === "CAR" ? PARK : 0, need = a.min + park + buf, go = dep - need * MIN, left = Math.round((go - Date.now()) / MIN);
-  const how = `${a.rough ? "grob " : "ca. "}${a.min} Min. ${a.mode === "CAR" ? "mit dem Auto" : "zu Fuß"}${park ? ` + ${park} Min. Parken` : ""}${buf ? ` + ${buf} Min. Puffer` : ""}`;
+  const how = `${a.rough ? "grob " : "ca. "}${a.min} Min. ${a.mode === "CAR" ? "mit dem Auto" : "zu Fuß"}${park ? ` + ${park} Min. Parken` : ""}`;
   const old = !ACC[t.id] ? ` · wie beim letzten Mal (${day(new Date(a.at).toISOString())})` : "";
   const open = ACC_OPEN === t.id;
   // kompakt: eine Zeile – Details erst auf Tipp
   return `<div class="acc"><button class="acc-line" data-accopen="${t.id}" aria-expanded="${open}"><b class="${left < 0 ? "late" : left <= 10 ? "warn-t" : ""}">${pick ? "Zum Abholen " : ""}${left < 0 ? `los – seit ${-left} Min.` : left <= 1 ? (pick ? "jetzt los!" : "Jetzt los!") : `${pick ? "los" : "Los"} um ${hm(go)}`}</b>
     <span class="small muted">${how.replace(/^(ca\.|grob) /, "")}</span>${chevI(open)}</button>
     ${!open ? "" : `<div class="small muted" style="margin-top:4px">${a.rough ? "Grob geschätzt" : "Geschätzt"} ab deinem Standort um ${hm(a.at)}${old}. Der Standort wird nur dafür genutzt und nicht gespeichert.</div>
-    <div class="chips"><span class="small muted" style="align-self:center">Puffer:</span>${BUFS.map(v => `<button class="chip sm" data-abuf="${v}" aria-pressed="${buf === v}">${v}</button>`).join("")}<span class="small muted" style="align-self:center">Min.</span></div>
     <div class="chips"><button class="chip" data-acc="${t.id}|${a.mode}${pk}">${ic("refresh", "i-in")} Neu berechnen</button><button class="chip" data-acc="${t.id}|${a.mode === "CAR" ? "WALK" : "CAR"}${pk}">${a.mode === "CAR" ? "🚶 Lieber zu Fuß" : "🚗 Lieber Auto"}</button>${walkBtn(null, { name: t.legs[0].dep.name, lat: t.legs[0].dep.lat, lon: t.legs[0].dep.lon }, a.mode)}</div>`}</div>`;
 }
 function bindAccess(t) {
-  $app.querySelectorAll("[data-abuf]").forEach(b => b.onclick = () => { ACC._buf = +b.dataset.abuf; saveAcc(); render(); });
   $app.querySelectorAll("[data-accopen]").forEach(b => b.onclick = () => { ACC_OPEN = ACC_OPEN === b.dataset.accopen ? null : b.dataset.accopen; render(); });
   $app.querySelectorAll("[data-acc]").forEach(b => b.onclick = () => {
     const [id, mode, pk] = b.dataset.acc.split("|"), pick = pk === "pick", k = pick ? `${id}:pick` : id;
@@ -513,7 +511,7 @@ function jetztCard(t, slim = false) {
   if (rn && t.status === "RISK") return jetztCard({ ...t, status: "RISK", _pb: rn }, slim);
   if (rn) return `<button class="hero jetzt${slim ? " slim" : ""} s-${t.status}" data-open="${t.id}"><div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`}</span><span class="jpill">Plan B</span></div>
     <div class="jt"><b>${hm(rn.a.dep)}</b> <span>ab ${esc(cleanStop(rn.a.legs?.[0]?.from?.name || (rn.a.from === "start" ? t.legs[0].dep.name : rn.a.at)))} · ${esc((rn.a.legs || []).map(l => nice(l)).join(" → "))}</span></div>
-    ${rn.a.walkStart >= 1 ? `<div class="jpos">${ic("walk", "i-in")}<span><b>Los um ${hm(new Date(leaveAt(rn.a.dep, rn.a.walkStart)).toISOString())}</b> · ${rn.a.walkStart} Min. zu Fuß${accBuf() ? ` + ${accBuf()} Min. Puffer` : ""}</span></div>` : ""}
+    ${rn.a.walkStart >= 1 ? `<div class="jpos">${ic("walk", "i-in")}<span><b>Los um ${hm(new Date(leaveAt(rn.a.dep, rn.a.walkStart)).toISOString())}</b> · ${rn.a.walkStart} Min. zu Fuß</span></div>` : ""}
     <div class="js">${esc(t.title)} – besser so, antippen</div></button>`;
   const n = t.next, lbl = n ? (/^\d/.test(n.label) && n.mode && MODE[n.mode] ? `${MODE[n.mode][0]} ${n.label}` : n.label) : "";
   const wf0 = t.legs[0].walkFrom?.min, when = t.phase === "enroute" ? "unterwegs" : wf0 ? (leaveAt(t.legs[0].dep.rt, wf0) <= Date.now() + MIN ? "jetzt los!" : `los ${inMin(new Date(leaveAt(t.legs[0].dep.rt, wf0)).toISOString())}`) : inMin(t.legs[0].dep.rt);
@@ -522,7 +520,7 @@ function jetztCard(t, slim = false) {
     <div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span class="jpill${t.status === "OK" && (t.finalDelay || 0) >= 3 ? " late-ok" : ""}">${esc(listState(t))}</span></div>
     ${n?.leave && n.kind === "board" && t.phase === "before" ? (() => { const go = leaveAt(n.at, n.walkFrom.min), left = Math.round((go - Date.now()) / MIN);
       const lt = leaveTxt(n.at, n.walkFrom.min);
-      return `<div class="jpos">${ic("walk", "i-in")}<span><b class="${lt.cls}">${lt.txt}</b> · ${n.walkFrom.min} Min. zu Fuß${accBuf() ? ` + ${accBuf()} Min. Puffer` : ""}</span></div>`; })() : ""}
+      return `<div class="jpos">${ic("walk", "i-in")}<span><b class="${lt.cls}">${lt.txt}</b> · ${n.walkFrom.min} Min. zu Fuß</span></div>`; })() : ""}
     ${n ? `<div class="jt"><b>${hm(n.at)}</b> <span>${n.kind === "board" || n.kind === "change" ? `ab ${esc(cleanStop(n.station || ""))} · ` : n.kind === "ride-change" ? `aussteigen ${esc(cleanStop(n.station || ""))}` : n.kind === "ride-arrive" ? `an ${esc(cleanStop(n.station || ""))}` : ""}${n.kind === "board" || n.kind === "change" ? what : n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}</span></div>` : ""}
     ${n ? posShort(n, t.legs[n.i]) : ""}
     ${t._pb ? `<div class="jpb">${ic("swap", "i-in")}<span><b>Plan B:</b> ${hm(t._pb.a.dep)} ab ${esc(cleanStop(t._pb.a.legs?.[0]?.from?.name || (t._pb.a.from === "start" ? t.legs[0].dep.name : t._pb.a.at)))} · ${esc((t._pb.a.legs || []).map(l => nice(l)).join(" → "))}${t._pb.a.arr ? ` · an ${hm(t._pb.a.arr)}` : ""}</span></div>` : ""}
@@ -1097,6 +1095,85 @@ function nextCard(n, t) {
   return `<section class="card next"><div class="k">${head}</div>${body}${missBtn}</section>`;
 }
 
+// ---------- Ansage: unterwegs genau eine Ansage in fester Form (Thomas, 16.12.: „In der Schnelle liest man nur Ort, Zeit und Verkehrsmittel“) ----------
+// Zeile 1: was tun + wo (groß) · Zeile 2: wann (Countdown) · Zeile 3: „Dann …“. Farbe nur für den Zustand.
+const lineK = s => String(s || "").replace(/\s|\(.*\)/g, "").toUpperCase();
+// Gleicher Weg, nur ein späterer Zug: ab demselben Halt dieselben Linien wie dein Plan (z. B. S 2 um 9:08 statt 8:58)
+function sameWayAlt(t, k) {
+  const tr = t.transfers?.[k], rest = t.legs.slice(k + 1);
+  if (!tr || !rest.length) return null;
+  return (tr.alt || []).filter(a => a.from === k && !a.reach && a.until == null && a.kind !== "stay" && (a.legs || []).length === rest.length
+    && a.legs.every((l, j) => lineK(l.label) === lineK(rest[j].label)) && sameStation(a.legs[0].from?.name || "", rest[0].dep.name)
+    && !a.legs.some(l => l.cancelled) && a.watch?.ok !== false && !infeasible(a) && Date.parse(a.depPlan || a.dep) > Date.parse(rest[0].dep.plan))
+    .sort((x, y) => Date.parse(x.dep) - Date.parse(y.dep))[0] || null;
+}
+// „S 85“ + was auf dem Zug steht („Waidmannslust“) – so erkennt man ihn am Bahnsteig
+const trainTag = (l, dir) => `<span class="an-line">${esc(nice(l))}</span>${dir ? ` <span class="an-dir">${esc(cleanStop(dir))}</span>` : ""}`;
+const anIn = iso => { const m = Math.round((Date.parse(iso) - Date.now()) / MIN); return m <= 0 ? "jetzt" : m < 60 ? `in ${m} Min.` : inMin(iso); };
+const anDelay = d => (d >= 2 ? ` <span class="${dCls(d)}">+${d}</span>` : "");
+function ansageCard(t) {
+  const n = t.next;
+  if (!n || t.follow === true || !["board", "change", "ride-change", "ride-arrive"].includes(n.kind)) return null;
+  if (t.phase === "done" || n.cancelled || (t.status === "LOST" && n.kind !== "ride-change")) return null;
+  // vor der Abfahrt erst kurz vorher (vorher ist der Überblick wichtiger als eine Ansage)
+  if (t.phase === "before" && Date.parse(n.leave || n.at) - Date.now() > 90 * MIN) return null;
+  const leg = t.legs[n.i], nl = t.legs[n.i + 1], tr = t.transfers?.[n.i];
+  const sw = (n.kind === "ride-change" && tr && tr.status !== "OK") ? sameWayAlt(t, n.i) : null;
+  const late = n.kind === "ride-change" && tr && tr.status !== "OK" && tr.status !== "LOST" && tr.gap >= 0, lostNow = n.kind === "ride-change" && (n.then?.lost || tr?.status === "LOST" || (tr && tr.gap < 0));
+  // Anschluss weg und kein gleicher Weg: das ist eine echte Entscheidung – die bisherige Ansicht (Plan B) übernimmt
+  if (lostNow && !sw) return null;
+  const vn = vehicleOf(nl).n, nextWord = `${["U-Bahn", "Tram", "Fähre"].includes(vn) ? "Nächste" : "Nächster"} ${vn}`;
+  const tone = t.auto || lostNow ? "new" : planOnly(t) ? "plan" : late || t.status === "RISK" || t.status === "WATCH" ? "watch" : "ok";
+  const pill = lostNow ? nextWord : { new: "Neuer Weg", plan: "Laut Fahrplan", watch: late ? "Knapp" : (t.finalDelay || 0) >= 3 ? `${t.finalDelay} Min. später` : "Knapp", ok: "Läuft" }[tone];
+  let doW, where, sub = "", at, delay = 0, then = "", extra = "";
+  const leaveFirst = n.kind === "board" && n.leave && Date.now() < leaveAt(n.at, n.walkFrom.min);
+  if (leaveFirst) {
+    doW = "Losgehen"; where = esc(cleanStop(n.station)); at = new Date(leaveAt(n.at, n.walkFrom.min)).toISOString();
+    sub = `${n.walkFrom.min} Min. zu Fuß zur Haltestelle`;
+    then = `${trainTag(leg, leg.dir)} · ${hm(n.at)}${n.platform ? ` · ${esc(platWord(leg, n.platform))}` : ""}`;
+  } else if (n.kind === "board" || n.kind === "change") {
+    doW = "Einsteigen"; where = trainTag(leg, leg.dir); at = n.at; delay = n.delay || 0;
+    sub = `${esc(cleanStop(n.station))}${n.platform ? ` · <b>${esc(platWord(leg, n.platform))}</b>` : ""}${n.platformChanged ? ` <span class="dly">${isStreet(leg) ? "Steigwechsel" : "Gleiswechsel"}</span>` : ""}`;
+    const end = leg.arr.endsAt?.name || leg.arr.name;
+    then = `aussteigen ${esc(cleanStop(end))} · ${hm(leg.arr.endsAt?.at || leg.arr.rt)}`;
+  } else {
+    doW = "Aussteigen"; where = esc(cleanStop(n.station)); at = n.at; delay = n.delay || 0;
+    if (n.kind === "ride-arrive") then = leg.walkTo?.name ? `zu Fuß zum Ziel · ${leg.walkEnd || leg.walkTo.min || ""} Min.`.replace(/ · Min\.$/, "") : "";
+    else if (lostNow && sw) {
+      // Der geplante Anschluss ist weg, der nächste fährt denselben Weg: einfach den nehmen – keine Entscheidung nötig
+      const l0 = sw.legs[0], pl = sw.depPl || l0.from?.track || "";
+      then = `${trainTag(nl, nl.dir)} · <b>${hm(sw.dep)}</b>${pl ? ` · ${esc(platWord(nl, pl))}` : ""}`;
+      const fem = /^(S|U)\s?\d/i.test(String(nl.label || "").trim()) || /TRAM|SUBWAY|FERRY|SUBURBAN/i.test(String(nl.mode || "")) || /^(Tram|STR|Fähre)\b/i.test(String(nl.label || "").trim());
+      extra = `<p class="an-note">${fem ? "Die" : "Den"} um ${hm(n.then?.at || nl.dep.rt)} schaffst du ${tr?.status === "LOST" ? "" : "wohl "}nicht – ${fem ? "die" : "der"} um ${hm(sw.dep)} fährt denselben Weg.</p>`;
+    } else if (n.then) {
+      const th = n.then, gap = Math.round(th.gap), samePl = n.platform && th.platform && String(n.platform).trim() === String(th.platform).trim() && !isStreet(leg) && !isStreet(nl);
+      const walkTo = th.station && !sameStation(th.station, n.station) ? ` · zu Fuß zu ${esc(cleanStop(th.station))}` : "";
+      then = `${trainTag(nl, nl.dir)} · <b>${hm(th.at)}</b>${anDelay(th.delay || 0)}${th.platform ? ` · ${esc(platWord(nl, th.platform))}` : ""}${samePl ? " (gleiches Gleis)" : ""}${walkTo}`
+        + ` · <span class="${late ? "warn-t" : ""}">${late ? "nur " : ""}${gap} Min. Zeit</span>`;
+      if (t.auto && t.auto.k === n.i) extra = `<p class="an-note">statt ${esc(t.auto.was)}</p>`;
+      if (late && sw) {
+        const d = Math.round((Date.parse(sw.arr) - Date.parse(t.plan.arr)) / MIN), pl = sw.depPl || sw.legs[0].from?.track || "";
+        const samePl2 = pl && th.platform && String(pl).trim() === String(th.platform).trim();
+        extra = `<p class="an-note">Klappt's nicht: ${hm(sw.dep)}${pl ? `, ${samePl2 ? (isStreet(nl) ? "gleicher Steig" : "gleiches Gleis") : esc(platWord(nl, pl))}` : ""}${d >= 2 ? ` – ${d} Min. später da` : ""}.</p>`;
+      }
+    }
+  }
+  const since = n.depAt ? Date.now() - Date.parse(n.depAt) : -1;
+  const links = [
+    t.canUndo ? `<button class="link small" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>` : "",
+    t.canFirst ? `<button class="link small" data-undo="${t.id}" data-first="1">Zum ursprünglichen Plan</button>` : "",
+    (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 20 * MIN ? `<button class="link small" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen?</button>` : "",
+    tone === "watch" || tone === "new" ? `<button class="link small" data-optopen="${t.id}">Andere Wege</button>` : "",
+  ].filter(Boolean);
+  return `<section class="ansage an-${tone}" aria-live="polite">
+    <span class="an-pill">${esc(pill)}</span>
+    <p class="an-do">${doW}</p><p class="an-where">${where}</p>${sub ? `<p class="an-sub">${sub}</p>` : ""}
+    <p class="an-t"><b>${anIn(at)}</b> <span>${hm(at)}${anDelay(delay)}</span></p>
+    ${then ? `<p class="an-then"><span class="an-k">Dann</span> ${then}</p>` : ""}${extra}
+    ${n.kind === "board" && t.phase === "before" && !n.leave && Date.parse(n.at) - Date.now() > 10 * MIN ? accessBox(t) : ""}
+    ${links.length ? `<div class="an-links">${links.join("")}</div>` : ""}</section>`;
+}
+
 // Vergleich: pro Option nur das Entscheidende – der knappste Umstieg (an → weiter) und die Ankunft am Ziel.
 // Züge, Gleise, Startbahnhof erst auf Antippen.
 let openCmp = null;
@@ -1319,7 +1396,7 @@ function recCard(t, r) {
   const a = r.a, tr = t.transfers[r.k], first = a.legs?.[0] || {};
   const cutL = t.legs[tr.i], cut = cutL && cutL.arr.cancelled && !cutL.dep.cancelled;   // Teilausfall: der Zug kommt am Umstieg gar nicht an
   const gone = cutL && cutL.dep.cancelled;   // ganz ausgefallen
-  return `<section class="card rec-now s-${t.status}"><div class="k">${gone ? `${esc(cutL.label)} fällt aus – so geht es weiter` : cut ? `${esc(cutL.label)} kommt nicht bis ${esc(cleanStop(tr.at))} – so geht es weiter` : t.status === "LOST" ? "Dein Anschluss klappt nicht – jetzt besser" : "Dein Anschluss ist gefährdet – sicherer"}</div>
+  return `<section class="card rec-now s-${t.status}"><div class="k">${gone ? `${esc(cutL.label)} fällt aus – so geht es weiter` : cut ? `${esc(cutL.label)} kommt nicht bis ${esc(cleanStop(tr.at))} – so geht es weiter` : t.status === "LOST" ? "Dein Anschluss klappt nicht – jetzt besser" : "Sicherer: anderer Weg"}</div>
     <div class="rn-t"><b>${hm(a.dep)}</b> <span>ab ${esc(cleanStop(a.legs?.[0]?.from?.name || (a.from === "start" ? t.legs[0].dep.name : a.at)))}${a.depPl ? ` · ${esc(platWord(first, a.depPl))}` : ""}</span></div>
     ${a.walkStart >= 1 ? `<div class="small"><b>Los um ${hm(new Date(Date.parse(a.dep) - a.walkStart * MIN).toISOString())}</b> · ${a.walkStart} Min. zu Fuß zur Haltestelle</div>` : ""}
     <div class="pa-lines">${altLines(a)}</div>
@@ -1698,6 +1775,14 @@ function ticketNote(t) {
   if (t.ticket === "bc100") return " · BahnCard 100";
   return "";
 }
+// Unterwegs: Kopf klein – nur Ziel und Ankunft (der Start interessiert dann nicht mehr), Knöpfe nur als Zeichen
+function slimHead(t) {
+  const z = t.legs[t.legs.length - 1], dest = cleanStop(z.walkTo?.name || z.arr.name), arr = new Date(Date.parse(z.arr.rt) + (z.walkTo ? (z.walkEnd || 0) * MIN : 0)).toISOString();
+  return `<div class="trip-head slim"><div class="th-slim"><span class="th-dest">${t.rname ? `${ic("repeat", "i-in")} ` : ""}→ ${esc(dest)} · an ${hm(arr)}</span>
+    <button class="th-ib" data-share="${t.id}" aria-label="Teilen" title="Teilen">${ic("share")}</button>
+    <button class="th-ib fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" aria-label="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}" title="Favorit">${ic("star")}</button>
+    ${moreBtn(`t:${t.id}`, [(t.phase === "before" || t.phase === "enroute") && { attr: `data-edit="${t.id}"`, icon: "edit", label: "Ändern" }, { attr: `data-del="${t.id}" aria-label="Fahrt löschen"`, icon: "trash", label: "Löschen", danger: true }])}</div></div>`;
+}
 function renderTrip(t, many) {
   CUR_OWN = +t.minT || 0; CUR_ZB = t.ticket === "spar" && !t.zbLifted;
   const checked = t.legs.flatMap(l => [l.dep.checked, l.arr.checked]).filter(Boolean), fresh = checked.length ? Math.max(...checked) : null;
@@ -1707,29 +1792,32 @@ function renderTrip(t, many) {
   if (SCREEN_SIG.split("|")[3] !== String(t.id)) { OPT_OPEN = PB_WANT === t.id ? t.id : null; PB_WANT = null; }   // neu in die Fahrt gekommen: Plan B zu – außer aus einer Meldung
   const SK = stuckOf(t);     // „Heute nicht mehr“: ruhiger Bildschirm statt Alarm
   const hint = "";   // Hinweise zu App/Mitteilungen nur auf der Startseite – in der Fahrt stören sie
+  const AN = SK || t.follow === true ? null : ansageCard(t);   // unterwegs: eine Ansage statt Status-Kasten + „Nächster Schritt“
+  const AN_REC = AN ? (() => { const r = recNow(t); return r && !sameWayAlt(t, r.k) ? recCard(t, r) : ""; })() : "";   // anderer Weg = echte Entscheidung
+  const pbBusy = t.missed != null || t.sos || sosBusy === t.id || t.here || hereBusy === t.id;
   $app.innerHTML = `${flashBox()}
-    <div class="trip-head"><h1 class="th-title">${t.rname ? `<span class="th-r">${ic("repeat", "i-in")} ${esc(t.rname)}</span>` : ""}${route(t)}</h1>
+    ${AN ? slimHead(t) : `<div class="trip-head"><h1 class="th-title">${t.rname ? `<span class="th-r">${ic("repeat", "i-in")} ${esc(t.rname)}</span>` : ""}${route(t)}</h1>
       <div class="th-act2">${t.follow === true ? `<button class="chip del-chip" data-del="${t.id}">Nicht mehr mitverfolgen</button></div>` : `${t.phase !== "done" ? `<button class="btn sec mini act2" data-share="${t.id}" title="Ankunft oder Verbindung an andere schicken">${ic("share")}Teilen</button>` : ""}<button class="btn sec mini act2 fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" title="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}">${ic("star")}Favorit</button><span class="sp"></span>${moreBtn(`t:${t.id}`, [(t.phase === "before" || t.phase === "enroute") && { attr: `data-edit="${t.id}"`, icon: "edit", label: "Ändern" }, { attr: `data-del="${t.id}" aria-label="Fahrt löschen"`, icon: "trash", label: "Löschen", danger: true }])}</div>`}<p class="muted small">${day(t.legs[0].dep.plan)} · ${hm(new Date(t.legs[0].walkFrom?.min ? Date.parse(t.legs[0].dep.rt) - t.legs[0].walkFrom.min * MIN : Date.parse(t.legs[0].dep.rt)).toISOString())} – ${t.status === "LOST" ? `<span class="late">Ankunft ${hm(t.planArr || t.plan.arr)} nicht mehr erreichbar</span>` : `${hm(new Date(Date.parse(t.legs[t.legs.length - 1].arr.rt) + (t.legs[t.legs.length - 1].walkTo ? (t.legs[t.legs.length - 1].walkEnd || 0) * MIN : 0)).toISOString())}${sameDay(Date.parse(t.legs[t.legs.length - 1].arr.rt), Date.parse(t.legs[0].dep.plan)) ? "" : ` (${new Date(t.legs[t.legs.length - 1].arr.rt).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})`}${t.legs[0].walkFrom || t.legs[t.legs.length - 1].walkTo ? " · Tür zu Tür" : ""}`}${t.legs.length > 1 ? ` · ${t.legs.length - 1} Umstieg${t.legs.length > 2 ? "e" : ""}` : ""}${ticketNote(t)}</p>
-      ${showBahn(t) && t.follow !== true ? `<div class="buy-row">${ic("ticket")}<span>${bahnNeed(t) ? "Noch kein Ticket?" : "Für den Flixtrain brauchst du ein eigenes Ticket."}</span><button class="btn sec mini" data-bahn="${t.id}">Ticket kaufen</button></div>` : ""}</div>
+      ${showBahn(t) && t.follow !== true ? `<div class="buy-row">${ic("ticket")}<span>${bahnNeed(t) ? "Noch kein Ticket?" : "Für den Flixtrain brauchst du ein eigenes Ticket."}</span><button class="btn sec mini" data-bahn="${t.id}">Ticket kaufen</button></div>` : ""}</div>`}
     ${t.follow === true ? `<p class="small explain">${ic("eye", "i-in")} <b>Mitverfolgt.</b> Diese Fahrt hat dir jemand geteilt. Nimmt die reisende Person unterwegs eine andere Verbindung, ziehe ich hier automatisch nach. Die Hinweise sind aus ihrer Sicht geschrieben.</p>`
       : t.follow === "gone" ? `<p class="small explain">${ic("eye", "i-in")} Die geteilte Fahrt wurde beim Absender gelöscht – ich überwache diese Verbindung hier einfach weiter.</p>` : ""}
-    ${SK ? stuckView(t, SK) : t.follow === true ? followHero(t) : `<section class="hero s-${planOnly(t) ? `PLAN compact${planTight(t) ? " tight" : ""}` : t.status}"><div class="hk-row"><div class="k">${heroKicker(t)}</div>${liveStamp(fresh, noLive, t)}</div><h2>${planOnly(t) ? "Geplant – laut Fahrplan passt alles" : esc(t.title)}</h2>
+    ${AN ? AN : SK ? stuckView(t, SK) : t.follow === true ? followHero(t) : `<section class="hero s-${planOnly(t) ? `PLAN compact${planTight(t) ? " tight" : ""}` : t.status}"><div class="hk-row"><div class="k">${heroKicker(t)}</div>${liveStamp(fresh, noLive, t)}</div><h2>${planOnly(t) ? "Geplant – laut Fahrplan passt alles" : esc(t.title)}</h2>
       ${!planOnly(t) && t.status === "OK" && t.transfers?.some(x => x.status !== "DONE") && !(t.next?.then && !t.next.then.lost) ? `<p>${t.transfers.filter(x => x.status !== "DONE").length > 1 ? "Alle Umstiege klappen" : "Dein Umstieg klappt"}: ${t.transfers.filter(x => x.status !== "DONE").map(x => `${esc(cleanStop(x.at || ""))} ${Math.round(x.gap)} Min.`).join(" · ")}</p>` : ""}
       ${planOnly(t) ? (() => { const own = +t.minT || 0, tight = (t.transfers || []).filter(x => Math.round(x.gap) < Math.max(own, 5));
         return `<p>${Date.parse(t.legs[0].dep.plan) - Date.now() > 45 * MIN ? "Live-Daten gibt es meist erst kurz vor der Abfahrt. " : ""}Ich melde mich, wenn etwas nicht passt.</p>${tight.length ? `<p class="small warn-t">Umstieg in ${tight.map(x => `${esc(cleanStop(x.at || ""))} (${Math.round(x.gap)} Min.)`).join(", ")} ist schon laut Fahrplan knapp – über „⋯“ → „Ändern“ kannst du mehr Puffer wählen.</p>` : ""}`; })() : t.status === "OK" || t.status === "DONE" ? "" : `<p>${esc(t.sub.replace(/ (Plan B|Vorschlag):.*$/, "").replace(" Ich behalte das im Blick.", ""))}</p>`}${heroRec(t, SK)}</section>`}
     ${t.zbLifted && !SK ? `<div class="banner"><b>Dein Sparpreis gilt jetzt voraussichtlich auch in anderen Zügen.</b> Grund: ${esc(t.zbWhy || (t.legs.some(l => l.dep.cancelled || l.arr.cancelled) ? "Zugausfall" : "Verspätung bzw. absehbar verpasster Anschluss"))} (DB-Regeln zur Zugbindung). <a href="https://www.bahn.de/faq/zugbindung-aufgehoben-bedeutung" target="_blank" rel="noopener">Regeln</a></div>` : ""}
     ${t.win?.picked ? windowCard(t) : ""}
-    ${t.canUndo || t.canFirst ? `<div class="banner info small row undo-box" style="align-items:center"><span style="flex:3">Du fährst jetzt mit ${esc(t.legs.map(l => nice(l)).join(" → "))}.${t.ticket === "spar" && !t.zbLifted && t.undoZb ? " Achtung: Dein Sparpreis gilt hier evtl. nicht, solange die Zugbindung nicht aufgehoben ist." : ""}</span><span style="flex:0 0 auto;display:flex;flex-direction:column;gap:6px">${t.canUndo ? `<button class="chip" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>` : ""}${t.canFirst ? `<button class="chip" data-undo="${t.id}" data-first="1">Zum ursprünglichen Plan</button>` : ""}</span></div>` : ""}
+    ${!AN && (t.canUndo || t.canFirst) ? `<div class="banner info small row undo-box" style="align-items:center"><span style="flex:3">Du fährst jetzt mit ${esc(t.legs.map(l => nice(l)).join(" → "))}.${t.ticket === "spar" && !t.zbLifted && t.undoZb ? " Achtung: Dein Sparpreis gilt hier evtl. nicht, solange die Zugbindung nicht aufgehoben ist." : ""}</span><span style="flex:0 0 auto;display:flex;flex-direction:column;gap:6px">${t.canUndo ? `<button class="chip" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>` : ""}${t.canFirst ? `<button class="chip" data-undo="${t.id}" data-first="1">Zum ursprünglichen Plan</button>` : ""}</span></div>` : ""}
     ${t.rnote ? `<div class="banner info small">${ic("repeat", "i-in")} ${esc(t.rnote)}</div>` : ""}
     ${t.back && t.follow !== true ? `<section class="card rec-now s-OK"><div class="k">Strecke wieder frei</div>
       <div>Über <b>${esc(t.back.via)}</b> bist du ca. <b>${hm(t.back.arr)}</b> da statt ${hm(t.back.cur)}.</div>
       <div class="row cmp-act"><button class="btn" data-undo="${t.id}" data-first="1" data-back="1">Zurück zum alten Weg</button></div></section>` : ""}
-    ${t.follow === true || SK ? "" : (() => { const r = recNow(t); return r ? recCard(t, r) : nextCard(t.next, t); })()}
+    ${AN ? AN_REC : t.follow === true || SK ? "" : (() => { const r = recNow(t); return r ? recCard(t, r) : nextCard(t.next, t); })()}
     ${pushOffBox(t)}
     ${SK ? "" : himCard(t)}
     ${fbTripCard(t)}
-    ${t.phase === "before" && !["RISK", "LOST"].includes(t.status) ? retCard(RET?.tripId === t.id) : ""}
-    ${t.follow === true || SK ? "" : optionsBlock(t)}
+    ${!AN && t.phase === "before" && !["RISK", "LOST"].includes(t.status) ? retCard(RET?.tripId === t.id) : ""}
+    ${t.follow === true || SK || (AN && !pbBusy && OPT_OPEN !== t.id) ? "" : optionsBlock(t)}
     ${SK && STUCK_ORIG !== t.id ? "" : `<h3 class="sec-h">${SK ? "Ursprüngliche Fahrt" : "Fahrtverlauf"}</h3><div class="card flat chain-card">${timeline(t)}</div>`}
     <p class="foot">${fresh ? `Zuletzt geprüft ${hm(fresh)}` : "Noch nicht geprüft"}${noLive ? " · nur Fahrplan" : ""}</p>
     <button class="btn sec mini center" data-sheet="${t.id}">${sheet ? "Einstellungen schließen" : "Einstellungen dieser Fahrt"}</button>

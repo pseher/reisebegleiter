@@ -1,0 +1,55 @@
+// Herzstück unterwegs (Thomas, 16.12.: S 85 Treptower Park → Bornholmer Str., dann S 2 Richtung Bernau nach Buch):
+// verpasster Anschluss, der nächste Zug fährt denselben Weg → still umstellen statt „Die nehme ich?“
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { sameWay, autoPick, undoAdopt, femLine } from "../src/monitor.js";
+import { evaluate } from "../src/engine.js";
+
+const MIN = 60e3, at = hhmm => `2026-12-16T${hhmm}:00+01:00`;
+const thomas = (s85Delay = 0) => ({ id: "th", state: {}, legs: [
+  { label: "S 85", mode: "SUBURBAN", dir: "S Waidmannslust (Berlin)", from: { name: "Treptower Park (Berlin)", plan: at("08:36"), platform: "4" }, to: { name: "Bornholmer Straße (Berlin)", plan: at("08:53"), platform: "4" } },
+  { label: "S 2", mode: "SUBURBAN", dir: "S Bernau Bhf", from: { name: "Bornholmer Straße (Berlin)", plan: at("08:58"), platform: "3" }, to: { name: "Berlin-Buch", plan: at("09:13"), platform: "1" } }],
+  obs: [{ dep: { rt: new Date(Date.parse(at("08:36")) + s85Delay * MIN).toISOString(), live: true, c: false }, arr: { rt: new Date(Date.parse(at("08:53")) + s85Delay * MIN).toISOString(), live: true, c: false } },
+    { dep: { rt: at("08:58"), live: true, c: false }, arr: { rt: at("09:13"), live: true, c: false } }] });
+const alt = (label, from, dep, arr, extra = {}) => ({ kind: "next", from: 0, at: "Bornholmer Straße (Berlin)", label, dep: at(dep), depPlan: at(dep), arr: at(arr), depPl: "3",
+  legs: [{ label, from: { name: from, plan: at(dep), track: "3" }, to: { name: "Berlin-Buch", plan: at(arr) } }], watch: { ok: true }, ...extra });
+
+test("Gleicher Weg: dieselbe Linie ab demselben Halt, nur später", () => {
+  const t = thomas();
+  assert.ok(sameWay(t, 0, alt("S 2", "S Bornholmer Straße (Berlin)", "09:08", "09:23")), "S 2 um 9:08 ist derselbe Weg");
+  assert.ok(!sameWay(t, 0, alt("S 8", "S Bornholmer Straße (Berlin)", "09:02", "09:20")), "andere Linie = anderer Weg");
+  assert.ok(!sameWay(t, 0, alt("S 2", "S Gesundbrunnen (Berlin)", "09:05", "09:23")), "anderer Halt = anderer Weg");
+  assert.ok(!sameWay(t, 0, alt("S 2", "S Bornholmer Straße (Berlin)", "08:58", "09:13")), "nicht der geplante Zug selbst");
+  assert.ok(!sameWay(t, 0, alt("S 2", "S Bornholmer Straße (Berlin)", "09:08", "09:23", { from: "start" })), "Suche ab Start ist kein Umstieg");
+  assert.ok(!sameWay(t, 0, alt("S 2", "S Bornholmer Straße (Berlin)", "09:08", "09:23", { watch: { ok: false } })), "selbst gefährdet");
+});
+
+test("Anschluss sicher weg + gleicher Weg → still umstellen", () => {
+  const t = thomas(7), now = Date.parse(at("08:45")), v = evaluate(t, now);
+  assert.equal(v.transfers[0].status, "LOST", "S 85 +7: 8:58 nicht zu schaffen");
+  const list = [alt("S 8", "S Bornholmer Straße (Berlin)", "09:03", "09:22"), alt("S 2", "S Bornholmer Straße (Berlin)", "09:08", "09:23")];
+  assert.deepEqual(autoPick(t, v, { 0: list }), { k: 0, idx: 1 });
+  // ein anderer Weg ist deutlich schneller → echte Entscheidung, nicht still umstellen
+  assert.equal(autoPick(t, v, { 0: [alt("S 8", "S Bornholmer Straße (Berlin)", "09:01", "09:15"), list[1]] }), null);
+  // wer selbst zurückgegangen ist, entscheidet selbst
+  assert.equal(autoPick({ ...t, state: { noAuto: true } }, v, { 0: list }), null);
+  // nur knapp (noch zu schaffen): nichts umstellen
+  const t2 = thomas(3), v2 = evaluate(t2, now);
+  assert.notEqual(v2.transfers[0].status, "LOST");
+  assert.equal(autoPick(t2, v2, { 0: list }), null);
+  // eigener Zug fällt aus: anderer Fall (Plan B), nicht still umstellen
+  const t3 = thomas(7); t3.obs[0].arr.c = true;
+  assert.equal(autoPick(t3, evaluate(t3, now), { 0: list }), null);
+});
+
+test("Zurück zum alten Plan: danach nicht wieder still umstellen", () => {
+  const t = thomas(7); t.state = { undo: { legs: thomas().legs, obs: [], at: Date.now() }, auto: { at: Date.now(), was: "08:58" } };
+  undoAdopt(t);
+  assert.equal(t.state.noAuto, true);
+  assert.equal(t.state.auto, null);
+});
+
+test("Artikel in der Meldung: die S 2, der Bus", () => {
+  assert.ok(femLine({ label: "S 2" }) && femLine({ label: "U 7" }) && femLine({ label: "Tram M10", mode: "TRAM" }));
+  assert.ok(!femLine({ label: "Bus 248", mode: "BUS" }) && !femLine({ label: "RE 1", mode: "REGIONAL_RAIL" }));
+});
