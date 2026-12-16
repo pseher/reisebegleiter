@@ -98,10 +98,11 @@ test("Gleiswechsel beim Einsteigen wird gemeldet, aber nur einmal", () => {
   assert.equal(diff(t, evaluate(t, now + 60e3), r1.state, now + 60e3).msgs.filter(m => /Gleiswechsel/.test(m.title)).length, 0);
 });
 
-test("Erinnerung 5 Min. vor dem Umstieg mit Anschluss-Gleis", () => {
-  const t = trip(), now = T0 + 65 * 60e3, r = diff(t, evaluate(t, now), {}, now);
-  const m = r.msgs.find(x => /umsteigen/.test(x.title));
-  assert.ok(m); assert.match(m.body, /ICE 1601 von Gleis 10/);
+test("Erinnerung ca. 3 Min. vor dem Umstieg: wo aussteigen, dann welcher Zug von welchem Gleis", () => {
+  const t = trip(), now = T0 + 67 * 60e3, r = diff(t, evaluate(t, now), {}, now);
+  const m = r.msgs.find(x => /^Gleich aussteigen/.test(x.title));
+  assert.ok(m); assert.match(m.body, /Dann ICE 1601 .*Gleis 10/);
+  assert.equal(diff(t, evaluate(t, T0 + 64 * 60e3), {}, T0 + 64 * 60e3).msgs.filter(x => /^Gleich/.test(x.title)).length, 0, "6 Min. vorher noch nicht");
 });
 
 test("vor Reisebeginn: Abfahrt +12 wird einmal gemeldet", () => {

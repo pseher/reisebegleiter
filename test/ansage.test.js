@@ -28,17 +28,19 @@ test("Anschluss sicher weg + gleicher Weg → still umstellen", () => {
   const t = thomas(7), now = Date.parse(at("08:45")), v = evaluate(t, now);
   assert.equal(v.transfers[0].status, "LOST", "S 85 +7: 8:58 nicht zu schaffen");
   const list = [alt("S 8", "S Bornholmer Straße (Berlin)", "09:03", "09:22"), alt("S 2", "S Bornholmer Straße (Berlin)", "09:08", "09:23")];
-  assert.deepEqual(autoPick(t, v, { 0: list }), { k: 0, idx: 1 });
+  assert.equal(autoPick(t, v, { 0: list }), null, "erste Messung: noch abwarten (kein Hin und Her)");
+  t.state = { tr: [{ conf: "OK", pend: "LOST", pn: 1 }] };
+  assert.deepEqual(autoPick(t, v, { 0: list }), { k: 0, idx: 1 }, "zweite Messung: umstellen");
   // ein anderer Weg ist deutlich schneller → echte Entscheidung, nicht still umstellen
   assert.equal(autoPick(t, v, { 0: [alt("S 8", "S Bornholmer Straße (Berlin)", "09:01", "09:15"), list[1]] }), null);
   // wer selbst zurückgegangen ist, entscheidet selbst
-  assert.equal(autoPick({ ...t, state: { noAuto: true } }, v, { 0: list }), null);
+  assert.equal(autoPick({ ...t, state: { ...t.state, noAuto: true } }, v, { 0: list }), null);
   // nur knapp (noch zu schaffen): nichts umstellen
-  const t2 = thomas(3), v2 = evaluate(t2, now);
+  const t2 = { ...thomas(3), state: t.state }, v2 = evaluate(t2, now);
   assert.notEqual(v2.transfers[0].status, "LOST");
   assert.equal(autoPick(t2, v2, { 0: list }), null);
   // eigener Zug fällt aus: anderer Fall (Plan B), nicht still umstellen
-  const t3 = thomas(7); t3.obs[0].arr.c = true;
+  const t3 = { ...thomas(7), state: t.state }; t3.obs[0].arr.c = true;
   assert.equal(autoPick(t3, evaluate(t3, now), { 0: list }), null);
 });
 
@@ -52,4 +54,18 @@ test("Zurück zum alten Plan: danach nicht wieder still umstellen", () => {
 test("Artikel in der Meldung: die S 2, der Bus", () => {
   assert.ok(femLine({ label: "S 2" }) && femLine({ label: "U 7" }) && femLine({ label: "Tram M10", mode: "TRAM" }));
   assert.ok(!femLine({ label: "Bus 248", mode: "BUS" }) && !femLine({ label: "RE 1", mode: "REGIONAL_RAIL" }));
+});
+
+test("Meldung bei knappem Umstieg mit gleichem Weg: was passiert, wenn es nicht klappt – ohne Ton", async () => {
+  const { diff } = await import("../src/engine.js");
+  const t = thomas(3), now = Date.parse(at("08:45")), v = evaluate(t, now);
+  const alts = { 0: [alt("S 2", "S Bornholmer Straße (Berlin)", "09:08", "09:23")] };
+  let st = { alt: alts, tr: [] }, msgs = [];
+  for (let k = 0; k < 2; k++) { const r = diff(t, v, st, now + k * MIN); msgs.push(...r.msgs); st = { ...r.state, alt: alts }; }
+  const m = msgs.find(x => /wird knapp/.test(x.title));
+  if (v.transfers[0].status === "RISK") {
+    assert.ok(m, "knapp gemeldet");
+    assert.match(m.body, /Klappt's nicht: 09:08, gleiches Gleis – 10 Min\. später da\. Du musst nichts tun\./);
+    assert.equal(m.silent, true);
+  }
 });

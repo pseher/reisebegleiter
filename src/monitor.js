@@ -1,7 +1,8 @@
 import { flush, count } from "./stats.js";
 import { budgetStart, budgetEnd, budgetLeft, essential } from "./budget.js";
 // Überwachung: Echtzeit für laufende Reisen holen, bewerten, Plan B vorbereiten, Meldungen schicken.
-import { evaluate, diff, transferMinutes, changesFV, overnight, platWord, isStreet } from "./engine.js";
+import { evaluate, diff, transferMinutes, changesFV, overnight, platWord, isStreet, stopKey, sameStopKey, lineKey, femLine, shortName, sameWay } from "./engine.js";
+export { stopKey, femLine, sameWay };
 import { findJourney } from "./openboards.js";
 import { connections, resolveConnection, resolveLeg, rideOn, tripStops } from "./routing.js";
 import { search as searchStationsSync, byEva } from "./stations.js";
@@ -302,32 +303,14 @@ const rtOf = s => Math.max(Date.parse(s.rt || s.plan) || 0, Date.parse(s.plan) |
 // Teilausfall: welche Fahrten sind gerade keine echte Möglichkeit? Der eigene Zug über seinen Endpunkt hinaus und dieselbe Linie
 // ab dem Endpunkt bzw. in den gestrichenen Halt hinein – die Strecke dazwischen ist meist gesperrt (15.12.: S 2 Anhalter Bf → Yorckstr.),
 // die Verbindungssuche weiß das oft noch nicht. Dieselbe Linie anderswo (z. B. hinter der Sperrung wieder einsteigen) bleibt erlaubt.
-export const stopKey = n => {
-  let x = String(n || "").toLowerCase().replace(/\(.*?\)/g, " ").replace(/^\s*(s\+u|s|u)\s+/, "").replace(/stra(ß|ss)e\b/g, "str").replace(/bahnhof/g, "bhf").replace(/[^a-zäöüß0-9]+/g, " ").trim();
-  let t = x.split(" ").filter(Boolean);
-  if (t.length > 1) t = t.filter(w => w !== "berlin");
-  if (t.length > 1) t = t.filter(w => w !== "bhf");
-  return t.join("");
-};
-const sameStopKey = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 5 && (a.startsWith(b) || b.startsWith(a))));
-const lineKey = s => String(s || "").replace(/\s|\(.*\)/g, "").toUpperCase();
-export const femLine = l => /^(S|U)\s?\d/i.test(String(l?.label || "").trim()) || /TRAM|SUBWAY|FERRY|SUBURBAN/i.test(String(l?.mode || "")) || /^(Tram|STR|Fähre)\b/i.test(String(l?.label || "").trim());
-const shortName = n => String(n || "").replace(/^(S\+U|S|U)\s+/, "").replace(/\s+Bhf\b/, "").replace(/\s*\((Berlin|tief)\)/g, "").trim();
-// Gleicher Weg, nur ein späterer Zug: ab demselben Umsteigehalt dieselben Linien in derselben Reihenfolge wie dein Plan
-// (z. B. S 2 um 9:08 statt 8:58). Dann gibt es nichts zu entscheiden – Thomas, 16.12.: „Was passiert, wenn ich das drücke?“
-export function sameWay(trip, k, a) {
-  if (!a || a.from !== k || a.reach || a.until != null || a.cut || a.kind === "stay" || a.stay) return false;
-  const rest = trip.legs.slice(k + 1), L = a.legs || [];
-  return rest.length > 0 && L.length === rest.length && L.every((l, j) => lineKey(l.label) === lineKey(rest[j].label))
-    && sameStopKey(stopKey(L[0].from?.name), stopKey(rest[0].from.name)) && !L.some(l => l.cancelled) && a.watch?.ok !== false
-    && Date.parse(a.depPlan || a.dep) > Date.parse(rest[0].from.plan);
-}
 // Anschluss sicher weg (nicht der eigene Zug ausgefallen) und die nächste Möglichkeit ist derselbe Weg: still übernehmen
 export function autoPick(trip, v, alt) {
   if (v.phase !== "enroute" || trip.state?.follow?.trip || trip.state?.missed || trip.state?.sos) return null;
   const k = v.transfers.findIndex(t => t.status !== "DONE");
   const t = v.transfers[k];
   if (!t || t.status !== "LOST" || trip.state?.noAuto || v.legs[k].arr.cancelled || v.legs[k].dep.cancelled) return null;
+  const p = trip.state?.tr?.[k];   // kein Hin und Her: erst, wenn schon die vorige Prüfung „nicht zu schaffen“ ergab
+  if (!(p && (p.conf === "LOST" || p.pend === "LOST"))) return null;
   const list = alt[k] || [];
   const ok = list.map((a, i) => ({ a, i })).filter(o => !o.a.legs?.some(l => l.cancelled) && o.a.watch?.ok !== false);
   const best = Math.min(...ok.map(o => Date.parse(o.a.arr || o.a.dep)));
@@ -680,6 +663,7 @@ export function pushKind(m) {
   const t = String(m.title || "");
   if (/^❌/.test(t)) return /fällt aus|kommt nicht bis/.test(t) ? "ausfall" : "verpasst";
   if (/^🌙/.test(t)) return "verpasst";
+  if (/^⚠️ Umstieg in .* wird knapp/.test(t)) return "knapp";
   if (/^⚠️/.test(t)) return "gefaehrdet";
   if (/^(✅|↩️)/.test(t)) return "entwarnung";
   if (/^🔀/.test(t)) return "gleis";
@@ -742,7 +726,7 @@ async function runMonitor0(env, now) {
     if (t._dirty || t._legsDirty || !t.active || noAt(t.state) !== before || checked.has(t.id)) await saveTrip(env, t).catch(e => console.log("Speichern:", e.message));
     const acc = t.account_id || t.device_id;   // Meldungen gehen an alle Geräte des Kontos
     for (const m of msgs) { count(`p_${pushKind(m)}`); if (m.lead != null && m.lead >= 0) { if (m.lead <= 360) { count("lead_sum", m.lead); count("lead_n"); } else count("lead_early"); } }
-    if (msgs.length) out.set(acc, [...(out.get(acc) || []), { ...bundle(msgs), url: `/?trip=${encodeURIComponent(t.id)}${msgs.some(m => /Vorschlag:|klappt|gefährdet|fällt aus|kommt nicht bis|Plan B/.test(`${m.title} ${m.body}`)) ? "&pb=1" : ""}` }]);
+    if (msgs.length) out.set(acc, [...(out.get(acc) || []), { ...bundle(msgs), tag: `rb-${t.id}`, silent: msgs.every(m => m.silent), url: `/?trip=${encodeURIComponent(t.id)}${msgs.some(m => /Vorschlag:|klappt|gefährdet|fällt aus|kommt nicht bis|Plan B/.test(`${m.title} ${m.body}`)) ? "&pb=1" : ""}` }]);
   } catch (e) { console.log("Fahrt", t.id, e.message); count("err_run"); }   // eine kaputte Fahrt darf nicht alle anderen aufhalten
   for (const m of rMsgs) { const { acc, ...msg } = m; count("p_regel"); out.set(acc, [...(out.get(acc) || []), msg]); }
   // Abends Bescheid für morgen (20 Uhr, einmal am Tag)

@@ -21,6 +21,28 @@ export const hm = ms => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digi
 const T = x => (x ? Date.parse(x) : NaN);
 const cleanName = n => String(n || "").replace(/\s*\(tief\)$/i, "");
 
+// Haltestellen, Linien, gleicher Weg – gemeinsam für Prüflauf (monitor) und Meldungen (diff)
+export const stopKey = n => {
+  let x = String(n || "").toLowerCase().replace(/\(.*?\)/g, " ").replace(/^\s*(s\+u|s|u)\s+/, "").replace(/stra(ß|ss)e\b/g, "str").replace(/bahnhof/g, "bhf").replace(/[^a-zäöüß0-9]+/g, " ").trim();
+  let t = x.split(" ").filter(Boolean);
+  if (t.length > 1) t = t.filter(w => w !== "berlin");
+  if (t.length > 1) t = t.filter(w => w !== "bhf");
+  return t.join("");
+};
+export const sameStopKey = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 5 && (a.startsWith(b) || b.startsWith(a))));
+export const lineKey = s => String(s || "").replace(/\s|\(.*\)/g, "").toUpperCase();
+export const femLine = l => /^(S|U)\s?\d/i.test(String(l?.label || "").trim()) || /TRAM|SUBWAY|FERRY|SUBURBAN/i.test(String(l?.mode || "")) || /^(Tram|STR|Fähre)\b/i.test(String(l?.label || "").trim());
+export const shortName = n => String(n || "").replace(/^(S\+U|S|U)\s+/, "").replace(/\s+Bhf\b/, "").replace(/\s*\((Berlin|tief)\)/g, "").trim();
+// Gleicher Weg, nur ein späterer Zug: ab demselben Umsteigehalt dieselben Linien in derselben Reihenfolge wie dein Plan
+// (z. B. S 2 um 9:08 statt 8:58). Dann gibt es nichts zu entscheiden – Thomas, 16.12.: „Was passiert, wenn ich das drücke?“
+export function sameWay(trip, k, a) {
+  if (!a || a.from !== k || a.reach || a.until != null || a.cut || a.kind === "stay" || a.stay) return false;
+  const rest = trip.legs.slice(k + 1), L = a.legs || [];
+  return rest.length > 0 && L.length === rest.length && L.every((l, j) => lineKey(l.label) === lineKey(rest[j].label))
+    && sameStopKey(stopKey(L[0].from?.name), stopKey(rest[0].from.name)) && !L.some(l => l.cancelled) && a.watch?.ok !== false
+    && Date.parse(a.depPlan || a.dep) > Date.parse(rest[0].from.plan);
+}
+
 // Umstiegszeit in Minuten
 // Gleise 1/2, 3/4, 5/6 … liegen meist am selben Bahnsteig (Faustregel)
 const islandOf = pl => { const n = parseInt(pl, 10); return Number.isFinite(n) && /^\d+$/.test(String(pl).trim()) ? Math.ceil(n / 2) : null; };
@@ -318,14 +340,19 @@ export function diff(trip, v, prev = {}, now = Date.now()) {
       const night = s.conf === "LOST" && overnight(st.alt[k], v.bookedArr);
       if ((s.conf === "RISK" || s.conf === "LOST") && s.sent !== s.conf && !(s.conf === "LOST" && t.reason === "cancel" && (st.legC[k] || st.legC[k + 1]))) {
         if (night) s.night = true;
-        msgs.push(night ? nightMsg(t, v, tag(`t${k}`)) : s.conf === "LOST"
+        const swa = s.conf === "RISK" && t.gap >= 0 ? (st.alt[k] || []).filter(a => sameWay(trip, k, a)).sort((x, y) => T(x.dep) - T(y.dep))[0] : null;
+        const swD = swa?.arr ? Math.round((T(swa.arr) - ref) / MIN) : null, swPl = swa?.depPl ? (t.depPl && String(swa.depPl) === String(t.depPl) ? (isStreet(t.toLeg) ? "gleicher Steig" : "gleiches Gleis") : platWord(t.toLeg, swa.depPl)) : "";
+        msgs.push(night ? nightMsg(t, v, tag(`t${k}`)) : swa && p.sent !== "LOST"
+          // Knapp, aber der nächste fährt denselben Weg: nichts zu entscheiden – kurz sagen, was passiert, wenn es nicht klappt
+          ? { title: `⚠️ Umstieg in ${shortName(t.at)} wird knapp`, body: `Nur ${mins(t.gap)} für ${t.toLabel} um ${hm(t.depRt)}. Klappt's nicht: ${hm(T(swa.dep))}${swPl ? `, ${swPl}` : ""}${swD >= 2 ? ` – ${swD} Min. später da` : ""}. Du musst nichts tun.`, tag: tag(`t${k}`), silent: true }
+          : s.conf === "LOST"
           ? { title: t.toMust ? `❌ ${vehicle(t.toLeg).fest} ${t.toLabel} nicht mehr erreichbar` : `❌ Anschluss in ${t.at} klappt nicht`, body: `${t.reason === "cancel" ? `${t.toLabel} fällt aus.` : `${t.fromLabel} kommt erst ${hm(t.arrRt)} an, ${t.toLabel} fährt schon ${hm(t.depRt)}.`}${alt || " Ich suche eine andere Verbindung."}${zbNote()}`, tag: tag(`t${k}`), urgent: true }
           : { title: p.sent === "LOST" ? `↩️ Anschluss in ${t.at} vielleicht doch noch möglich` : t.gap < 0 ? `⚠️ Anschluss in ${t.at} klappt wohl nicht` : t.toMust ? `⚠️ ${vehicle(t.toLeg).fest} ${t.toLabel} gefährdet` : `⚠️ Anschluss in ${t.at} gefährdet`,
             body: `${t.gap >= 0 ? `Nur noch ${mins(t.gap)} zum Umsteigen` : `Nach der aktuellen Verspätung ca. ${mins(-t.gap)} zu spät – das kann sich noch ändern`}${t.arrPl && t.depPl ? ` (${platWord(t.fromLeg, t.arrPl)} → ${platWord(t.toLeg, t.depPl)})` : ""}.${alt || " Ich behalte das im Blick."}`, tag: tag(`t${k}`), urgent: true });
         if (!p.sent) msgs[msgs.length - 1].lead = Math.round(((t.arrRt ?? t.depRt) - now) / MIN);   // erste Warnung: so viele Min. vor dem Umstieg (Statistik)
         s.sent = s.conf; st.warned = true;   // für „Hat dir Umstiegsheld heute geholfen?“ nach der Ankunft
       } else if ((s.conf === "OK" || s.conf === "WATCH") && (p.sent === "RISK" || p.sent === "LOST")) {
-        msgs.push({ title: `✅ Anschluss in ${t.at} klappt wieder`, body: `${mins(t.gap)} zum Umsteigen: weiter mit ${t.toLabel} um ${hm(t.depRt)}${t.depPl ? ` von ${platWord(t.toLeg, t.depPl)}` : ""}. Du musst nichts tun.`, tag: tag(`t${k}`) });
+        msgs.push({ title: `✅ Anschluss in ${t.at} klappt wieder`, body: `${mins(t.gap)} zum Umsteigen: weiter mit ${t.toLabel} um ${hm(t.depRt)}${t.depPl ? ` von ${platWord(t.toLeg, t.depPl)}` : ""}. Du musst nichts tun.`, tag: tag(`t${k}`), silent: true });
         s.sent = null;
       }
     }
@@ -349,23 +376,24 @@ export function diff(trip, v, prev = {}, now = Date.now()) {
     if ((d >= 10 && Math.abs(d - last) >= 10) || (last >= 10 && d < 5)) {
       msgs.push(d >= 10
         ? { title: `🚆 ${v.legs[0].label} startet später`, body: `Abfahrt ${f.name} ca. ${hm(f.rt)} statt ${hm(f.plan)} (${d} Min. später)${f.platform ? `, ${platWord(v.legs[0], f.platform)}` : ""}.`, tag: tag("start") }
-        : { title: `🚆 ${v.legs[0].label} wieder fast pünktlich`, body: `Abfahrt ${f.name} ca. ${hm(f.rt)}.`, tag: tag("start") });
+        : { title: `🚆 ${v.legs[0].label} wieder fast pünktlich`, body: `Abfahrt ${f.name} ca. ${hm(f.rt)}.`, tag: tag("start"), silent: true });
       st.start = d;
     }
   }
 
-  // Erinnerung kurz vor dem Aussteigen
+  // Erinnerung kurz vor dem Aussteigen – im selben Format wie die Ansage in der App: wo, wann, dann was.
+  // So kann man das Handy weglegen (Thomas, 16.12.: „… da ich noch nen Podcast hören will“). Ankunftsgleis ist egal.
   v.legs.forEach((l, i) => {
     const left = l.arr.rt - now;
-    if (st.rem[i] || l.arr.cancelled || left > 6 * MIN || left < -2 * MIN || now < l.dep.rt) return;
+    if (st.rem[i] || l.arr.cancelled || left > 4 * MIN || left < -2 * MIN || now < l.dep.rt) return;
     if (lostK >= 0 && i > lostK) return;                          // Teilstrecken nach einem verpassten Anschluss fährst du nicht
     st.rem[i] = true;
-    const t = v.transfers[i];
+    const t = v.transfers[i], nx = v.legs[i + 1], where = shortName(l.arr.name);
     msgs.push(t?.status === "LOST"
-      ? { title: `Gleich ${l.arr.name}`, body: `${t.reason === "cancel" ? `Dein Anschluss ${t.toLabel} fällt aus.` : `Dein Anschluss ${t.toLabel} klappt nicht.`} In der App siehst du, wie du weiterkommst.`, tag: tag(`r${i}`) }
+      ? { title: `Gleich aussteigen: ${where}`, body: `${t.reason === "cancel" ? `Dein Anschluss ${t.toLabel} fällt aus.` : `Dein Anschluss ${t.toLabel} klappt nicht.`} In der App siehst du, wie du weiterkommst.`, tag: tag(`r${i}`), urgent: true }
       : t
-      ? { title: `Gleich ${l.arr.name} – umsteigen`, body: `Weiter mit ${t.toLabel}${t.depPl ? ` von ${platWord(t.toLeg, t.depPl)}` : ""} um ${hm(t.depRt)} – ${mins(Math.max(0, t.gap))} Zeit.`, tag: tag(`r${i}`) }
-      : { title: `Gleich ${l.arr.name}`, body: `Ankunft ca. ${hm(l.arr.rt)}${l.arr.platform ? `, ${platWord(l, l.arr.platform)}` : ""}. Bitte aussteigen.`, tag: tag(`r${i}`) });
+      ? { title: `Gleich aussteigen: ${where}`, body: `An ${hm(l.arr.rt)}. Dann ${t.toLabel}${nx?.dir ? ` ${shortName(nx.dir)}` : ""}${t.depPl ? ` · ${platWord(t.toLeg, t.depPl)}` : ""} · ${hm(t.depRt)} (${mins(Math.max(0, t.gap))} Zeit)${t.samePlace ? "" : ` ab ${shortName(t.depAt)}`}.`, tag: tag(`r${i}`), urgent: true }
+      : { title: `Gleich aussteigen: ${where}`, body: `An ${hm(l.arr.rt)}.${l.walkTo?.name ? ` Dann ca. ${mins(l.walkEnd || +l.walkTo.min || 1)} zu Fuß zum Ziel.` : " Du bist da."}`, tag: tag(`r${i}`), urgent: true });
   });
 
   // Zugbindung (nur Sparpreise), einmal
