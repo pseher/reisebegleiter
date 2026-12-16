@@ -1828,9 +1828,17 @@ function legStopsHtml(t, i) {
   if (!d) { LEGSTOPS.set(k, "…"); api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.stops || []); if (openLeg === k) render(); }).catch(() => LEGSTOPS.set(k, [])); return `<div class="muted">Halte werden geladen …</div>`; }
   if (d === "…") return `<div class="muted">Halte werden geladen …</div>`;
   if (!d.length) return "";
-  const nx = curLeg(t, i) ? d.findIndex(x => !x.cancelled && Date.parse(x.rt || x.plan) > Date.now() - 30e3) : -1, now = Date.now();
+  // Wo ist das Fahrzeug? Live-Position geht vor; sonst Fahrplan um die aktuelle Verspätung verschoben (im Stau liefen die Zeiten sonst „davon“)
+  const now = Date.now(), l = t.legs[i], p = l.pos, cur = curLeg(t, i);
+  const late = Math.max(0, Date.parse(l.arr.rt) - Date.parse(l.arr.plan), Date.parse(l.dep.rt) - Date.parse(l.dep.plan));
+  const when = x => (x.rt && x.rt !== x.plan ? Date.parse(x.rt) : Date.parse(x.plan) + late);
+  const key = n => cleanStop(n || "").toLowerCase().replace(/[^a-zäöüß0-9]/g, "");
+  let nx = -1;
+  if (cur && p && !p.est && p.toGo > 0) nx = p.toGo === 1 || !p.nxt ? d.length : d.findIndex(x => key(x.name) === key(p.nxt));
+  if (cur && nx < 0) nx = d.findIndex(x => !x.cancelled && when(x) > now - 30e3);
+  if (cur && nx < 0) nx = d.length;   // alle Zwischenhalte vorbei: als Nächstes der Ausstieg
   return `<details class="legstops" open><summary>${d.length === 1 ? "1 Halt" : `${d.length} Halte`} unterwegs</summary><ol>${d.map((x, j) => x.cancelled ? `<li class="ls-x"><span class="ls-t">${hm(x.plan)}</span><span>${esc(cleanStop(x.name))} · <b>Halt fällt aus</b></span></li>`
-    : `<li class="${j === nx ? "ls-next" : curLeg(t, i) && Date.parse(x.rt || x.plan) <= now - 30e3 ? "ls-past" : ""}"><span class="ls-t">${hm(x.rt || x.plan)}</span><span>${esc(cleanStop(x.name))}${j === nx ? ` <b class="ls-tag">nächster Halt</b>` : ""}</span></li>`).join("")}</ol></details>`;
+    : `<li class="${j === nx ? "ls-next" : cur && j < nx ? "ls-past" : ""}"><span class="ls-t">${hm(x.rt || x.plan)}</span><span>${esc(cleanStop(x.name))}${j === nx ? ` <b class="ls-tag">nächster Halt</b>` : ""}</span></li>`).join("")}</ol></details>`;
 }
 const stopBtn = (st, l) => st && st.lat != null && st.lon != null && isStreet(l) ? `<a class="walk" href="${walkUrl(null, st)}" target="_blank" rel="noopener">${ic("pin", "i-in")} Genaue Haltestelle zeigen</a>` : "";
 const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" target="_blank" rel="noopener">Weg zeigen ${ic("out", "i-in")}</a>`;
