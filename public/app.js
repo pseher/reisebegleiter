@@ -90,7 +90,49 @@ async function register() {
   AUTH = await r.json();
   try { localStorage.setItem("rb_auth", JSON.stringify(AUTH)); } catch {}
 }
+// Warte-Figur (Peter, 16.12.: „man sieht nicht, dass es lädt – glaubt, es hängt“): nur bei Abfragen, die du gerade selbst angestoßen hast
+// (Tipp in den letzten 1,5 s), erst ab 0,5 s, abwechselnd Bus, Bahn und Tram, Text wird mit der Zeit ungeduldiger.
+let LAST_TAP = 0, LD_N = 0, LD_T = null, LD_STEP = null, LD_WHO = 0;
+document.addEventListener("pointerdown", () => { LAST_TAP = Date.now(); }, true);
+document.addEventListener("keydown", e => { if (e.key === "Enter") LAST_TAP = Date.now(); }, true);
+const WAIT_TXT = [[0, "Frage nach …"], [4000, "Die Verkehrsbetriebe brauchen heute etwas …"], [10000, "Noch einen Moment – ich bleib dran."]];
+// Einfarbig (Peter): Bus, Bahn, Tram im Wechsel – rollt auf der Stelle, Räder drehen sich, Fahrtwind-Striche
+function waitFig(k) {
+  const W = "var(--card, #fff)", wheel = (x, y, r = 3.4) => `<g class="wv-wheel" style="transform-origin:${x}px ${y}px"><circle cx="${x}" cy="${y}" r="${r}" fill="currentColor"/><path d="M${x - r + 1} ${y}h${2 * r - 2}M${x} ${y - r + 1}v${2 * r - 2}" stroke="${W}" stroke-width="1"/></g>`;
+  const wind = `<g class="wv-wind" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 14h6"/><path d="M0 20h8"/><path d="M3 26h5"/></g>`;
+  const body = [
+    // Bus: Kasten, Fensterband, Tür, zwei Räder
+    `<rect x="12" y="6" width="44" height="24" rx="5" fill="currentColor"/><rect x="16" y="10" width="7" height="8" rx="1.5" fill="${W}"/><rect x="26" y="10" width="7" height="8" rx="1.5" fill="${W}"/><rect x="36" y="10" width="7" height="8" rx="1.5" fill="${W}"/><rect x="46" y="10" width="7" height="12" rx="1.5" fill="${W}"/>${wheel(21, 31)}${wheel(47, 31)}`,
+    // Bahn: lange Wagen mit schräger Nase, Schiene
+    `<path d="M10 8h36c5 0 9 4 11 9l1 4v7H10z" fill="currentColor"/><rect x="14" y="12" width="7" height="7" rx="1.5" fill="${W}"/><rect x="24" y="12" width="7" height="7" rx="1.5" fill="${W}"/><rect x="34" y="12" width="7" height="7" rx="1.5" fill="${W}"/><path d="M45 12h3c3 0 5 3 6 7h-9z" fill="${W}"/>${wheel(17, 30, 3)}${wheel(26, 30, 3)}${wheel(44, 30, 3)}${wheel(52, 30, 3)}`,
+    // Tram: Stromabnehmer, rundere Form, kleine Räder
+    `<path d="M30 6l6-5M36 1h8" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/><rect x="12" y="6" width="44" height="23" rx="9" fill="currentColor"/><rect x="17" y="10" width="8" height="9" rx="2" fill="${W}"/><rect x="28" y="10" width="8" height="9" rx="2" fill="${W}"/><rect x="39" y="10" width="8" height="9" rx="2" fill="${W}"/><rect x="49" y="11" width="4" height="12" rx="1.5" fill="${W}"/>${wheel(22, 30, 2.8)}${wheel(46, 30, 2.8)}`,
+  ][k % 3];
+  const rail = k % 3 ? `<path d="M6 35h56" stroke="currentColor" stroke-width="1.6"/>` : `<path d="M8 36h52" stroke="currentColor" stroke-width="1" opacity=".35"/>`;   // Schiene bzw. Straße bleibt liegen
+  return `<svg class="wf" viewBox="0 -4 62 42" width="62" height="42" aria-hidden="true">${wind}${rail}<g class="wv-body">${body}</g></svg>`;
+}
+function waitOn() {
+  if (LD_N++ > 0) return;
+  clearTimeout(LD_T);
+  LD_T = setTimeout(() => {
+    let el = document.getElementById("waitBox");
+    if (!el) { el = document.createElement("div"); el.id = "waitBox"; el.setAttribute("role", "status"); document.body.appendChild(el); }
+    const t0 = Date.now(), who = LD_WHO++;
+    const step = () => { const txt = [...WAIT_TXT].reverse().find(([ms]) => Date.now() - t0 >= ms)[1]; el.innerHTML = `${waitFig(who)}<span>${txt}</span>`; };
+    step(); el.hidden = false; LD_STEP = setInterval(step, 1000);
+  }, 500);
+}
+function waitOff() {
+  if (--LD_N > 0) return;
+  LD_N = 0; clearTimeout(LD_T); clearInterval(LD_STEP);
+  const el = document.getElementById("waitBox"); if (el) el.hidden = true;
+}
 async function api(path, opts = {}, retry = true) {
+  const mine = Date.now() - LAST_TAP < 1500;
+  if (mine) waitOn();
+  try { return await api1(path, opts, retry); } finally { if (mine) waitOff(); }
+}
+async function api1(path, opts = {}, retry = true) {
   try { return await api0(path, opts, retry); }
   catch (e) { if (e?.name === "AbortError") throw new Error("Das hat zu lange gedauert – das Netz ist gerade schwach oder der Dienst hakt. Bitte noch einmal versuchen."); if (e instanceof TypeError) throw new Error("Keine Verbindung zum Internet. Bitte gleich noch einmal versuchen."); throw e; }
 }

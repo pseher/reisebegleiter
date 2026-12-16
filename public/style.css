@@ -1106,3 +1106,22 @@ button.cm-row { cursor: pointer; }
 .ansage.an-pulse { animation: anPulse 1.2s ease-out 3; }
 @media (prefers-reduced-motion: reduce) { .ansage.an-pulse { animation: none; outline: 3px solid var(--line); } }
 .ch-sum .ch-x .link { text-align: left; padding: 0; color: var(--muted); font-weight: 500; }
+
+/* Warte-Figur */
+#waitBox { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px;
+  background: var(--card, #fff); color: var(--ink, #1b2a38); border: 1px solid var(--line, #dde3ea); border-radius: 16px; padding: 8px 14px 8px 10px; box-shadow: 0 6px 20px rgba(0,0,0,.14);
+  font-size: .95rem; width: max-content; min-width: 260px; max-width: calc(100vw - 32px); animation: wbIn .2s ease-out; }
+#waitBox[hidden] { display: none; }
+#waitBox .wf { flex: none; color: var(--accent); }
+#waitBox .wf { overflow: visible; }
+#waitBox .wv-body { transform-origin: 34px 32px; animation: wvHop .8s cubic-bezier(.3,.6,.4,1) infinite; }
+#waitBox .wv-wheel { animation: wvSpin .35s linear infinite; }
+#waitBox .wv-wind path { animation: wvWind .6s ease-in-out infinite; }
+#waitBox .wv-wind path:nth-child(2) { animation-delay: .3s; } #waitBox .wv-wind path:nth-child(3) { animation-delay: .6s; }
+/* ungeduldig: hüpft, kippt nach vorn und zurück, ruckelt hin und her */
+@keyframes wvHop { 0%, 100% { transform: translate(0, 0) rotate(0) scale(1, 1); } 15% { transform: translate(0, 1px) scale(1.04, .93); } 35% { transform: translate(4px, -6px) rotate(-6deg) scale(.97, 1.04); }
+  55% { transform: translate(1px, 0) rotate(2deg) scale(1.03, .95); } 75% { transform: translate(-3px, -2px) rotate(3deg); } }
+@keyframes wvSpin { to { transform: rotate(360deg); } }
+@keyframes wvWind { 0%, 100% { opacity: .1; transform: translateX(3px) scaleX(.6); } 50% { opacity: 1; transform: translateX(-5px) scaleX(1.2); } }
+@keyframes wbIn { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { #waitBox .wv-body, #waitBox .wv-wheel, #waitBox .wv-wind path, #waitBox { animation: none; } }
