@@ -1758,21 +1758,21 @@ function timeline(t) {
     if (!m && w?.lat != null && a?.lat != null) { const r = x => x * Math.PI / 180, h = Math.sin(r(a.lat - w.lat) / 2) ** 2 + Math.cos(r(w.lat)) * Math.cos(r(a.lat)) * Math.sin(r(a.lon - w.lon) / 2) ** 2; m = 2 * 6371000 * Math.asin(Math.sqrt(h)) * 1.3; }
     return walkM(m); };
   const doorRow = (txt, a, b, show) => `<li class="ch-xfer x-OK ch-door"><span></span><span class="ch-r dots"></span><span class="ch-x">${ic("walk", "i-in")} ${txt}${show ? walkBtn(a, b) : ""}</span></li>`;
-  if (f0.walkFrom) rows.unshift(doorRow(`Ab <b>${esc(cleanStop(f0.walkFrom.name))}</b> · ${f0.walkFrom.min || ""} Min. zu Fuß${wd(f0.walkFrom, f0.dep)} ${plainStop(f0.walkFrom.name) === plainStop(f0.dep.name) ? "zur Haltestelle" : `zu ${esc(cleanStop(f0.dep.name))}`}${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before"));
-  if (z.walkTo) rows.push(doorRow(`Danach ${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß${wd(z.walkTo, z.arr)} zu <b>${esc(cleanStop(z.walkTo.name))}</b> · an ca. <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
+  if (f0.walkFrom) rows.unshift(doorRow(`${f0.walkFrom.min || ""} Min. zu Fuß${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before"));
+  if (z.walkTo) rows.push(doorRow(`${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß zu <b>${esc(cleanStop(z.walkTo.name))}</b> · an <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
   return `<ol class="chain">${rows.join("")}</ol>`;
 }
 
 function transferText(tr, t = null) {
   const a = platWord(tr.fromLeg, tr.arrPl), d = platWord(tr.toLeg, tr.depPl);
-  const pl = a && d ? ` · ${esc(a)} → ${esc(d)}` : d ? ` · weiter von ${esc(d)}` : "";
+  const pl = "";   // Gleise stehen schon rechts an den Halten (weniger Text, Thomas 16.12.)
   if (tr.status === "DONE") return `erledigt`;
   if (tr.status === "LOST") return t?.legs?.[tr.i]?.arr?.cancelled && !t.legs[tr.i].dep.cancelled ? `<b>hier nicht erreichbar</b>` : tr.reason === "cancel" ? `<b>Anschluss fällt aus</b>` : `<b>Anschluss klappt nicht</b>${pl}`;
   if (tr.toMust && (tr.status === "RISK" || tr.status === "LOST")) return `<b>${vehicleOf(tr.toLeg).fest} in Gefahr:</b> ${tr.gap >= 0 ? `${tr.gap} Min.` : `Ankunft ${-tr.gap} Min. nach Abfahrt`}${pl}`;
   if (tr.status === "RISK" && tr.own && tr.gap >= 0 && tr.gap < tr.own) return `<b>${tr.gap} Min., zu knapp für dich</b>${pl}`;
   if (tr.status === "WATCH" && tr.own && tr.gap >= 0 && tr.gap < tr.own) return `<b>${tr.gap} Min.</b> – etwas weniger als deine ${tr.own} Min.${pl}`;
   if (tr.status === "RISK") return tr.gap < 0 ? `<b>klappt wohl nicht</b> – Ankunft ${-tr.gap} Min. nach Abfahrt${pl}` : `<b>nur ${tr.gap} Min.</b>${pl}`;
-  const ft = tr.walkMin ? `, davon ca. ${tr.walkMin} zu Fuß` : "";
+  const ft = "";
   if (tr.status === "WATCH") return `<b>${tr.gap} Min.${ft}, knapp</b>${pl}`;
   return `${tr.gap} Min.${pl}`;
 }
