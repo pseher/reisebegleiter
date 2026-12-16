@@ -1074,3 +1074,7 @@ div.ch-b { cursor: default; }
 .cl-lines { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
 .cl-l { display: inline-block; font-size: .8125rem; font-weight: 700; line-height: 1.3; padding: 1px 7px; border-radius: 6px; background: var(--brand); color: #fff; }
 .cl-sep { color: var(--muted); font-size: .875rem; }
+.legstops li.ls-past { opacity: .5; }
+.legstops li.ls-next { font-weight: 700; }
+.ls-tag { font-size: .75rem; font-weight: 700; color: #fff; background: var(--accent); padding: 1px 7px; border-radius: 999px; margin-left: 4px; }
+.now-at { display: block; margin-top: 4px; font-size: .9375rem; color: var(--accent); }

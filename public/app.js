@@ -1682,12 +1682,25 @@ function himCard(t) {
 }
 // Halte unterwegs (beim Aufklappen einer Teilstrecke geladen)
 const LEGSTOPS = new Map();
+// Sitzt man gerade in dieser Teilstrecke?
+const curLeg = (t, i) => { const l = t.legs[i], n = Date.now(); return !!l && Date.parse(l.dep.rt) <= n && n < Date.parse(l.arr.rt); };
+// Zugeklappt: wo bin ich? „Nächster Halt: Lynarstr.“ (Halte werden dafür einmal geladen)
+function nextStopTag(t, i) {
+  if (!curLeg(t, i)) return "";
+  const k = `${t.id}:${i}`, d = LEGSTOPS.get(k);
+  if (!d) { LEGSTOPS.set(k, "…"); api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.stops || []); if (openId === t.id) render(); }).catch(() => LEGSTOPS.set(k, [])); return ""; }
+  if (!Array.isArray(d)) return "";
+  const x = d.find(s => !s.cancelled && Date.parse(s.rt || s.plan) > Date.now() - 30e3), l = t.legs[i];
+  return `<span class="now-at">${ic("pin", "i-in")} Nächster Halt: <b>${esc(cleanStop(x ? x.name : l.arr.name))}</b></span>`;
+}
 function legStopsHtml(t, i) {
   const k = `${t.id}:${i}`, d = LEGSTOPS.get(k);
   if (!d) { LEGSTOPS.set(k, "…"); api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.stops || []); if (openLeg === k) render(); }).catch(() => LEGSTOPS.set(k, [])); return `<div class="muted">Halte werden geladen …</div>`; }
   if (d === "…") return `<div class="muted">Halte werden geladen …</div>`;
   if (!d.length) return "";
-  return `<details class="legstops" open><summary>${d.length === 1 ? "1 Halt" : `${d.length} Halte`} unterwegs</summary><ol>${d.map(x => x.cancelled ? `<li class="ls-x"><span class="ls-t">${hm(x.plan)}</span><span>${esc(cleanStop(x.name))} · <b>Halt fällt aus</b></span></li>` : `<li><span class="ls-t">${hm(x.rt || x.plan)}</span><span>${esc(cleanStop(x.name))}</span></li>`).join("")}</ol></details>`;
+  const nx = curLeg(t, i) ? d.findIndex(x => !x.cancelled && Date.parse(x.rt || x.plan) > Date.now() - 30e3) : -1, now = Date.now();
+  return `<details class="legstops" open><summary>${d.length === 1 ? "1 Halt" : `${d.length} Halte`} unterwegs</summary><ol>${d.map((x, j) => x.cancelled ? `<li class="ls-x"><span class="ls-t">${hm(x.plan)}</span><span>${esc(cleanStop(x.name))} · <b>Halt fällt aus</b></span></li>`
+    : `<li class="${j === nx ? "ls-next" : curLeg(t, i) && Date.parse(x.rt || x.plan) <= now - 30e3 ? "ls-past" : ""}"><span class="ls-t">${hm(x.rt || x.plan)}</span><span>${esc(cleanStop(x.name))}${j === nx ? ` <b class="ls-tag">nächster Halt</b>` : ""}</span></li>`).join("")}</ol></details>`;
 }
 const stopBtn = (st, l) => st && st.lat != null && st.lon != null && isStreet(l) ? `<a class="walk" href="${walkUrl(null, st)}" target="_blank" rel="noopener">${ic("pin", "i-in")} Genaue Haltestelle zeigen</a>` : "";
 const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" target="_blank" rel="noopener">Weg zeigen ${ic("out", "i-in")}</a>`;
@@ -1728,12 +1741,11 @@ function timeline(t) {
     rows.push(`<li class="ch-leg${past ? " past" : ""}"><ol class="ch">
       ${stop(l, l.dep, l.dep.name, "first", l.dep.cancelled)}
       <li class="ch-ride"><span></span><span class="ch-r line"></span><${t.preview ? `div class="ch-b"` : `button class="ch-b" data-leg="${t.id}:${i}" aria-expanded="${open}"`}>
-        <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">Richtung ${esc(cleanStop(l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">${!l.dep.cancelled && l.arr.endsAt ? `fährt nur bis ${esc(cleanStop(l.arr.endsAt.name))}` : !l.dep.cancelled ? "kommt hier nicht an" : "fällt aus"}</span>` : ""}${l.live || t.preview ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}
+        <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">Richtung ${esc(cleanStop(l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">${!l.dep.cancelled && l.arr.endsAt ? `fährt nur bis ${esc(cleanStop(l.arr.endsAt.name))}` : !l.dep.cancelled ? "kommt hier nicht an" : "fällt aus"}</span>` : ""}${l.live || t.preview ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}${t.preview ? "" : nextStopTag(t, i)}
         ${t.preview ? "</div>" : `<svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`}</li>
-      ${open ? `<li class="ch-detail"><span></span><span class="ch-r line"></span><div class="detail small">${isStreet(l) && !past ? `${spLine(l.dep)}<div class="stop-pin">${stopBtn(spStop(l.dep), l)}</div>` : ""}
-        <div>Ab ${esc(l.dep.name)}: plan ${hm(l.dep.plan)}${l.dep.delay ? `, jetzt ${hm(l.dep.rt)}` : ""}${l.dep.platform ? `, ${esc(platWord(l, l.dep.platform))}` : ""}${!isStreet(l) && l.dep.platformPlan && l.dep.platform !== l.dep.platformPlan ? ` (statt ${esc(l.dep.platformPlan)})` : ""}</div>
+      ${open ? `<li class="ch-detail"><span></span><span class="ch-r line"></span><div class="detail small">${isStreet(l) && Date.parse(l.dep.rt) > Date.now() ? `${spLine(l.dep)}<div class="stop-pin">${stopBtn(spStop(l.dep), l)}</div>` : ""}
+        ${!isStreet(l) && l.dep.platformPlan && l.dep.platform && l.dep.platform !== l.dep.platformPlan ? `<div><span class="dly">Gleiswechsel</span> (statt ${esc(l.dep.platformPlan)})</div>` : ""}
         ${legStopsHtml(t, i)}
-        <div>An ${esc(l.arr.name)}: plan ${hm(l.arr.plan)}${l.arr.delay ? `, jetzt ${hm(l.arr.rt)}${l.arr.estimated ? " (geschätzt)" : ""}` : ""}${l.arr.platform ? `, ${esc(platWord(l, l.arr.platform))}` : ""}</div>
         ${[...new Set([...(l.dep.messages || []), ...(l.arr.messages || []), ...(t.him || []).filter(x => x.i === i).map(x => `${x.head}: ${x.text}`)].map(m => String(m).trim()))].slice(0, 4).map(m => `<div class="muted">${esc(m)}</div>`).join("")}
         ${l.live ? "" : `<div class="muted">${l.jid ? (Date.parse(l.dep.rt) < Date.now() ? "Die Bahn liefert zu diesem Zug gerade keine Prognose – angezeigt wird der Fahrplan." : "Noch keine Prognose der Bahn – kommt meist kurz vor der Abfahrt.")
           : isTrain(l) ? "Zu diesem Zug habe ich (noch) keine Live-Daten der Bahn – angezeigt wird der Fahrplan. Ich versuche es weiter."
@@ -1747,7 +1759,7 @@ function timeline(t) {
     if (tr) { const nx = t.legs[i + 1], moved = l.arr.eva && nx.dep.eva ? l.arr.eva !== nx.dep.eva : cleanStop(l.arr.name) !== cleanStop(nx.dep.name);
       const same = tr.samePlace || plainStop(l.arr.name) === plainStop(nx.dep.name), walk = moved && !same;
       rows.push(`<li class="ch-xfer x-${tr.status === "DONE" ? "OK" : tr.status}"><span></span><span class="ch-r dots"></span>
-      <span class="ch-x">${ic("walk", "i-in")} Umstieg${walk ? ` zu ${esc(cleanStop(nx.dep.name))} (Fußweg)` : moved && tr.walk ? ` (kurzer Fußweg, ca. ${tr.walk} Min.)` : ""} · ${transferText(tr, t)}
+      <span class="ch-x">${ic("walk", "i-in")} Umstieg${walk ? ` zu ${esc(cleanStop(nx.dep.name))}` : ""} · ${transferText(tr, t)}${moved && tr.walk && tr.status !== "DONE" ? `, davon ${tr.walk} zu Fuß` : ""}
       ${moved && tr.status !== "DONE" ? walkBtn(l.arr, nx.dep) : ""}${walk && tr.status !== "DONE" && !nx.walkAlt && !l.walkAlt && !t.preview ? rideSlot(l.arr, nx.dep) : ""}
       ${nx.walkAlt && tr.status !== "DONE" ? `<span class="ride-alt muted">${ic("walk", "i-in")}<span>Bis ${esc(cleanStop(nx.arr.name))} geht es auch zu Fuß: ca. ${nx.walkAlt} Min.</span></span>` : ""}</span></li>`); }
   });
