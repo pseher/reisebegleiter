@@ -24,7 +24,11 @@ export function berlinMs(date, time) {
 // eigener Schutzschalter (unabhängig vom Gemeinschaftsdienst)
 let PAUSE = 0, ERR = [];
 const fail = now => { if (budgetHit()) return; ERR = ERR.filter(t => t > now - 5 * MIN); ERR.push(now); if (ERR.length >= 5) { PAUSE = now + 10 * MIN; ERR = []; count("vbbh_pause"); } };
-export const hafasReset = () => { PAUSE = 0; ERR = []; SHARED.clear(); USE.m = 0; USE.n = 0; USE.prev = 0; };
+// „Kontingent erschöpft“ (429 / API_QUOTA): sofort Pause statt weiter anzuklopfen – 5 Min., bei Wiederholung länger (bis 30 Min.).
+// In der Zeit springen die Ersatzquellen ein (Transitous, DB-Tafeln).
+let QPAUSE = 5 * MIN;
+const quota = now => { QPAUSE = now - PAUSE < 15 * MIN ? Math.min(30 * MIN, QPAUSE * 2) : 5 * MIN; PAUSE = now + QPAUSE; ERR = []; count("vbbh_quota_pause"); };
+export const hafasReset = () => { PAUSE = 0; ERR = []; QPAUSE = 5 * MIN; SHARED.clear(); USE.m = 0; USE.n = 0; USE.prev = 0; };
 
 // Gemeinsamer Zwischenspeicher für alle Nutzer: gleiche Abfrage (ohne Schlüssel) innerhalb der Haltbarkeit → eine VBB-Abfrage.
 // Erst im Speicher dieser Worker-Instanz, dann im Cloudflare-Cache (gilt über Instanzen hinweg, wo verfügbar).
@@ -66,6 +70,7 @@ export async function hafasGet(env, service, params) {
   const q = new URLSearchParams({ ...params, accessId: key, format: "json", lang: "de" });
   const ttl = TTL[service], ck = ttl ? ckey(service, params) : "";
   if (ck) { const hit = await cacheGet(ck); if (hit) { count("vbbh_hit"); return hit; } }
+  if (Date.now() < PAUSE) { count("vbbh_paused"); return null; }
   if (!spend(env)) return null;
   count("vbbh"); count(`vbbh_s_${service.replace(/\W/g, "")}`); LAST = null;
   let r = null, netErr = "";
@@ -82,7 +87,8 @@ export async function hafasGet(env, service, params) {
     LAST = { service, status: r?.status || 0, type: r?.headers.get("content-type") || "", code, text: tidy(text, key), body: code ? "" : tidy(body, key), net: netErr };
     count("err_vbbh"); count(!r ? "err_vbbh_net" : r.status === 429 ? "err_vbbh_429" : r.status >= 500 ? "err_vbbh_5xx" : r.ok ? "err_vbbh_api" : r.status === 401 || r.status === 403 ? "err_vbbh_auth" : "err_vbbh_4xx");
     count(`err_vbbh_s_${service.replace(/\W/g, "")}`); if (code) count(`err_vbbh_c_${String(code).replace(/\W/g, "").slice(0, 24)}`);
-    if (!r || r.status >= 500 || r.status === 429) fail(Date.now());
+    if (r?.status === 429 || /QUOTA/i.test(code)) quota(Date.now());
+    else if (!r || r.status >= 500) fail(Date.now());
     return null;
   }
   if (ck) await cachePut(ck, d, ttl);

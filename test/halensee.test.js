@@ -95,3 +95,15 @@ test("Bus laut Live-Position noch nicht da: weiter „Einsteigen“ statt schon 
   trip.obs[0].pos.est = true;   // nur geschätzt: wie bisher nach Fahrplan
   assert.equal(evaluate(trip, now).next.kind, "ride-arrive");
 });
+
+test("VBB „Kontingent erschöpft“: sofort Pause, keine weiteren Abfragen", async () => {
+  const { hafasGet, hafasReset } = await import("../src/vbbhafas.js");
+  hafasReset(); let calls = 0; const orig = globalThis.fetch;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ errorCode: "API_QUOTA", errorText: "quota" }), { status: 429, headers: { "content-type": "application/json" } }); };
+  try {
+    const env = { VBB_ACCESS_ID: "test" };
+    assert.equal(await hafasGet(env, "departureBoard", { id: "900100001", x: 1 }), null);
+    assert.equal(await hafasGet(env, "departureBoard", { id: "900100001", x: 2 }), null);
+    assert.equal(calls, 1, "zweite Abfrage gar nicht erst gestellt");
+  } finally { globalThis.fetch = orig; hafasReset(); }
+});
