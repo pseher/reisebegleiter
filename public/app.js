@@ -3603,7 +3603,8 @@ function renderWizard() {
       ${!W.legs.length && W.nearList?.length ? `<div class="qrow">${qChip(`data-nsother`, `${ic("search", "i-in")} Andere`)}${W.nearList.map((x, i) => qChip(`data-nsw="${i}" aria-pressed="${x === W.station}"`, `${esc(cleanStop(x.name))} <small class="muted">${x.dist < 1000 ? `${Math.round(x.dist / 10) * 10} m` : `${(x.dist / 1000).toFixed(1).replace(".", ",")} km`}</small>`)).join("")}</div>` : ""}
       ${W.legs.length ? `<p class="muted small">Ankunft dort laut Plan ${hm(W.legs[n - 1].to.plan)}.</p>` : whenPicker("from")}
       ${err}${W.list && W.from > Date.now() + 5 * MIN && !W.legs.length ? `<button class="btn sec" id="earlier">↑ Frühere Fahrten</button>` : ""}
-      <div id="trains">${W.list ? trainList(W.list) : `<div class="spinner"></div>`}</div>
+      ${W.list ? kindChips(W.list) : ""}
+      <div id="trains">${W.list ? trainList(kindShown(W.list)) : `<div class="spinner"></div>`}</div>
       ${W.list ? `<button class="btn sec" id="later">↓ Spätere Fahrten</button>` : ""}${back}`;
     if (!W.legs.length) bindWhen("from", () => { W.list = null; });
     $app.querySelectorAll("[data-nsw]").forEach(b => b.onclick = () => { W.station = W.nearList[+b.dataset.nsw]; W.list = null; render(); });
@@ -3630,7 +3631,8 @@ function renderWizard() {
         return api(`/api/stopdepartures?id=${encodeURIComponent(st.id)}&time=${time}`);
       })().then(l => { W.list = l; W.error = ""; }).catch(e => { W.list = []; W.error = e.message; }).then(render);
     }
-    $app.querySelectorAll("[data-j]").forEach(b => b.onclick = () => { W.train = W.list[+b.dataset.j]; W.tripStops = null; W.step = "exit"; render(); });
+    $app.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => { const k = b.dataset.kind, s0 = new Set(W.kinds || []); if (k === "*") s0.clear(); else s0.has(k) ? s0.delete(k) : s0.add(k); W.kinds = [...s0]; render(); });
+    $app.querySelectorAll("[data-j]").forEach(b => b.onclick = () => { W.train = kindShown(W.list)[+b.dataset.j]; W.tripStops = null; W.step = "exit"; render(); });
   }
 
   else if (W.step === "exit" && W.train.tripId) {
@@ -3790,6 +3792,24 @@ function dirText(e) {
   if (/^S41$/i.test(lb) && (!d || /ring/i.test(d) || cleanStop(d) === cleanStop(W.station?.name || ""))) return "Ring im Uhrzeigersinn";
   if (/^S42$/i.test(lb) && (!d || /ring/i.test(d) || cleanStop(d) === cleanStop(W.station?.name || ""))) return "Ring gegen den Uhrzeigersinn";
   return d ? `nach ${esc(d)}` : "";
+}
+// Abfahrtstafel filtern (große Bahnhöfe: sonst zu viel) – nur angezeigt, wenn mehrere Arten da sind; Mehrfachauswahl, nichts gewählt = alle
+const KINDS = ["Fernverkehr", "Regional", "S-Bahn", "U-Bahn", "Tram", "Bus"];
+function kindOf(e) {
+  const m = String(e.mode || "").toUpperCase(), lb = String(e.label || "").trim();
+  if (/^(ICE|IC|EC|ECE|RJX?|NJ|EN|TGV|FLX|FlixTrain)\b/i.test(lb) || /HIGHSPEED|LONG_DISTANCE/.test(m)) return "Fernverkehr";
+  if (/^S\s?\d/i.test(lb) || m === "SUBURBAN") return "S-Bahn";
+  if (/^U\s?\d/i.test(lb) || m === "SUBWAY" || m === "METRO") return "U-Bahn";
+  if (/^(Tram|STR|M\d+\b.*TRAM)/i.test(lb) || m === "TRAM") return "Tram";
+  if (/^Bus\b/i.test(lb) || m === "BUS" || m === "COACH") return "Bus";
+  return "Regional";
+}
+const kindShown = list => (W?.kinds?.length ? list.filter(e => W.kinds.includes(kindOf(e))) : list);
+function kindChips(list) {
+  const have = KINDS.filter(k => list.some(e => kindOf(e) === k));
+  if (have.length < 2) return "";
+  const sel = new Set(W.kinds || []);
+  return `<div class="qrow kinds">${qChip(`data-kind="*" aria-pressed="${!sel.size}"`, "Alle")}${have.map(k => qChip(`data-kind="${k}" aria-pressed="${sel.has(k)}"`, k)).join("")}</div>`;
 }
 function trainList(list) {
   if (!list.length) return `<p class="muted">Keine Abfahrten in diesem Zeitraum gefunden.</p>`;
