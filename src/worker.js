@@ -4,7 +4,7 @@ import { flush, count } from "./stats.js";
 // Reisebegleiter – Worker: Schnittstelle für die App (/api/*) und Überwachung per Cron
 import * as db from "./db.js";
 import { searchStations, byEva, nearby } from "./stations.js";
-import { connections, resolveConnection, segmentOptions, geocodeStop, searchStops, stopsNear, stopDepartures, tripStops, accessTime, searchPlaces } from "./routing.js";
+import { connections, resolveConnection, segmentOptions, geocodeStop, searchStops, stopsNear, stopDepartures, tripStops, accessTime, searchPlaces, matchesName } from "./routing.js";
 import { importTrip, onlyBahnLink } from "./importer.js";
 import { answer as helpAnswer, mailOwner } from "./help.js";
 import { healthCheck, importReport, opsState } from "./transit.js";
@@ -491,7 +491,13 @@ async function api(req, env, url) {
     const stops = await searchStops(env, q).catch(() => []);
     const near = (a, b) => b.lat != null && Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 68) < 0.4;
     const coords = st.map(s => ({ ...s, ...(byEva(s.eva) || {}) }));
-    return json([...st.slice(0, 6), ...stops.filter(x => !coords.some(s => near(x, s)))].slice(0, 10));
+    // nur Treffer, die wirklich zur Eingabe passen; in der Nähe zuerst (Start, Standort, gespeicherter Ort – sonst grob der Internetanschluss)
+    const [la, lo] = String(url.searchParams.get("near") || "").split(",").map(Number), cfLat = +req.cf?.latitude, cfLon = +req.cf?.longitude;
+    const bias = la > 45 && la < 56 && lo > 4 && lo < 18 ? { lat: la, lon: lo } : Number.isFinite(cfLat) && Number.isFinite(cfLon) && (cfLat || cfLon) ? { lat: cfLat, lon: cfLon } : null;
+    const km = x => (bias && x.lat != null ? Math.hypot((x.lat - bias.lat) * 111, (x.lon - bias.lon) * 68) : 0);
+    const byNear = arr => arr.map((x, i) => ({ x, i, d: km(x) })).sort((a, b) => (a.d < 30) - (b.d < 30) ? (b.d < 30) - (a.d < 30) : a.i - b.i).map(o => o.x);
+    const stn = byNear(coords.filter(s => matchesName(s.name, q))).map(({ lat, lon, ...s }) => ({ ...s, ...(st.find(x => x.eva === s.eva) || {}) }));
+    return json([...stn.slice(0, 6), ...byNear(stops.filter(x => matchesName(x.name, q) && !coords.some(s => near(x, s))))].slice(0, 10));
   }
   // Bahnhöfe in der Nähe (für „Von: mein Standort“) – der Standort wird nicht gespeichert
   if (p === "/api/stations/near") {

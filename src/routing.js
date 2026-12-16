@@ -416,6 +416,13 @@ export async function accessTime(env, from, to, mode) {
 // Sortierung der Adresssuche (Hinweis einer Nutzerin, 16.12.: „Die Straße, die ich eingegeben hatte, war nicht oben … Orte außerhalb von Berlin“):
 // 1. genau die eingetippte Straße (mit Hausnummer) zuerst, 2. in der Nähe (Startort bzw. Berlin) vor weit weg – außer man nennt einen anderen Ort.
 const normQ = s => String(s || "").toLowerCase().replace(/ß/g, "ss").replace(/stra(ss|ß)e\b/g, "str").replace(/str\./g, "str").replace(/[^a-z0-9äöü ]/g, " ").replace(/\s+/g, " ").trim();
+// Haltestellen-Treffer, die mit der Eingabe nichts zu tun haben (16.12.: „Schudomastrase 49“ → Meppen Schumannstraße, Düsseldorf …), weglassen:
+// mindestens ein richtiges Wort der Eingabe (ohne „Bhf“, „Str.“, Hausnummern) muss mit seinen ersten 5 Buchstaben im Namen vorkommen
+const GENERIC = new Set(["bhf", "bahnhof", "str", "s", "u", "station", "haltestelle", "am", "an", "der", "die", "das", "und"]);
+export function matchesName(name, q) {
+  const n = normQ(name).replace(/\s/g, ""), ws = normQ(q).split(" ").filter(w => /^[a-zäöü]+$/.test(w) && w.length >= 3 && !GENERIC.has(w));
+  return !ws.length || ws.some(w => n.includes(w.slice(0, 5)));
+}
 export function rankPlaces(list, q, near) {
   const nq = normQ(q), words = nq.split(" "), num = (nq.match(/\b(\d+[a-z]?)\b/) || [])[1] || "", street = nq.replace(/\b\d+[a-z]?\b.*$/, "").trim();
   const km = x => (near && x.lat != null ? Math.hypot((x.lat - near.lat) * 111, (x.lon - near.lon) * 68) : null);

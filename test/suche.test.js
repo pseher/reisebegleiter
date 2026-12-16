@@ -20,3 +20,13 @@ test("anderer Ort ausdrücklich genannt: dann der", () => {
   const list = [{ name: "Hauptstraße 5", area: "Berlin", lat: 52.48, lon: 13.35 }, { name: "Hauptstraße 5", area: "Hamburg", lat: 53.55, lon: 9.99 }];
   assert.equal(rankPlaces(list, "Hauptstraße 5 Hamburg", B)[0].area, "Hamburg");
 });
+
+test("Haltestellen: nur Treffer, die zur Eingabe passen", async () => {
+  const { matchesName } = await import("../src/routing.js");
+  for (const n of ["Meppen Schumannstraße", "D-Schönaustraße", "D-Schadowstraße U", "Schumannstraße", "Fulda Schumannstraße"]) assert.equal(matchesName(n, "Schudomastrase 49,"), false, n);
+  assert.ok(matchesName("Schudomastr. (Berlin)", "Schudomastrase 49"));
+  assert.ok(matchesName("S+U Alexanderplatz Bhf (Berlin)", "Alexanderplaz"), "Tippfehler hinten");
+  assert.ok(matchesName("S+U Zoologischer Garten Bhf (Berlin)", "Bhf Zoo"));
+  assert.ok(matchesName("Leipzig Hbf", "Hbf Leipzig"));
+  assert.ok(matchesName("Berlin Hbf", "Hbf"));
+});

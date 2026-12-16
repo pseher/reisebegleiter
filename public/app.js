@@ -2794,6 +2794,8 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
         { k: "stn", t: "Bahnhöfe (S-Bahn und Züge)", c: "Bahnhöfe", w: n => (n === 1 ? "weiterer Bahnhof" : "weitere Bahnhöfe"), icon: "train", ix: res.map((_, i) => i).filter(i => !res[i].stop) },
         { k: "stp", t: "Haltestellen (Bus, Tram, U-Bahn)", c: "Haltestellen", w: n => (n === 1 ? "weitere Haltestelle" : "weitere Haltestellen"), icon: "bus", ix: res.map((_, i) => i).filter(i => res[i].stop) },
         { k: "adr", t: "Adressen und Orte", c: "Orte", w: n => (n === 1 ? "weiterer Ort" : "weitere Orte"), icon: "pin", ix: ad.map((_, i) => i) }].filter(g => g.ix.length);
+      // Eingabe mit Hausnummer („Schudomastraße 49“): das ist eine Adresse – Adressen zuerst
+      if (/[a-zäöüß]{3,}.*\s\d+[a-z]?\b/i.test(q?.value || "")) G.sort((a, b) => (b.k === "adr") - (a.k === "adr"));
       const where = x => (x.area && x.foreign ? ` · ${x.area} (${x.foreign})` : x.area ? ` · ${x.area}` : x.foreign ? ` · ${x.foreign}` : "");   // Ausland mit Land
       const subS = st => (st.stop ? `${modeWord(st.modes) || "Haltestelle"}${where(st)}` : "Bahnhof");
       const subA = x => `${x.poi ? "Ort" : x.needNum ? "Straße – Hausnummer folgt" : "Adresse"}${where(x)}`;
@@ -2830,7 +2832,7 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
     if (q) q.oninput = () => { clearTimeout(tm); const v = q.value.trim(); if (v.length < 2) return home();
       tm = setTimeout(async () => { const my = ++seq; body.innerHTML = `<div class="spinner"></div>`;
         try { // Haltestellen und – ab 3 Zeichen – Adressen (für Tür zu Tür) gleichzeitig suchen
-          const [res, adr] = await Promise.all([api(`/api/stations?q=${encodeURIComponent(v)}&stops=1`), v.length >= 3 ? api(`/api/places/search${nearQ()}&q=${encodeURIComponent(v)}`).catch(() => []) : []]);
+          const [res, adr] = await Promise.all([api(`/api/stations${nearQ()}&q=${encodeURIComponent(v)}&stops=1`), v.length >= 3 ? api(`/api/places/search${nearQ()}&q=${encodeURIComponent(v)}`).catch(() => []) : []]);
           if (my !== seq) return;
           const ad = (adr || []).filter(x => x.addr && !x.stop).slice(0, 4);
           if (!res.length && !ad.length) { body.innerHTML = `<p class="muted small" style="margin:12px 4px">Nichts gefunden.</p>`; return; }
