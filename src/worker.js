@@ -9,7 +9,7 @@ import { importTrip, onlyBahnLink } from "./importer.js";
 import { answer as helpAnswer, mailOwner } from "./help.js";
 import { healthCheck, importReport, opsState } from "./transit.js";
 import { board, findJourney, isoBerlin, rawBoard, normalize, WINDOW_MIN } from "./openboards.js";
-import { evaluate, changesFV, isFV, lineKind } from "./engine.js";
+import { evaluate, changesFV, isFV, lineKind, sameWay } from "./engine.js";
 import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts, whereCheck, altStatus, getsWarn, warnAuto } from "./monitor.js";
 import { budgetLeft } from "./budget.js";
 import { sos } from "./sos.js";
@@ -747,6 +747,24 @@ async function api(req, env, url) {
     t.state = { ...(t.state || {}), missed: { i, at: now } };
     const list = await planFromHere(env, t, evaluate(t, now), place, now, "missed", i);
     t.state = { ...t.state, here: { at: now, mode: "missed", list } };
+    // „Nein – die nächste nehmen“ (nach einem knappen Umstieg): gleich übernehmen statt Liste – derselbe Weg mit dem nächsten Zug,
+    // sonst der beste andere Weg ab dort (grün vor gelb, früheste Ankunft). Alle Anschlüsse danach passen sich an.
+    if (b.pick && list.length) {
+      const T = a => Date.parse(a.arr || a.dep), ok = list.map((a, idx) => ({ a, idx })).filter(o => !o.a.legs?.some(l => l.cancelled) && Date.parse(o.a.dep) >= now - MIN);
+      const same = ok.filter(o => i > 0 && sameWay(t, i - 1, o.a)).sort((x, y) => Date.parse(x.a.dep) - Date.parse(y.a.dep))[0];
+      const green = ok.filter(o => o.a.green !== false);
+      const best = same || (green.length ? green : ok).sort((x, y) => T(x.a) - T(y.a))[0];
+      if (best) {
+        try { await adopt(env, t, i > 0 ? i - 1 : 0, best.idx, true, false); } catch (e) { if (e.user) return fail(e.code || 409, e.message); throw e; }
+        t.state = { ...t.state, here: null, missed: null };
+        const cache = new Map();
+        await observe(env, dueChecks(t, now, true).slice(0, 8), now, cache);
+        await assess(env, t, now, cache);
+        count("missed_pick");
+        await db.update(env, "rb_trips", t.id, { legs: t.legs, obs: t.obs, state: t.state, ends_at: t.ends_at, active: true, updated_at: new Date().toISOString() });
+        return json({ ...view(t, now), picked: { same: !!same, label: best.a.label, dep: best.a.dep } });
+      }
+    }
     await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() });
     return json(view(t, now));
   }

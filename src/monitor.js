@@ -881,6 +881,10 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   if (a.dep && Date.parse(a.dep) < Date.now() - MIN && !a.cut && a.kind !== "stay" && !a.stay) throw Object.assign(new Error("Diese Verbindung ist schon abgefahren. Bitte eine andere wählen."), { user: true, code: 409 });
   const fresh = (a.legs?.length ? await resolveConnection(env, a.legs) : []).map(({ live, ...l }) => ({ ...l, minT: +trip.legs[0]?.minT || 0 }));
   // endet die Möglichkeit vor deinem Ziel (danach zu Fuß): Fußweg und Ziel an der letzten Teilstrecke merken
+  // gleiches Ziel-Halt wie bisher, aber ohne eigene Angabe zum Fußweg (z. B. „nicht eingestiegen“): bisherigen Fußweg zum Ziel behalten
+  { const z0 = trip.legs[trip.legs.length - 1], zf = fresh[fresh.length - 1];
+    if (!a.walkEnd && a.until == null && zf && z0.walkTo?.name && !zf.walkTo && sameStopKey(stopKey(zf.to.name), stopKey(z0.to.name)))
+      fresh[fresh.length - 1] = { ...zf, walk: +z0.walk || +z0.walkTo.min || 0, walkTo: z0.walkTo }; }
   if (a.walkEnd && fresh.length && a.until == null) { const z = fresh[fresh.length - 1], dest = trip.legs[trip.legs.length - 1], d = dest.walkTo || dest.to;
     fresh[fresh.length - 1] = { ...z, walk: a.walkEnd, walkTo: { name: d.name, ...(d.lat != null ? { lat: d.lat, lon: d.lon } : {}), min: a.walkEnd } }; }
   // ab dem Start neu (Tür zu Tür): Fußweg von der Startadresse zur neuen ersten Haltestelle

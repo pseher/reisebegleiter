@@ -1215,8 +1215,26 @@ function offCard(t) {
     <button class="btn" data-adopt="${t.id}|0|${o.i}|here" data-adopt-text="${esc(`${a.label}: ab ${cleanStop(l0.from.name)} ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">So weiterfahren</button>
     <div class="an-links"><button class="link small" data-hereok="${t.id}">Ich bin doch richtig</button><button class="link small" data-optopen="${t.id}">Andere Wege</button></div></section>`;
 }
+// Nach einem knappen Umstieg kurz nachfragen (Peter, 16.12.): erwischt? – „Nein“ übernimmt sofort den nächsten Zug auf demselben Weg
+// (sonst den besten anderen Weg) und passt alle Anschlüsse danach an. Keine Antwort: nach 5 Min. weg, es gilt „geklappt“.
+const CAUGHT = (() => { try { return new Set(JSON.parse(localStorage.getItem("rb_caught") || "[]")); } catch { return new Set(); } })();
+const caughtKey = t => `${t.id}|${t.next?.i}|${t.legs[t.next?.i]?.dep?.plan}`;
+function caughtAsk(t) {
+  const n = t.next;
+  if (!n || !["ride-change", "ride-arrive"].includes(n.kind) || !(n.i >= 1) || t.preview) return null;
+  const tr = t.transfers?.[n.i - 1];
+  if (!tr || tr.status !== "DONE" || !(tr.spare < 2)) return null;
+  const since = Date.now() - Date.parse(n.depAt);
+  if (!(since >= 0 && since <= 5 * MIN) || CAUGHT.has(caughtKey(t))) return null;
+  const leg = t.legs[n.i], sw = sameWayAlt(t, n.i - 1), fem = femLineC(leg);
+  return `<section class="ansage an-watch" aria-live="polite"><span class="an-pill">Kurze Frage</span>
+    <p class="an-where">${esc(nice(leg))} um ${hm(leg.dep.rt)} erwischt?</p>
+    <div class="an-ask"><button class="btn" data-caughtok="${t.id}">Ja</button>
+      <button class="btn sec" data-missnext="${t.id}|${n.i}">${sw ? `Nein – ${fem ? "die" : "den"} um ${hm(sw.dep)} nehmen` : "Nein – nächste Verbindung nehmen"}</button></div></section>`;
+}
 function ansageCard(t) {
   const n = t.next;
+  const cq = caughtAsk(t); if (cq) return cq;
   if (t.follow === true || t.phase === "done") return null;
   if (t.here?.off && t.status !== "OK") { const oc = offCard(t); if (oc) return oc; }   // läuft wieder alles: kein „Neuer Weg“ mehr
   if (!n || !["board", "change", "ride-change", "ride-arrive"].includes(n.kind)) return null;
@@ -2440,6 +2458,20 @@ function bindCommon() {
     hereBusy = id; render();
     try { const v = await api(`/api/trips/${id}/missed`, { method: "POST", body: { i: +i } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { await searchSlow(id, e); }
     hereBusy = null; render(); scrollTo(0, 0);
+  });
+  $app.querySelectorAll("[data-caughtok]").forEach(b => b.onclick = () => {
+    const t = trips.find(x => x.id === b.dataset.caughtok); if (!t) return;
+    CAUGHT.add(caughtKey(t)); try { localStorage.setItem("rb_caught", JSON.stringify([...CAUGHT].slice(-30))); } catch {}
+    render();
+  });
+  $app.querySelectorAll("[data-missnext]").forEach(b => b.onclick = async () => {
+    const [id, i] = b.dataset.missnext.split("|"), t = trips.find(x => x.id === id);
+    if (t) { CAUGHT.add(caughtKey(t)); try { localStorage.setItem("rb_caught", JSON.stringify([...CAUGHT].slice(-30))); } catch {} }
+    b.disabled = true; b.textContent = "Wird umgestellt …";
+    try { const v = await api(`/api/trips/${id}/missed`, { method: "POST", body: { i: +i, pick: true } }); trips = trips.map(x => (x.id === id ? v : x));
+      if (v.picked) flash = `Alles klar – jetzt ${v.picked.label} um ${hm(v.picked.dep)}. Die Anschlüsse danach habe ich angepasst.`; }
+    catch (e) { await searchSlow(id, e); }
+    render(); scrollTo(0, 0);
   });
   $app.querySelectorAll("[data-caught]").forEach(b => b.onclick = async () => {
     const id = b.dataset.caught; b.disabled = true;
