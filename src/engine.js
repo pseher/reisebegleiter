@@ -32,6 +32,9 @@ export const stopKey = n => {
 export const sameStopKey = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 5 && (a.startsWith(b) || b.startsWith(a))));
 export const lineKey = s => String(s || "").replace(/\s|\(.*\)/g, "").toUpperCase();
 export const femLine = l => /^(S|U)\s?\d/i.test(String(l?.label || "").trim()) || /TRAM|SUBWAY|FERRY|SUBURBAN/i.test(String(l?.mode || "")) || /^(Tram|STR|Fähre)\b/i.test(String(l?.label || "").trim());
+// Ringbahn: auf dem Zug steht nur „Ring“ – die Richtung ist der Uhrzeigersinn (S 41 / S 42)
+export const ringDir = (l, d) => { const lb = String(l?.label || "").replace(/\s+/g, "").toUpperCase();
+  return !/^S4[12]$/.test(lb) || (d && !/ring/i.test(d)) ? "" : lb === "S41" ? "Ring im Uhrzeigersinn" : "Ring gegen den Uhrzeigersinn"; };
 export const shortName = n => String(n || "").replace(/^(S\+U|S|U)\s+/, "").replace(/\s+Bhf\b/, "").replace(/\s*\((Berlin|tief)\)/g, "").trim();
 // Gleicher Weg, nur ein späterer Zug: ab demselben Umsteigehalt dieselben Linien in derselben Reihenfolge wie dein Plan
 // (z. B. S 2 um 9:08 statt 8:58). Dann gibt es nichts zu entscheiden – Thomas, 16.12.: „Was passiert, wenn ich das drücke?“
@@ -400,7 +403,7 @@ export function diff(trip, v, prev = {}, now = Date.now()) {
     msgs.push(t?.status === "LOST"
       ? { title: `Gleich aussteigen: ${where}`, body: `${t.reason === "cancel" ? `Dein Anschluss ${t.toLabel} fällt aus.` : `Dein Anschluss ${t.toLabel} klappt nicht.`} In der App siehst du, wie du weiterkommst.`, tag: tag(`r${i}`), urgent: true }
       : t
-      ? { title: `Gleich aussteigen: ${where}`, body: `An ${hm(l.arr.rt)}. Dann ${t.toLabel}${nx?.dir ? ` ${shortName(nx.dir)}` : ""}${t.depPl ? ` · ${platWord(t.toLeg, t.depPl)}` : ""} · ${hm(t.depRt)} (${mins(Math.max(0, t.gap))} Zeit)${t.samePlace ? "" : ` ab ${shortName(t.depAt)}`}.`, tag: tag(`r${i}`), urgent: true }
+      ? { title: `Gleich aussteigen: ${where}`, body: `An ${hm(l.arr.rt)}. Dann ${t.toLabel}${nx?.dir ? ` ${ringDir(nx, nx.dir) || shortName(nx.dir)}` : ""}${t.depPl ? ` · ${platWord(t.toLeg, t.depPl)}` : ""} · ${hm(t.depRt)} (${mins(Math.max(0, t.gap))} Zeit)${t.samePlace ? "" : ` ab ${shortName(t.depAt)}`}.`, tag: tag(`r${i}`), urgent: true }
       : { title: `Gleich aussteigen: ${where}`, body: `An ${hm(l.arr.rt)}.${l.walkTo?.name ? ` Dann ca. ${mins(l.walkEnd || +l.walkTo.min || 1)} zu Fuß zum Ziel.` : " Du bist da."}`, tag: tag(`r${i}`), urgent: true });
   });
 

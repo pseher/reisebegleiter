@@ -337,8 +337,13 @@ const lateTag = d => dTag(d);
 // Im großen „nächster Schritt“: neue Zeit groß, darunter in Worten „13 Min. später, geplant 22:10“
 const lateLine = (d, plan) => (d >= 1 ? `<div class="small"><span class="${dCls(d)}">+${d} Min.</span> <span class="muted">· geplant ${hm(plan)}</span></div>` : "");
 // Bus/Tram/Fähre halten an Steigen, Züge an Gleisen
+// Ringbahn: auf dem Zug steht nur „Ring“ – die Richtung ist der Uhrzeigersinn (Peter, 16.12.: „S 41 Ringbahn S 41“ sagt nichts)
+const ringDir = (l, d) => { const lb = String(l?.label || "").replace(/\s+/g, "").toUpperCase();
+  return !/^S4[12]$/.test(lb) || (d && !/ring/i.test(d)) ? "" : lb === "S41" ? "Ring im Uhrzeigersinn" : "Ring gegen den Uhrzeigersinn"; };
+const dirTxt = (l, d) => ringDir(l, d) || cleanStop(d || "");
+const richtung = (l, d) => ringDir(l, d) || (d ? `Richtung ${cleanStop(d)}` : "");
 // Richtung (Endhaltestelle) – wichtig bei Bus und Tram, um nicht in die Gegenrichtung zu steigen
-const dirLine = (l, cls = "dirl") => l?.dir ? `<div class="${cls}">${ic("arrow", "i-in")}Richtung ${esc(cleanStop(l.dir))}</div>` : "";
+const dirLine = (l, cls = "dirl") => l?.dir ? `<div class="${cls}">${ic("arrow", "i-in")}${esc(richtung(l, l.dir))}</div>` : "";
 const isStreet = l => /BUS|TRAM|COACH|FERRY/i.test(l?.mode || "") || /^(Bus|Tram|STR|Fähre|ALT|AST)\b/i.test(String(l?.label || "").trim());
 const platWord = (l, p) => (!p ? "" : isStreet(l) ? `Steig ${String(p).replace(/^(Pos\.?|Position|Steig|Bstg\.?)\s*/i, "")}` : `Gleis ${p}`);
 const gl = (p, l) => (p ? `<span class="gl">${esc(platWord(l, p))}</span>` : "");
@@ -1138,20 +1143,36 @@ function bestCard(t) {
 const femLineC = l => /^(S|U)\s?\d/i.test(String(l?.label || "").trim()) || /TRAM|SUBWAY|FERRY|SUBURBAN/i.test(String(l?.mode || "")) || /^(Tram|STR|Fähre)\b/i.test(String(l?.label || "").trim());
 // „Was gerade kommt“: die nächsten Abfahrten an der Haltestelle, an der du wartest – bringt dich die hin? (✓ / passt nicht)
 const COMING = new Map();
+// Vor dem ersten Einsteigen nur, wenn du an der Haltestelle bist: laut Standort (nur wenn schon erlaubt, ohne Rückfrage) –
+// sonst, wenn du laut Plan dort sein müsstest (nach dem Fußweg bzw. in den letzten 10 Min.). Zu Hause hilft „in 1 Min. ✓“ nicht.
+const nearPos = s => { const p = HERE_POS && Date.now() - HERE_POS.at < 3 * MIN ? HERE_POS : null; return !!(p && s?.lat != null && Math.hypot((p.lat - s.lat) * 111, (p.lon - s.lon) * 68) < 0.25); };
+function atStop(t) {
+  const n = t.next;
+  if (n?.kind !== "board") return true;
+  primePos(2 * MIN, () => { if (openId === t.id) render(); });
+  const p = HERE_POS && Date.now() - HERE_POS.at < 3 * MIN ? HERE_POS : null, s = t.legs[0].dep;
+  if (p && s?.lat != null) return Math.hypot((p.lat - s.lat) * 111, (p.lon - s.lon) * 68) < 0.25;
+  return n.walkFrom?.min ? Date.now() >= leaveAt(n.at, n.walkFrom.min) + (n.walkFrom.min - 1) * MIN : Date.parse(n.at) - Date.now() <= 10 * MIN;
+}
 function comingBox(t) {
+  if (!atStop(t)) return "";
   const key = `${t.id}|${t.legs.map(l => l.dep.plan).join()}|${t.next?.kind || ""}`, c = COMING.get(key);
   if ((!c || Date.now() - c.at > 60e3) && !c?.busy) {
     COMING.set(key, { ...(c || { at: 0, rows: [] }), busy: true });
     api(`/api/trips/${t.id}/coming`).then(r => { COMING.set(key, { at: Date.now(), rows: r?.rows || [] }); if (openId === t.id) render(); }).catch(() => COMING.set(key, { at: Date.now(), rows: [] }));
   }
-  const rows = c?.rows || [];
+  let rows = c?.rows || [];
   if (rows.length < 2) return "";
-  // Läuft alles (grün): nur zeigen, wenn vor deiner Bahn etwas anderes abfährt – nur dann kann man sich vertun
-  if (t.status === "OK" && t.next?.kind !== "lost" && !(rows.findIndex(r => r.mine) > 0)) return "";
+  // Läuft alles (grün): nur zeigen, wenn vor deiner Bahn eine passende fährt – und dann nur die passenden (kein „passt nicht“-Rauschen)
+  if (t.status === "OK" && t.next?.kind !== "lost") {
+    const mi = rows.findIndex(r => r.mine);
+    if (!(mi > 0 && rows.slice(0, mi).some(r => r.ok))) return "";
+    rows = rows.filter(r => r.ok || r.mine);
+  }
   return `<div class="coming"><p class="cm-h">Was gerade kommt</p>${rows.map(r => {
-    const right = r.mine ? `<span class="cm-ok">✓ dein Plan</span>` : r.ok ? `<span class="cm-ok">✓ an ${hm(r.arr)}${r.idx != null ? " ›" : ""}</span>` : r.tight ? `<span class="cm-no">knapp</span>` : `<span class="cm-no">passt nicht</span>`;
-    const inner = `<span class="cl-l">${esc(nice(r))}</span><span class="cm-dir">${esc(cleanStop(r.dir))}</span>${right}<span class="cm-t">${anIn(r.rt)}${r.platform ? ` · ${esc(platWord(r, r.platform))}` : ""}</span>`;
-    return r.idx != null ? `<button class="cm-row ok" data-adopt="${t.id}|0|${r.idx}|here" data-adopt-text="${esc(`${nice(r)} ${cleanStop(r.dir)}: ab ${hm(r.rt)}, an ${hm(r.arr)}`)}">${inner}</button>`
+    const right = r.mine ? `<span class="cm-ok">✓ dein Plan</span>` : r.ok ? `<span class="cm-ok">✓ ${r.via ? `${esc(cleanStop(r.via.name))} ${hm(r.via.at)}` : `an ${hm(r.arr)}`}${r.idx != null ? " ›" : ""}</span>` : r.tight ? `<span class="cm-no">knapp</span>` : `<span class="cm-no">passt nicht</span>`;
+    const inner = `<span class="cl-l">${esc(nice(r))}</span><span class="cm-dir">${esc(dirTxt(r, r.dir))}</span>${right}<span class="cm-t">${anIn(r.rt)}${r.platform ? ` · ${esc(platWord(r, r.platform))}` : ""}</span>`;
+    return r.idx != null ? `<button class="cm-row ok" data-adopt="${t.id}|0|${r.idx}|here" data-adopt-text="${esc(`${nice(r)} ${dirTxt(r, r.dir)}: ab ${hm(r.rt)}, an ${hm(r.arr)}`)}">${inner}</button>`
       : `<div class="cm-row ${r.mine ? "mine" : r.ok ? "ok" : "no"}">${inner}</div>`; }).join("")}</div>`;
 }
 // ---------- Ansage: unterwegs genau eine Ansage in fester Form (Thomas, 16.12.: „In der Schnelle liest man nur Ort, Zeit und Verkehrsmittel“) ----------
@@ -1168,7 +1189,7 @@ function sameWayAlt(t, k) {
   return (tr.alt || []).filter(a => isSameWay(t, k, a)).sort((x, y) => Date.parse(x.dep) - Date.parse(y.dep))[0] || null;
 }
 // „S 85“ + was auf dem Zug steht („Waidmannslust“) – so erkennt man ihn am Bahnsteig
-const trainTag = (l, dir) => `<span class="an-line">${esc(nice(l))}</span>${dir ? ` <span class="an-dir">${esc(cleanStop(dir))}</span>` : ""}`;
+const trainTag = (l, dir) => `<span class="an-line">${esc(nice(l))}</span>${dir ? ` <span class="an-dir">${esc(dirTxt(l, dir))}</span>` : ""}`;
 const anIn = iso => { const m = Math.round((Date.parse(iso) - Date.now()) / MIN); return m <= 0 ? "jetzt" : m < 60 ? `in ${m} Min.` : inMin(iso); };
 const anDelay = d => (d >= 2 ? ` <span class="${dCls(d)}">+${d}</span>` : "");
 // Woanders (Standort weit weg von der Strecke): Weg ab hier als Ansage, ein Tipp übernimmt ihn
@@ -1213,7 +1234,7 @@ function ansageCard(t) {
     then = `${trainTag(leg, leg.dir)} · ${hm(n.at)}${n.platform ? ` · ${esc(platWord(leg, n.platform))}` : ""}`;
   } else if (n.kind === "board" || n.kind === "change") {
     doW = "Einsteigen"; where = trainTag(leg, leg.dir); at = n.at; delay = n.delay || 0;
-    sub = `${esc(cleanStop(n.station))}${n.platform ? ` · <b>${esc(platWord(leg, n.platform))}</b>` : ""}${n.platformChanged ? ` <span class="dly">${isStreet(leg) ? "Steigwechsel" : "Gleiswechsel"}</span>` : ""}${n.leave && n.walkFrom?.min ? ` · ${n.walkFrom.min} Min. zu Fuß dorthin` : ""}`;
+    sub = `${esc(cleanStop(n.station))}${n.platform ? ` · <b>${esc(platWord(leg, n.platform))}</b>` : ""}${n.platformChanged ? ` <span class="dly">${isStreet(leg) ? "Steigwechsel" : "Gleiswechsel"}</span>` : ""}`;   // Fußweg nur vor der Losgeh-Zeit (danach bist du unterwegs oder schon da)
     const end = leg.arr.endsAt?.name || leg.arr.name;
     then = `aussteigen ${esc(cleanStop(end))} · ${hm(leg.arr.endsAt?.at || leg.arr.rt)}`;
   } else {
@@ -1257,7 +1278,7 @@ function ansageCard(t) {
     <p class="an-t"><b>${anIn(at)}</b> <span>${hm(at)}${anDelay(delay)}</span></p>
     ${then ? `<p class="an-then"><span class="an-k">Dann</span> ${then}</p>` : ""}${extra}
     ${(n.kind === "board" || n.kind === "change") && !leaveFirst ? comingBox(t) : ""}
-    ${n.kind === "board" && t.phase === "before" && !n.leave && Date.parse(n.at) - Date.now() > 10 * MIN ? accessBox(t) : ""}
+    ${n.kind === "board" && t.phase === "before" && !n.leave && Date.parse(n.at) - Date.now() > 10 * MIN && !nearPos(t.legs[0].dep) ? accessBox(t) : ""}
     ${links.length ? `<div class="an-links">${links.join("")}</div>` : ""}</section>`;
 }
 
@@ -1808,7 +1829,7 @@ function timeline(t) {
     rows.push(`<li class="ch-leg${past ? " past" : ""}"><ol class="ch">
       ${stop(l, l.dep, l.dep.name, "first", l.dep.cancelled)}
       <li class="ch-ride"><span></span><span class="ch-r line"></span><${t.preview ? `div class="ch-b"` : `button class="ch-b" data-leg="${t.id}:${i}" aria-expanded="${open}"`}>
-        <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">Richtung ${esc(cleanStop(l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">${!l.dep.cancelled && l.arr.endsAt ? `fährt nur bis ${esc(cleanStop(l.arr.endsAt.name))}` : !l.dep.cancelled ? "kommt hier nicht an" : "fällt aus"}</span>` : ""}${l.live || t.preview ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}${t.preview ? "" : nextStopTag(t, i)}
+        <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">${esc(richtung(l, l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">${!l.dep.cancelled && l.arr.endsAt ? `fährt nur bis ${esc(cleanStop(l.arr.endsAt.name))}` : !l.dep.cancelled ? "kommt hier nicht an" : "fällt aus"}</span>` : ""}${l.live || t.preview ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}${t.preview ? "" : nextStopTag(t, i)}
         ${t.preview ? "</div>" : `<svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`}</li>
       ${open ? `<li class="ch-detail"><span></span><span class="ch-r line"></span><div class="detail small">${isStreet(l) && Date.parse(l.dep.rt) > Date.now() ? `${spLine(l.dep)}<div class="stop-pin">${stopBtn(spStop(l.dep), l)}</div>` : ""}
         ${!isStreet(l) && l.dep.platformPlan && l.dep.platform && l.dep.platform !== l.dep.platformPlan ? `<div><span class="dly">Gleiswechsel</span> (statt ${esc(l.dep.platformPlan)})</div>` : ""}
@@ -2665,10 +2686,14 @@ let PLACES = []; try { PLACES = JSON.parse(localStorage.getItem("rb_places") || 
 // Adresssuche ausrichten (wer in München ist, will München – Peter, 16.12.): gewählter Start → Standort, falls schon erlaubt (ohne Rückfrage) →
 // gespeicherter Ort bzw. letzte Fahrt → sonst ermittelt der Server grob den Ort des Internetanschlusses (nichts davon wird gespeichert)
 let HERE_POS = null;
-function primePos() {
-  if (HERE_POS && Date.now() - HERE_POS.at < 10 * MIN) return;
-  navigator.permissions?.query?.({ name: "geolocation" }).then(r => { if (r.state !== "granted") return;
-    navigator.geolocation.getCurrentPosition(p => { HERE_POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() }; }, () => {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 10 * MIN }); }).catch(() => {});
+let POS_BUSY = false;
+function primePos(maxAge = 10 * MIN, done) {
+  if ((HERE_POS && Date.now() - HERE_POS.at < maxAge) || POS_BUSY) return;
+  POS_BUSY = true;
+  const end = () => { POS_BUSY = false; };
+  navigator.permissions?.query?.({ name: "geolocation" }).then(r => { if (r.state !== "granted") return end();
+    navigator.geolocation.getCurrentPosition(p => { HERE_POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() }; end(); done?.(); }, end, { enableHighAccuracy: false, timeout: 8000, maximumAge: maxAge }); }).catch(end);
+  if (!navigator.permissions?.query) end();
 }
 const nearQ = () => { const pos = HERE_POS && Date.now() - HERE_POS.at < 30 * MIN ? HERE_POS : null;
   const p = (W?.rFrom?.lat != null && !W.rFrom.here && W.rFrom) || pos || (W?.rFrom?.lat != null && W.rFrom) || PLACES.find(x => x.place?.lat != null)?.place || trips.find(t => t.legs?.[0]?.dep?.lat != null)?.legs[0].dep;

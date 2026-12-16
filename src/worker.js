@@ -223,7 +223,10 @@ export async function comingAt(env, t, now) {
   ]);
   const rt = x => Date.parse(x?.rt || x?.plan);
   const arrOf = c => rt(c.legs[c.legs.length - 1].to) + (c.walkEnd || 0) * MIN;
-  const conns = [...c1, ...c2].filter(c => c.legs?.length && !c.legs.some(l => l.cancelled) && !(c.walkStart >= 2));
+  // Verbindungen, die an genau dieser Haltestelle losfahren (der Planer rechnet zum Bahnsteig manchmal einen Umweg zu Fuß – die zählen trotzdem)
+  const nearS = (a, b) => a?.lat != null && b?.lat != null && Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 68) < 0.25;
+  const atStop = s => nearS(s, L.from) || (plainN(s.name) && plainN(s.name) === plainN(L.from.name));
+  const conns = [...c1, ...c2].filter(c => c.legs?.length && !c.legs.some(l => l.cancelled) && !(c.walkStart >= 2 && !atStop(c.legs[0].from)));
   const zv = v.legs[v.legs.length - 1], planArr = zv.arr.rt + (zv.walkEnd || 0) * MIN;
   const lk = x => lineKey(x);
   const same = (e, l) => (e.tripId && (l.tripId || l.tid) && e.tripId === (l.tripId || l.tid)) || (lk(e) === lk(l) && Math.abs(Date.parse(e.plan) - Date.parse(l.from?.plan || l.plan)) <= MIN);
@@ -232,10 +235,24 @@ export async function comingAt(env, t, now) {
     const c = conns.find(c => same(e, c.legs[0]));
     return { e, c, arr: c ? arrOf(c) : null, mine: mine(e) };
   });
+  // Frühere Fahrt deiner eigenen Linie: über ihren Fahrtverlauf prüfen, ob sie zu deinem Ausstieg fährt (gleiche Richtung) –
+  // unabhängig von der Verbindungssuche. Danach geht es wie geplant weiter, du bist nur früher dort.
+  const lastLeg = ni === tc.legs.length - 1, wEnd = lastLeg ? (+L.walk || +L.walkTo?.min || 0) : 0, ownDep = v.legs[ni].dep.rt, ownArrL = v.legs[ni].arr.rt;
+  await Promise.all(items.filter(x => !x.mine && !x.c && x.e.tripId && lk(x.e) === lk(L) && rt(x.e) < ownDep).slice(0, 3).map(async x => {
+    const st = await tripStops(env, x.e.tripId, Date.parse(x.e.plan)).catch(() => []);
+    const hit = st.find(s => !s.cancelled && ((L.to.stopId && s.stopId === L.to.stopId) || (plainN(s.name) && plainN(s.name) === plainN(L.to.name)) || nearS(s, L.to)));
+    if (!hit || rt(hit) > ownArrL + MIN) return;
+    const leg = { mode: x.e.mode || L.mode || "", rail: /SUBURBAN|RAIL/.test(x.e.mode || L.mode || ""), label: x.e.label, num: "", line: "", tripId: x.e.tripId, headsign: x.e.direction?.[0]?.name || "", cancelled: false,
+      from: { name: L.from.name, lat: L.from.lat, lon: L.from.lon, stopId: x.e.stopId || stop.id || "", plan: x.e.plan, rt: x.e.rt || x.e.plan, track: x.e.platform || "" },
+      to: { name: L.to.name, lat: L.to.lat ?? hit.lat, lon: L.to.lon ?? hit.lon, stopId: hit.stopId || L.to.stopId || "", plan: hit.plan, rt: hit.rt || hit.plan, track: hit.track || "" } };
+    x.early = { legs: [leg], ...(lastLeg ? (wEnd ? { walkEnd: wEnd } : {}) : { until: ni + 1 }), via: lastLeg ? null : { name: L.to.name, at: new Date(rt(hit)).toISOString() } };
+    x.arr = lastLeg ? rt(hit) + wEnd * MIN : planArr;
+  }));
   const best = Math.min(lostK >= 0 ? Infinity : planArr, ...items.filter(x => x.arr).map(x => x.arr));
   for (const x of items) x.ok = x.mine || (x.arr != null && x.arr <= best + 10 * MIN);
   // ✓ nur, wenn dieser Weg nach dem Übernehmen auch „Läuft“ zeigt (sonst „knapp“, nicht wählbar)
-  for (const x of items) if (x.ok && !x.mine && x.c) { const st = altStatus(tc, ni - 1, { from: ni > 0 ? ni - 1 : "start", legs: x.c.legs }, now); if (st && st !== "OK") { x.ok = false; x.tight = true; } }
+  const altOf = x => (x.c ? { from: ni > 0 ? ni - 1 : "start", legs: x.c.legs } : x.early ? { from: ni > 0 ? ni - 1 : "start", legs: x.early.legs, ...(x.early.until != null ? { until: x.early.until } : {}) } : null);
+  for (const x of items) if (x.ok && !x.mine && altOf(x)) { const st = altStatus(tc, ni - 1, altOf(x), now); if (st && st !== "OK") { x.ok = false; x.tight = true; } }
   // Zeigen: was bis zur zweiten passenden Abfahrt kommt (das sind die, bei denen man zögert) – Fremdes nur derselben Art (z. B. S-Bahn), höchstens 4 Zeilen
   const kindOf = l => lineKind({ label: l.label, mode: l.mode }), k0 = kindOf(L);
   const okIdx = items.map((x, i) => (x.ok ? i : -1)).filter(i => i >= 0), until = Math.max(okIdx.length ? okIdx[Math.min(1, okIdx.length - 1)] : -1, items.findIndex(x => x.mine));   // der eigene Zug immer mit
@@ -248,8 +265,12 @@ export async function comingAt(env, t, now) {
       list.push({ kind: "here", from: ni > 0 ? ni - 1 : "start", at: L.from.name, label: c.legs.map(l => l.label).join(" → "), transfers: c.transfers, walkStart: 0,
         dep: new Date(rt(c.legs[0].from)).toISOString(), depPlan: c.legs[0].from.plan, depPl: c.legs[0].from.track || "", firstStop: c.legs[0].from.name,
         arr: new Date(arrOf(c)).toISOString(), arrPlan: c.legs[c.legs.length - 1].to.plan, toName: last.to.name, legs: c.legs, ...(c.walkEnd ? { walkEnd: c.walkEnd } : {}) }); }
+    else if (x.ok && !x.mine && x.early) { idx = list.length; const l0 = x.early.legs[0];
+      list.push({ kind: "here", from: ni > 0 ? ni - 1 : "start", at: L.from.name, label: [l0.label, ...tc.legs.slice(ni + 1).map(l => l.label)].join(" → "), transfers: tc.legs.length - 1 - ni, walkStart: 0,
+        dep: l0.from.rt, depPlan: l0.from.plan, depPl: l0.from.track, firstStop: L.from.name, arr: new Date(x.arr).toISOString(), arrPlan: l0.to.plan, toName: last.to.name, legs: x.early.legs,
+        ...(x.early.until != null ? { until: x.early.until } : {}), ...(x.early.walkEnd ? { walkEnd: x.early.walkEnd } : {}), early: true }); }
     return { label: x.e.label, mode: x.e.mode || "", dir: x.e.direction?.[0]?.name || "", rt: new Date(rt(x.e)).toISOString(), platform: x.e.platform || "", ok: !!x.ok, mine: !!x.mine, tight: !!x.tight,
-      arr: x.mine ? new Date(planArr).toISOString() : x.arr ? new Date(x.arr).toISOString() : null, idx };
+      arr: x.mine ? new Date(planArr).toISOString() : x.arr ? new Date(x.arr).toISOString() : null, idx, ...(x.ok && x.early?.via ? { via: x.early.via } : {}) };
   });
   return { stop: L.from.name, rows, list };
 }

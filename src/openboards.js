@@ -116,7 +116,8 @@ export function isoBerlin(ms, roundMin = 5) {
 }
 
 // Eine bestimmte Fahrt an einem Bahnhof finden: erst um die Prognose herum, dann um die Sollzeit, dann weitere Fenster
-export async function findJourney(env, kind, eva, jid, aroundMs, { planMs, windows = 2, cache, maxVia = 3, label, after } = {}) {
+// expect/near: Rückfall (gleiche Linie, andere Kennung) nur nahe der erwarteten Sollzeit – sonst landet man bei Ringbahn & Co. auf dem Zug davor
+export async function findJourney(env, kind, eva, jid, aroundMs, { planMs, windows = 2, cache, maxVia = 3, label, after, expect, near = 3 * 60e3 } = {}) {
   const starts = [];
   // Fenster auf ein festes Viertelstunden-Raster: alle Reisen über denselben Bahnhof teilen sich eine Abfrage
   const add = ms => { const s = isoBerlin(ms - 10 * 60e3, 15); if (!starts.includes(s)) starts.push(s); };
@@ -129,7 +130,11 @@ export async function findJourney(env, kind, eva, jid, aroundMs, { planMs, windo
     const hit = list.find(x => x.jid === jid);
     if (hit) return hit;
     // Rückfall: gleiche Linie, erste passende Zeit nach der Abfahrt (z. B. gekoppelte S-Bahn-Zugteile mit eigener Kennung)
-    if (!twin && label && after) twin = list.filter(x => x.label === label && Date.parse(x.plan) > after).sort((a, b) => Date.parse(a.plan) - Date.parse(b.plan))[0] || null;
+    if (label && after && expect != null) {
+      const d = x => Math.abs(Date.parse(x.plan) - expect);
+      const c = list.filter(x => x.label === label && Date.parse(x.plan) > after && d(x) <= near).sort((a, b) => d(a) - d(b))[0];
+      if (c && (!twin || d(c) < d(twin))) twin = c;
+    } else if (!twin && label && after) twin = list.filter(x => x.label === label && Date.parse(x.plan) > after).sort((a, b) => Date.parse(a.plan) - Date.parse(b.plan))[0] || null;
   }
   return twin ? { ...twin, jid, twin: true } : null;
 }

@@ -107,13 +107,13 @@ export async function connections(env, from, to, timeMs, minT = 0, arriveBy = fa
   // Berlin/Brandenburg (Plan B, Suche ab Standort): zuerst die offizielle VBB-Verbindungssuche – schneller und mit VBB-Echtzeit.
   // Ohne Flixtrain-Wunsch; Fernverkehr bleibt bei der Bahn-Suche. Keine Treffer oder Fehler → wie bisher über MOTIS.
   const vbb = env.MOCK !== "1" && !opts.flix && !opts.noVbb && env.VBB_HAFAS_LIVE === "1";
-  const search = async mt => {
+  const search = async (mt, at = timeMs) => {
     if (vbb) {
-      const v = await hafasTrips(env, a, b, timeMs, mt, arriveBy).catch(e => (console.log("VBB-Suche:", e.message), null));
+      const v = await hafasTrips(env, a, b, at, mt, arriveBy).catch(e => (console.log("VBB-Suche:", e.message), null));
       const ok = (v || []).filter(c => !(opts.regional && isFVConn(c)) && !c.legs.some(x => x.cancelled) && !isFlixConn(c));
       if (ok.length) { count("vbb_search"); return ok.sort((x, y) => Date.parse(x.legs[0].from.plan) - Date.parse(y.legs[0].from.plan)).slice(0, 8); }
     }
-    const data = await motis(env, { fromPlace: `${a.lat},${a.lon}`, toPlace: `${b.lat},${b.lon}`, time: new Date(timeMs).toISOString(),
+    const data = await motis(env, { fromPlace: `${a.lat},${a.lon}`, toPlace: `${b.lat},${b.lon}`, time: new Date(at).toISOString(),
       numItineraries: arriveBy ? "10" : opts.regional ? "10" : "6", searchWindow: arriveBy ? "2700" : "5400",
       ...(opts.regional && !opts.noModes ? { transitModes: "TRAM,SUBWAY,FERRY,BUS,RAIL,REGIONAL_FAST_RAIL,REGIONAL_RAIL,SUBURBAN,ODM" } : {}),
       // Umfahren einer gesperrten Linie: ohne ihr Verkehrsmittel suchen (MOTIS kennt keine einzelnen Linien zum Ausschließen)
@@ -136,6 +136,20 @@ export async function connections(env, from, to, timeMs, minT = 0, arriveBy = fa
     return l;
   };
   let list = await search(minT);
+  // Start direkt am Bahnhof, aber der Planer rechnet einen langen Umweg dorthin (z. B. 110 m Luftlinie → 766 m / 11 Min.):
+  // Gehzeit über die Luftlinie schätzen und Züge nachsuchen, die damit noch zu schaffen sind
+  if (!arriveBy) {
+    const cut = Math.max(0, ...list.map(c => fixWalk(c, a)));
+    if (cut >= 3) {
+      const early = await search(minT, timeMs - cut * MIN).catch(() => []);
+      early.forEach(c => fixWalk(c, a));
+      const seen = new Set(), sig = c => c.legs.map(x => `${x.label}@${x.from.plan}`).join("|");
+      list = [...early.filter(c => Date.parse(c.legs[0].from.rt || c.legs[0].from.plan) - (c.walkStart || 0) * MIN >= timeMs - MIN), ...list]
+        .filter(c => { const k = sig(c); if (seen.has(k)) return false; seen.add(k); return true; })
+        .sort((x, y) => Date.parse(x.legs[0].from.plan) - Date.parse(y.legs[0].from.plan)).slice(0, 8);
+      count("walk_fix");
+    }
+  }
   // Der Planer zählt einen Fußweg als Umstiegszeit. Wird daraus durch „sitzen bleiben“ ein kürzerer Umstieg als deine Mindestzeit,
   // lieber die Verbindung mit gleicher Ankunft nehmen, die deine Umstiegszeit wirklich einhält (z. B. einen Bus früher).
   const minT0 = Math.max(0, minT | 0);
@@ -150,6 +164,20 @@ export async function connections(env, from, to, timeMs, minT = 0, arriveBy = fa
       .sort((x, y) => Date.parse(x.dep) - Date.parse(y.dep));
   }
   return list;
+}
+
+// Fußweg zum ersten Halt unplausibel lang (Start höchstens 200 m Luftlinie entfernt, Weg mehr als dreimal so lang)? → Schätzung mit Reserve.
+// Gibt zurück, um wie viele Minuten gekürzt wurde.
+export function fixWalk(c, a) {
+  if (!a || a.lat == null || !c?.legs?.length || !(c.walkStart >= 1)) return 0;
+  const d = distM(a, c.legs[0].from);
+  if (!(d <= 200)) return 0;
+  const est = Math.max(3, Math.ceil(d * 1.5 / 75) + 2);
+  if (c.walkStart < est + 3 || (c.walkStartM && c.walkStartM < 3 * Math.max(d, 50))) return 0;
+  const cut = c.walkStart - est;
+  c.walkStart = est; c.walkStartM = Math.round(Math.max(d, 50) * 1.5); c.walkFix = true;
+  if (c.dep && c.src !== "vbb") c.dep = new Date(Date.parse(c.dep) + cut * MIN).toISOString();
+  return cut;
 }
 
 // Der Planer schickt dich manchmal eine Station zu früh raus und lässt dich laufen, obwohl derselbe Bus/dieselbe Bahn
@@ -239,7 +267,7 @@ export async function resolveLeg(env, l, cache = new Map()) {
   }).filter(x => x.s >= (t ? 2 : 4)).sort((a, b) => b.s - a.s);
   const e = scored[0]?.e;
   if (!e) return base;
-  const arr = t ? await findJourney(env, "arr", t.eva, e.jid, Date.parse(l.to.plan), { windows: 2, cache, label: e.label, after: dep }).catch(() => null) : null;
+  const arr = t ? await findJourney(env, "arr", t.eva, e.jid, Date.parse(l.to.plan), { windows: 2, cache, label: e.label, after: dep, expect: Date.parse(l.to.plan) }).catch(() => null) : null;
   // live: Echtzeit zum Zeitpunkt der Zuordnung (für die Beobachtung von Alternativen)
   return { ...base, jid: e.jid, label: e.label,
     live: { dep: { rt: e.rt, pl: e.platform, c: e.cancelled, rtKnown: e.realtime }, arr: arr ? { rt: arr.rt, pl: arr.platform, c: arr.cancelled, rtKnown: arr.realtime } : null },

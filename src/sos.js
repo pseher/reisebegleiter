@@ -5,7 +5,7 @@
 // 4. Ab jedem Ausstieg Verbindungen zum Ziel suchen, nach Ankunft sortieren, live mitprüfen.
 import { evaluate, HUBS, changesFV } from "./engine.js";
 import { findJourney } from "./openboards.js";
-import { connections } from "./routing.js";
+import { connections, tripStops } from "./routing.js";
 import { byEva, search as searchStationsSync } from "./stations.js";
 import { watchAlts } from "./monitor.js";
 
@@ -58,11 +58,16 @@ export async function sos(env, trip, here, now = Date.now()) {
   const goal = ahead[ahead.length - 1];
   if (goal && !pick.includes(goal)) { if (pick.length >= 4) pick.pop(); pick.push(goal); }
 
+  // Sollzeiten der Fahrt an den Halten (Transitous): damit die Zuordnung bei wechselnder Zugkennung (Ringbahn) nicht auf den Zug davor springt
+  const expAt = new Map();
+  if (leg.tid) { const st = await tripStops(env, leg.tid, Date.parse(leg.from.plan)).catch(() => []);
+    for (const x of [...pick, ...(to.eva ? [{ eva: to.eva }] : [])]) { const b = byEva(x.eva), s = st.find(s => (s.eva && s.eva === x.eva) || (b && s.lat != null && km(b, s) < 0.4)); if (s) expAt.set(x.eva, Date.parse(s.plan)); } }
+  const exp = e => (expAt.has(e) ? { expect: expAt.get(e) } : {});
   // Echtzeit-Ankunft an jedem Kandidaten (Halte schon hinter dir fallen weg)
   const exits = [];
   for (const x of pick) {
     if (!leg.jid) break;
-    const hit = await findJourney(env, "arr", x.eva, leg.jid, Math.max(now, lv.dep.rt) + 5 * MIN, { windows: 6, cache, maxVia: 1, label: leg.label, after: lv.dep.plan }).catch(() => null);
+    const hit = await findJourney(env, "arr", x.eva, leg.jid, Math.max(now, lv.dep.rt) + 5 * MIN, { windows: 6, cache, maxVia: 1, label: leg.label, after: lv.dep.plan, ...exp(x.eva) }).catch(() => null);
     if (!hit || Date.parse(hit.rt) < now - MIN) continue;
     exits.push({ eva: x.eva, name: clean(hit.name || x.name), arr: Date.parse(hit.rt), plan: hit.plan, platform: hit.platformPlan || hit.platform || "", delay: Math.round((Date.parse(hit.rt) - Date.parse(hit.plan)) / MIN) });
   }
@@ -86,7 +91,7 @@ export async function sos(env, trip, here, now = Date.now()) {
   }
   // Fährt dein Zug selbst bis zum Ziel? Dann „Sitzen bleiben“
   if (leg.jid && to.eva && to.eva !== leg.to.eva) {
-    const hit = await findJourney(env, "arr", to.eva, leg.jid, Math.max(now, lv.arr.rt), { windows: 10, cache, maxVia: 1, label: leg.label, after: lv.dep.plan }).catch(() => null);
+    const hit = await findJourney(env, "arr", to.eva, leg.jid, Math.max(now, lv.arr.rt), { windows: 10, cache, maxVia: 1, label: leg.label, after: lv.dep.plan, ...exp(to.eva) }).catch(() => null);
     // ohne Prognose fürs Ziel: mindestens die aktuelle Verspätung des Zugs annehmen
     const curDelay = Math.max(0, lv.arr.delay || lv.dep.delay || 0), arrMs = hit ? Math.max(Date.parse(hit.rt), Date.parse(hit.plan) + curDelay * MIN) : 0;
     if (hit) hit.rt = new Date(arrMs).toISOString();
