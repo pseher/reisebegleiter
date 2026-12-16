@@ -9,7 +9,7 @@ import { importTrip, onlyBahnLink } from "./importer.js";
 import { answer as helpAnswer, mailOwner } from "./help.js";
 import { healthCheck, importReport, opsState } from "./transit.js";
 import { board, findJourney, isoBerlin, rawBoard, normalize, WINDOW_MIN } from "./openboards.js";
-import { evaluate, changesFV, isFV } from "./engine.js";
+import { evaluate, changesFV, isFV, lineKind } from "./engine.js";
 import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts, whereCheck } from "./monitor.js";
 import { budgetLeft } from "./budget.js";
 import { sos } from "./sos.js";
@@ -196,6 +196,59 @@ function checkLegs(legs) {
   if (legs.some((l, i) => i > 0 && Date.parse(l.from.plan) < Date.parse(legs[i - 1].to.plan) - MIN)) return "Anschluss fährt vor der Ankunft ab";
   if (Date.parse(legs[legs.length - 1].to.plan) < Date.now() - 30 * MIN) return "Diese Fahrt ist schon vorbei. Bitte prüfe Datum und Uhrzeit.";
   return "";
+}
+
+// „Was gerade kommt“: Abfahrtstafel der Wartehaltestelle mit einer Verbindungssuche ab dort abgleichen.
+// ✓ = diese Abfahrt ist die erste Fahrt einer brauchbaren Verbindung (Ankunft höchstens 10 Min. nach Plan bzw. bester Möglichkeit).
+export async function comingAt(env, t, now) {
+  const tc = { ...t, legs: t.legs.map(l => ({ ...l, from: withCoords(l.from), to: withCoords(l.to) })) }, v = evaluate(tc, now), n = v.next;
+  if (!n || !["board", "change", "lost"].includes(n.kind)) return null;
+  // Anschluss weg: man steht am Umsteigebahnhof – genau dann ist „Was gerade kommt“ am wichtigsten
+  const lostK = n.kind === "lost" ? v.transfers.findIndex(x => x.status === "LOST") : -1, ni = lostK >= 0 ? lostK + 1 : n.i;
+  if (ni == null || ni < 0 || !tc.legs[ni]) return null;
+  const L = tc.legs[ni], dep = lostK >= 0 ? now : v.legs[ni].dep.rt;
+  if (dep - now > 20 * MIN) return null;
+  let stop = L.from.stopId ? { id: L.from.stopId } : null;
+  if (!stop && L.from.lat != null) stop = (await stopsNear(env, L.from.lat, L.from.lon).catch(() => []))[0] || null;
+  if (!stop) return null;
+  const last = tc.legs[tc.legs.length - 1], dz = last.walkTo?.lat != null ? last.walkTo : last.to;
+  const to = dz.eva && dz === last.to ? { eva: dz.eva, lat: dz.lat, lon: dz.lon } : dz.lat != null ? { lat: dz.lat, lon: dz.lon } : null;
+  const from = L.from.eva ? { eva: L.from.eva, lat: L.from.lat, lon: L.from.lon } : L.from.lat != null ? { lat: L.from.lat, lon: L.from.lon } : null;
+  if (!to || !from) return null;
+  const own = +L.minT || 0;
+  const [deps, c1, c2] = await Promise.all([
+    stopDepartures(env, stop, now - MIN).catch(() => []),
+    connections(env, from, to, now - MIN, own).catch(() => []),
+    connections(env, from, to, now + 9 * MIN, own).catch(() => []),
+  ]);
+  const rt = x => Date.parse(x?.rt || x?.plan);
+  const arrOf = c => rt(c.legs[c.legs.length - 1].to) + (c.walkEnd || 0) * MIN;
+  const conns = [...c1, ...c2].filter(c => c.legs?.length && !c.legs.some(l => l.cancelled) && !(c.walkStart >= 2));
+  const zv = v.legs[v.legs.length - 1], planArr = zv.arr.rt + (zv.walkEnd || 0) * MIN;
+  const lk = x => lineKey(x);
+  const same = (e, l) => (e.tripId && (l.tripId || l.tid) && e.tripId === (l.tripId || l.tid)) || (lk(e) === lk(l) && Math.abs(Date.parse(e.plan) - Date.parse(l.from?.plan || l.plan)) <= MIN);
+  const mine = e => lostK < 0 && same(e, { ...L, tripId: L.tid, plan: L.from.plan });
+  const items = deps.filter(e => !e.cancelled && rt(e) >= now - MIN / 2 && rt(e) <= now + 25 * MIN).sort((a, b) => rt(a) - rt(b)).slice(0, 12).map(e => {
+    const c = conns.find(c => same(e, c.legs[0]));
+    return { e, c, arr: c ? arrOf(c) : null, mine: mine(e) };
+  });
+  const best = Math.min(lostK >= 0 ? Infinity : planArr, ...items.filter(x => x.arr).map(x => x.arr));
+  for (const x of items) x.ok = x.mine || (x.arr != null && x.arr <= best + 10 * MIN);
+  // Zeigen: was bis zur zweiten passenden Abfahrt kommt (das sind die, bei denen man zögert) – Fremdes nur derselben Art (z. B. S-Bahn), höchstens 4 Zeilen
+  const kindOf = l => lineKind({ label: l.label, mode: l.mode }), k0 = kindOf(L);
+  const okIdx = items.map((x, i) => (x.ok ? i : -1)).filter(i => i >= 0), until = okIdx.length ? okIdx[Math.min(1, okIdx.length - 1)] : -1;
+  const shown = items.filter((x, i) => i <= until && (x.ok || kindOf(x.e) === k0)).slice(0, 4);
+  if (shown.length < 2) return { stop: L.from.name, rows: [], list: [] };   // nur der eigene Zug: steht schon in der Ansage
+  const list = [], rows = shown.map(x => {
+    let idx = null;
+    if (x.ok && !x.mine && x.c) { idx = list.length; const c = x.c;
+      list.push({ kind: "here", from: ni > 0 ? ni - 1 : "start", at: L.from.name, label: c.legs.map(l => l.label).join(" → "), transfers: c.transfers, walkStart: 0,
+        dep: new Date(rt(c.legs[0].from)).toISOString(), depPlan: c.legs[0].from.plan, depPl: c.legs[0].from.track || "", firstStop: c.legs[0].from.name,
+        arr: new Date(arrOf(c)).toISOString(), arrPlan: c.legs[c.legs.length - 1].to.plan, toName: last.to.name, legs: c.legs, ...(c.walkEnd ? { walkEnd: c.walkEnd } : {}) }); }
+    return { label: x.e.label, mode: x.e.mode || "", dir: x.e.direction?.[0]?.name || "", rt: new Date(rt(x.e)).toISOString(), platform: x.e.platform || "", ok: !!x.ok, mine: !!x.mine,
+      arr: x.mine ? new Date(planArr).toISOString() : x.arr ? new Date(x.arr).toISOString() : null, idx };
+  });
+  return { stop: L.from.name, rows, list };
 }
 
 // Frühere Fahrten für EINE Teilstrecke (z. B. einen Bus früher zum Umstieg), Rest der Reise bleibt
@@ -723,6 +776,19 @@ async function api(req, env, url) {
     t.state = { ...(t.state || {}), here: { at: now, mode, list, ...(from ? { from } : {}) } };
     await db.update(env, "rb_trips", t.id, { state: t.state });
     return json(view(t, now));
+  }
+
+  // „Was gerade kommt“ (Peter, 16.12.: „am Bahnsteig … nicht weiß, ob man die kommende Bahn nehmen kann“):
+  // die nächsten Abfahrten an der Haltestelle, an der man laut Plan wartet – je Abfahrt: bringt sie dich hin (✓ an …) oder nicht.
+  const mcm = /^\/api\/trips\/([0-9a-f-]{36})\/coming$/i.exec(p);
+  if (mcm && method === "GET") {
+    const t = await ownTrip(env, dev, mcm[1]);
+    if (!t) return fail(404, "Reise nicht gefunden");
+    const now = Date.now(), r = await comingAt(env, t, now).catch(e => (console.log("Was gerade kommt:", e.message), null));
+    if (!r) return json({ rows: [] });
+    count("coming");
+    if (r.list.length) { t.state = { ...(t.state || {}), here: { at: now, mode: "coming", list: r.list } }; await db.update(env, "rb_trips", t.id, { state: t.state }); }
+    return json({ stop: r.stop, rows: r.rows });
   }
 
   // „Woanders?“: Beim Öffnen der Fahrt (Standort schon erlaubt) einmal prüfen, ob man noch auf der Strecke ist.

@@ -1131,6 +1131,22 @@ function bestCard(t) {
     <button class="btn" data-adopt="${b.data}" data-zb="${a.zb ? "1" : ""}" data-adopt-text="${esc(`${a.label}: ab ${from} ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">So fahren</button>${links}</section>`;
 }
 const femLineC = l => /^(S|U)\s?\d/i.test(String(l?.label || "").trim()) || /TRAM|SUBWAY|FERRY|SUBURBAN/i.test(String(l?.mode || "")) || /^(Tram|STR|Fähre)\b/i.test(String(l?.label || "").trim());
+// „Was gerade kommt“: die nächsten Abfahrten an der Haltestelle, an der du wartest – bringt dich die hin? (✓ / passt nicht)
+const COMING = new Map();
+function comingBox(t) {
+  const key = `${t.id}|${t.legs.map(l => l.dep.plan).join()}|${t.next?.kind || ""}`, c = COMING.get(key);
+  if ((!c || Date.now() - c.at > 60e3) && !c?.busy) {
+    COMING.set(key, { ...(c || { at: 0, rows: [] }), busy: true });
+    api(`/api/trips/${t.id}/coming`).then(r => { COMING.set(key, { at: Date.now(), rows: r?.rows || [] }); if (openId === t.id) render(); }).catch(() => COMING.set(key, { at: Date.now(), rows: [] }));
+  }
+  const rows = c?.rows || [];
+  if (rows.length < 2) return "";
+  return `<div class="coming"><p class="cm-h">Was gerade kommt</p>${rows.map(r => {
+    const right = r.mine ? `<span class="cm-ok">✓ dein Plan</span>` : r.ok ? `<span class="cm-ok">✓ an ${hm(r.arr)}${r.idx != null ? " ›" : ""}</span>` : `<span class="cm-no">passt nicht</span>`;
+    const inner = `<span class="cl-l">${esc(nice(r))}</span><span class="cm-dir">${esc(cleanStop(r.dir))}</span>${right}<span class="cm-t">${anIn(r.rt)}${r.platform ? ` · ${esc(platWord(r, r.platform))}` : ""}</span>`;
+    return r.idx != null ? `<button class="cm-row ok" data-adopt="${t.id}|0|${r.idx}|here" data-adopt-text="${esc(`${nice(r)} ${cleanStop(r.dir)}: ab ${hm(r.rt)}, an ${hm(r.arr)}`)}">${inner}</button>`
+      : `<div class="cm-row ${r.mine ? "mine" : r.ok ? "ok" : "no"}">${inner}</div>`; }).join("")}</div>`;
+}
 // ---------- Ansage: unterwegs genau eine Ansage in fester Form (Thomas, 16.12.: „In der Schnelle liest man nur Ort, Zeit und Verkehrsmittel“) ----------
 // Zeile 1: was tun + wo (groß) · Zeile 2: wann (Countdown) · Zeile 3: „Dann …“. Farbe nur für den Zustand.
 const lineK = s => String(s || "").replace(/\s|\(.*\)/g, "").toUpperCase();
@@ -1232,6 +1248,7 @@ function ansageCard(t) {
     <p class="an-do">${doW}</p><p class="an-where">${where}</p>${sub ? `<p class="an-sub">${sub}</p>` : ""}
     <p class="an-t"><b>${anIn(at)}</b> <span>${hm(at)}${anDelay(delay)}</span></p>
     ${then ? `<p class="an-then"><span class="an-k">Dann</span> ${then}</p>` : ""}${extra}
+    ${(n.kind === "board" || n.kind === "change") && !leaveFirst ? comingBox(t) : ""}
     ${n.kind === "board" && t.phase === "before" && !n.leave && Date.parse(n.at) - Date.now() > 10 * MIN ? accessBox(t) : ""}
     ${links.length ? `<div class="an-links">${links.join("")}</div>` : ""}</section>`;
 }
@@ -1902,6 +1919,7 @@ function renderTrip(t, many) {
       <div>Über <b>${esc(t.back.via)}</b> bist du ca. <b>${hm(t.back.arr)}</b> da statt ${hm(t.back.cur)}.</div>
       <div class="row cmp-act"><button class="btn" data-undo="${t.id}" data-first="1" data-back="1">Zurück zum alten Weg</button></div></section>` : ""}
     ${AN ? AN_REC : t.follow === true || SK ? "" : (() => { const r = recNow(t); return r ? recCard(t, r) : nextCard(t.next, t); })()}
+    ${!AN && !SK && t.follow !== true && t.next?.kind === "lost" ? (b => (b ? `<section class="card">${b}</section>` : ""))(comingBox(t)) : ""}
     ${pushOffBox(t)}
     ${SK ? "" : himCard(t)}
     ${fbTripCard(t)}

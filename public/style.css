@@ -1084,3 +1084,15 @@ div.ch-b { cursor: default; }
 .best .an-k { font-size: 1.0625rem; font-weight: 700; margin-bottom: 4px; }
 .best .an-sub { margin-top: 4px; }
 .best .btn { margin: 12px 0 2px; }
+/* Was gerade kommt: je Abfahrt eine Zeile – Linie, Ziel, ✓ / passt nicht; darunter wann und wo */
+.coming { margin-top: 12px; }
+.cm-h { font-weight: 700; font-size: .9375rem; margin: 0 0 2px !important; }
+.cm-row { display: grid; grid-template-columns: auto 1fr auto; column-gap: 8px; row-gap: 1px; align-items: baseline; width: 100%; padding: 8px 0; border: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); background: none; font: inherit; color: inherit; text-align: left; }
+button.cm-row { cursor: pointer; }
+.cm-row .cl-l { font-size: .8125rem; }
+.cm-dir { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-t { grid-column: 2 / 4; font-size: .875rem; color: var(--muted); }
+.cm-ok { color: var(--ok); font-weight: 700; white-space: nowrap; }
+.cm-no { color: var(--muted); white-space: nowrap; }
+.cm-row.no .cl-l { opacity: .55; } .cm-row.no .cm-dir { color: var(--muted); font-weight: 500; }
+.cm-row.mine .cm-dir { font-weight: 700; }

@@ -344,7 +344,9 @@ async function motisGet(env, path, params) {
 const MOCK_STOP = { name: "Mommsenstraße", lat: 52.5045, lon: 13.3066 };
 // Haltestellen in der Nähe eines Standorts
 export async function stopsNear(env, lat, lon, wide = false) {
-  if (env.MOCK === "1") return [{ eva: "", id: "mock_mommsen", ...MOCK_STOP, area: "Berlin", stop: true, dist: 180 }];
+  if (env.MOCK === "1") { const k = isBerlinTest() ? nearStop(lat, lon, 0.5) : null;   // Berliner Testnetz: echte Testhaltestelle (für Abfahrten)
+    if (k) { const b = await import("./mockberlin.js"); const s = b.BSTOPS[k]; return [{ eva: "", id: `mock:${k}`, name: s[0].replace(/ \(Berlin\)$/, ""), area: "Berlin", lat: s[1], lon: s[2], stop: true, dist: 50 }]; }
+    return [{ eva: "", id: "mock_mommsen", ...MOCK_STOP, area: "Berlin", stop: true, dist: 180 }]; }
   // Die Rückwärtssuche liefert nur die paar nächsten Halte eines Punkts: zusätzlich ~400 m in jede Richtung fragen und zusammenführen,
   // damit z. B. die U-Bahn ein paar Straßen weiter nicht fehlt (5 Abfragen parallel, je Ort zwischengespeichert)
   const pts = wide ? [[0, 0], [0.0036, 0], [-0.0036, 0], [0, 0.0059], [0, -0.0059]] : [[0, 0]];
