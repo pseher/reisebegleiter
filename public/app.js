@@ -1110,11 +1110,14 @@ function nextCard(n, t) {
 const shortPlace = n => cleanStop(n).split(",")[0].trim();
 let PB_FULL = null;   // „Alle Möglichkeiten“ (die volle Plan-B-Liste) nur auf ausdrücklichen Wunsch
 // Bester Weg ab hier: aus allen gefundenen Möglichkeiten (ab dem nächsten Halt bzw. ab dem Umstieg) genau einer
+// Dieselben Linien ab demselben Halt wie dein Plan, nur irgendwo ein späterer Zug (z. B. gleiche S 41, dann die S 2 zehn Minuten später)
+const sameLines = (t, a) => { const rest = a.from === "start" ? t.legs : t.legs.slice(+a.from + 1);
+  return rest.length > 0 && a.until == null && (a.legs || []).length === rest.length && a.legs.every((l, j) => lineK(l.label) === lineK(rest[j].label)) && sameStation(a.legs[0].from?.name || "", rest[0].dep.name); };
 function bestPick(t, noSame = false) {
   const cand = [];
-  (t.here?.list || []).forEach((a, i) => cand.push({ a, data: `${t.id}|0|${i}|here` }));
-  // noSame: der nächste Zug auf demselben Weg ist kein Vorschlag – der kommt von selbst, falls der Umstieg nicht klappt
-  (t.transfers || []).forEach((x, k) => { if (x.status !== "DONE") (x.alt || []).forEach((a, i) => { if (!(noSame && isSameWay(t, k, a))) cand.push({ a, data: `${t.id}|${k}|${i}` }); }); });
+  // noSame: der nächste Zug auf demselben Weg ist kein Vorschlag – der kommt von selbst, falls der Umstieg nicht klappt (steht schon in der Ansage)
+  (t.here?.list || []).forEach((a, i) => { if (!(noSame && sameLines(t, a))) cand.push({ a, data: `${t.id}|0|${i}|here` }); });
+  (t.transfers || []).forEach((x, k) => { if (x.status !== "DONE") (x.alt || []).forEach((a, i) => { if (!(noSame && (isSameWay(t, k, a) || sameLines(t, a)))) cand.push({ a, data: `${t.id}|${k}|${i}` }); }); });
   // nur, was nach dem Übernehmen auch „Läuft“ zeigt (grün) – sonst wählt man und es bleibt gelb
   const green = cand.filter(c => c.a.green === true), pool = green.length ? green : cand.filter(c => c.a.green !== false);
   const i = bestIdx(pool.map(c => c.a), t.plan.dep);
@@ -1816,7 +1819,8 @@ function previewTrip(legs) {
   const L = legs.map((l, i) => ({ ...l, dir: l.dir || l.direction || "", live: false,
     dep: { ...l.from, rt: l.from.plan, delay: 0 }, arr: { ...l.to, rt: l.to.plan, delay: 0 },
     ...(i === legs.length - 1 && l.walkTo ? { walkEnd: +l.walk || +l.walkTo.min || 0 } : {}) }));
-  const transfers = L.slice(1).map((nx, i) => { const gap = Math.round((Date.parse(nx.dep.plan) - Date.parse(L[i].arr.plan)) / MIN), w = +legs[i].walk || 0;
+  const ms = x => Date.parse(x?.rt || x?.plan), arrLive = l => Math.max(ms(l.to), Date.parse(l.to.plan) + Math.max(0, ms(l.from) - Date.parse(l.from.plan)));   // wie in der Fahrt: bekannte Verspätung zählt
+  const transfers = L.slice(1).map((nx, i) => { const gap = Math.round(Math.min(Date.parse(nx.dep.plan) - Date.parse(L[i].arr.plan), ms(legs[i + 1].from) - arrLive(legs[i])) / MIN), w = +legs[i].walk || 0;
     const lv = gapLevel(gap, MINT, w, localSame(legs[i], legs[i + 1]));   // wie in der Trefferliste
     return { at: L[i].arr.name, gap, walkMin: w, status: lv === "ok" ? "OK" : lv === "warn" ? "WATCH" : "RISK", fromLeg: L[i], toLeg: nx, arrPl: L[i].arr.platform, depPl: nx.dep.platform }; });
   return { id: "preview", preview: true, phase: "before", legs: L, transfers };
@@ -3023,7 +3027,9 @@ function connList(list) {
     const L = c.legs, first = L[0], lastL = L[L.length - 1], dep = first.from.plan;
     const late = Math.round((Date.parse(first.from.rt || c.dep || first.from.plan) - Date.parse(first.from.plan)) / MIN), arrLate = Math.round((Date.parse(lastL.to.rt || lastL.to.plan) - Date.parse(lastL.to.plan)) / MIN);
     const mine = sameTrains(c, W?.fav), cur = R && isRef(c, R);
-    const gaps = L.slice(1).map((l, k) => ({ at: L[k].to.name, g: Math.round((Date.parse(l.from.plan) - Date.parse(L[k].to.plan)) / MIN), w: L[k].walk || 0, sit: same(l.label, L[k].label), loc: localSame(L[k], l) }));
+    // Umstiegszeit wie in der Fahrt selbst: mit bekannter Verspätung (Abfahrtsverspätung zählt auch für die Ankunft) – sonst grün in der Liste, gelb nach dem Wählen
+    const ms = x => Date.parse(x.rt || x.plan), arrLive = l => Math.max(ms(l.to), Date.parse(l.to.plan) + Math.max(0, ms(l.from) - Date.parse(l.from.plan)));
+    const gaps = L.slice(1).map((l, k) => ({ at: L[k].to.name, g: Math.round(Math.min(Date.parse(l.from.plan) - Date.parse(L[k].to.plan), ms(l.from) - arrLive(L[k])) / MIN), w: L[k].walk || 0, sit: same(l.label, L[k].label), loc: localSame(L[k], l) }));
     if (K && ph === "pre") gaps.push({ at: K.first.at.name, g: Math.round((Date.parse(K.first.dep) - Date.parse(lastL.to.plan)) / MIN), sit: same(lastL.label, K.first.label) });
     if (K && ph === "post") gaps.push({ at: K.last.to, g: Math.round((Date.parse(first.from.plan) - Date.parse(K.last.arr)) / MIN), sit: same(first.label, K.last.label) });
     const real = gaps.filter(x => !x.sit), tight = real.sort((a, b) => (a.g - (a.w || 0) * 0.8) - (b.g - (b.w || 0) * 0.8))[0], sitG = gaps.find(x => x.sit);
