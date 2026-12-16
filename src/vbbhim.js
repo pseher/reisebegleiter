@@ -7,7 +7,7 @@ const MIN = 60e3;
 const arr = x => (Array.isArray(x) ? x : x ? [x] : []);
 const inVBB = s => s?.lat != null && s.lat > 51.3 && s.lat < 53.6 && s.lon > 11.2 && s.lon < 14.8;
 const km = (a, b) => (a?.lat == null || b?.lat == null ? Infinity : Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(a.lat * Math.PI / 180)));
-const plain = t => String(t || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const plain = t => String(t || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const LINES = new Map();   // Linie|Tag → { at, list } (20 Min. gemerkt, gilt für alle Fahrten eines Laufs und darüber hinaus)
 
 export async function lineMsgs(env, line, date) {
@@ -81,7 +81,8 @@ export async function himCheck(env, trip, now = Date.now()) {
   trip.state = { ...st, him: { at: now, key: trip.legs.map(l => l.from.plan).join(), list, sent: [...sent, ...fresh.map(x => x.id)].slice(-30) } };
   trip._dirty = true;
   // Mitteilung nur, solange man noch nicht in diesem Fahrzeug sitzt
-  const tell = fresh.filter(x => Date.parse(trip.legs[x.i].from.plan) > now);
+  // Aufzüge/Rolltreppen nur in der App (Hinweise zur Strecke), nicht als Mitteilung – sonst zu viel für alle anderen
+  const tell = fresh.filter(x => Date.parse(trip.legs[x.i].from.plan) > now && !/Aufzug|Fahrtreppe|Rolltreppe/i.test(`${x.head} ${x.cat}`));
   if (!tell.length) return null;
   const x = tell[0], more = tell.length > 1 ? ` (+${tell.length - 1} weitere)` : "";
   return { title: `🚧 ${x.head || "Hinweis"} – ${/^\d/.test(x.line) ? (/TRAM/i.test(trip.legs[x.i].mode || "") ? "Tram" : /SUBWAY/i.test(trip.legs[x.i].mode || "") ? "U" : "Bus") + " " : ""}${x.line}${more}`,

@@ -313,7 +313,7 @@ export const destName = legs => { const l = [...legs].reverse().find(x => !LOCAL
 export function diff(trip, v, prev = {}, now = Date.now()) {
   const st = { tr: [], legC: { ...(prev.legC || {}) }, pl: { ...(prev.pl || {}) }, start: prev.start ?? null, rem: { ...(prev.rem || {}) }, zb: !!prev.zb, alt: prev.alt || {}, warned: !!prev.warned };
   const msgs = [], tag = k => `${trip.id}-${k}`;
-  const ref = v.legs[v.legs.length - 1].arr.rt, spar = trip.ticket === "spar" && !v.zbLifted;
+  const zL = v.legs[v.legs.length - 1], ref = zL.arr.rt + (zL.walkEnd || 0) * MIN, spar = trip.ticket === "spar" && !v.zbLifted;   // an der Haustür (wie die Möglichkeiten)
   // Zugbindung höchstens einmal erwähnen – zusammen mit dem Grund
   const zbNote = () => (trip.ticket === "spar" && v.zbLifted && !st.zb ? ((st.zb = true), " Deine Zugbindung ist damit voraussichtlich aufgehoben.") : "");
   const lostK = v.transfers.findIndex(t => t.status === "LOST");

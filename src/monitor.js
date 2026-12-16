@@ -729,8 +729,9 @@ export function pushKind(m) {
 export function bundle(msgs) {
   if (msgs.length === 1) return msgs[0];
   const list = [...msgs].sort((x, y) => (y.urgent ? 1 : 0) - (x.urgent ? 1 : 0)), top = list[0];
-  const rest = list.slice(1, 4).map(m => `${m.title.replace(/^\P{L}+/u, "")}: ${m.body}`).join(" ");
-  return { ...top, body: `${top.body} · Außerdem: ${rest}`.slice(0, 600), urgent: list.some(m => m.urgent) };
+  // Weiteres nur als Stichwort – die Mitteilung bleibt kurz (Einzelheiten in der App)
+  const rest = list.slice(1, 4).map(m => m.title.replace(/^\P{L}+/u, "")).join(" · ");
+  return { ...top, body: `${top.body} Außerdem: ${rest}.`.slice(0, 400), urgent: list.some(m => m.urgent) };
 }
 
 // Cron: jede Minute

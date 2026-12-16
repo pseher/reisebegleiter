@@ -203,7 +203,7 @@ test("Verkehrsmittel richtig benannt", async () => {
 test("Mehrere Meldungen einer Fahrt → eine Mitteilung, die dringende zuerst", async () => {
   const { bundle } = await import("../src/monitor.js");
   const m = bundle([{ title: "🛤️ Gleiswechsel", body: "Jetzt Gleis 5." }, { title: "❌ Anschluss in Leipzig klappt nicht", body: "ICE 1601 fährt schon.", urgent: true }]);
-  assert.match(m.title, /klappt nicht/); assert.match(m.body, /Außerdem: Gleiswechsel: Jetzt Gleis 5/); assert.equal(m.urgent, true);
+  assert.match(m.title, /klappt nicht/); assert.match(m.body, /Außerdem: Gleiswechsel\./); assert.ok(!/Jetzt Gleis 5/.test(m.body), "nur Stichwort"); assert.equal(m.urgent, true);
 });
 
 test("Reiner bahn.de-Link (vbid) wird freundlich erklärt statt Fehler", async () => {

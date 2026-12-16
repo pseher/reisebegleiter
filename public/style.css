@@ -1078,3 +1078,9 @@ div.ch-b { cursor: default; }
 .legstops li.ls-next { font-weight: 700; }
 .ls-tag { font-size: .75rem; font-weight: 700; color: #fff; background: var(--accent); padding: 1px 7px; border-radius: 999px; margin-left: 4px; }
 .now-at { display: block; margin-top: 4px; font-size: .9375rem; color: var(--accent); }
+/* Ein Vorschlag statt Plan-B-Liste */
+.best { border-radius: var(--r); padding: 14px 16px 10px; margin: 0 0 12px; background: var(--card); border: 1.5px solid var(--line); }
+.best p { margin: 0; }
+.best .an-k { font-size: 1.0625rem; font-weight: 700; margin-bottom: 4px; }
+.best .an-sub { margin-top: 4px; }
+.best .btn { margin: 12px 0 2px; }

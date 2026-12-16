@@ -506,10 +506,13 @@ function jetztCard(t, slim = false) {
   if (t.follow === true) { const z = t.legs[t.legs.length - 1].arr;   // mitverfolgt: Ankunft statt eigener Schritte
     return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}"><div class="jk"><span>${ic("eye", "i-in")} Mitverfolgt · ${esc(cleanStop(t.legs[0].dep.name))} → ${esc(cleanStop(z.name))}</span><span>${esc(listState(t))}</span></div>
       <div class="jt"><b>${hm(z.rt)}</b> <span>Ankunft${z.platform ? ` · ${esc(platWord(t.legs[t.legs.length - 1], z.platform))}` : ""}</span></div></button>`; }
-  const rn = t._pb ? null : recNow(t);
+  // Knapp, aber der nächste fährt denselben Weg: ruhig (gelb), ohne Plan B – „klappt's nicht: 11:12“
+  const rn0 = t._pb || t._sw ? null : recNow(t), swH = rn0 ? sameWayAlt(t, rn0.k) : null;
+  if (swH) return jetztCard({ ...t, status: "WATCH", _sw: { a: swH, at: t.transfers[rn0.k].at } }, slim);
+  const rn = rn0;
   // Gefährdet (noch nicht geplatzt): deine Fahrt bleibt oben, Plan B als Zeile darunter – erst wenn es nicht mehr klappt, ersetzt Plan B die Karte
   if (rn && t.status === "RISK") return jetztCard({ ...t, status: "RISK", _pb: rn }, slim);
-  if (rn) return `<button class="hero jetzt${slim ? " slim" : ""} s-${t.status}" data-open="${t.id}"><div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`}</span><span class="jpill">Plan B</span></div>
+  if (rn) return `<button class="hero jetzt${slim ? " slim" : ""} s-${t.status}" data-open="${t.id}"><div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(shortPlace(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(shortPlace(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`}</span><span class="jpill">Plan B</span></div>
     <div class="jt"><b>${hm(rn.a.dep)}</b> <span>ab ${esc(cleanStop(rn.a.legs?.[0]?.from?.name || (rn.a.from === "start" ? t.legs[0].dep.name : rn.a.at)))} · ${esc((rn.a.legs || []).map(l => nice(l)).join(" → "))}</span></div>
     ${rn.a.walkStart >= 1 ? `<div class="jpos">${ic("walk", "i-in")}<span><b>Los um ${hm(new Date(leaveAt(rn.a.dep, rn.a.walkStart)).toISOString())}</b> · ${rn.a.walkStart} Min. zu Fuß</span></div>` : ""}
     <div class="js">${esc(t.title)} – besser so, antippen</div></button>`;
@@ -517,14 +520,14 @@ function jetztCard(t, slim = false) {
   const wf0 = t.legs[0].walkFrom?.min, when = t.phase === "enroute" ? "unterwegs" : wf0 ? (leaveAt(t.legs[0].dep.rt, wf0) <= Date.now() + MIN ? "jetzt los!" : `los ${inMin(new Date(leaveAt(t.legs[0].dep.rt, wf0)).toISOString())}`) : inMin(t.legs[0].dep.rt);
   const what = !n ? "" : n.cancelled ? `<span class="late">${esc(lbl)} fällt aus</span>` : `${esc(lbl)}${n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}`;
   return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}">
-    <div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(cleanStop(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span class="jpill${t.status === "OK" && (t.finalDelay || 0) >= 3 ? " late-ok" : ""}">${esc(listState(t))}</span></div>
+    <div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(shortPlace(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(shortPlace(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span class="jpill${t.status === "OK" && (t.finalDelay || 0) >= 3 ? " late-ok" : ""}">${esc(t._sw ? "Knapp" : listState(t))}</span></div>
     ${n?.leave && n.kind === "board" && t.phase === "before" ? (() => { const go = leaveAt(n.at, n.walkFrom.min), left = Math.round((go - Date.now()) / MIN);
       const lt = leaveTxt(n.at, n.walkFrom.min);
       return `<div class="jpos">${ic("walk", "i-in")}<span><b class="${lt.cls}">${lt.txt}</b> · ${n.walkFrom.min} Min. zu Fuß</span></div>`; })() : ""}
     ${n ? `<div class="jt"><b>${hm(n.at)}</b> <span>${n.kind === "board" || n.kind === "change" ? `ab ${esc(cleanStop(n.station || ""))} · ` : n.kind === "ride-change" ? `aussteigen ${esc(cleanStop(n.station || ""))}` : n.kind === "ride-arrive" ? `an ${esc(cleanStop(n.station || ""))}` : ""}${n.kind === "board" || n.kind === "change" ? what : n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}</span></div>` : ""}
     ${n ? posShort(n, t.legs[n.i]) : ""}
     ${t._pb ? `<div class="jpb">${ic("swap", "i-in")}<span><b>Plan B:</b> ${hm(t._pb.a.dep)} ab ${esc(cleanStop(t._pb.a.legs?.[0]?.from?.name || (t._pb.a.from === "start" ? t.legs[0].dep.name : t._pb.a.at)))} · ${esc((t._pb.a.legs || []).map(l => nice(l)).join(" → "))}${t._pb.a.arr ? ` · an ${hm(t._pb.a.arr)}` : ""}</span></div>` : ""}
-    <div class="js">${esc(t.status === "OK" ? (n?.then && !n.then.lost ? `Umstieg ${cleanStop(n.then.station || "")} klappt · ${n.then.gap} Min.` : (() => { const z = t.legs[t.legs.length - 1], w = z.walkTo ? (z.walkEnd || 0) * MIN : 0; return `${t.phase === "enroute" ? "an" : "Ankunft"} ${hm(new Date(Date.parse(z.arr.rt) + w).toISOString())} ${cleanStop(z.walkTo?.name || z.arr.name)}`; })()) : t.status === "WATCH" && /^Noch läuft/.test(t.title || "") ? knappLine(t) : t.title === listState(t) ? String(t.sub || "").split(/(?<=\.) /)[0] : t.title)}${t.status === "LOST" ? " – antippen" : ""}</div></button>`;
+    <div class="js">${t._sw ? esc(`Umstieg ${cleanStop(t._sw.at)} knapp · klappt's nicht: ${hm(t._sw.a.dep)}`) : esc(t.status === "OK" ? (n?.then && !n.then.lost ? `Umstieg ${cleanStop(n.then.station || "")} klappt · ${n.then.gap} Min.` : (() => { const z = t.legs[t.legs.length - 1], w = z.walkTo ? (z.walkEnd || 0) * MIN : 0; return `${t.phase === "enroute" ? "an" : "Ankunft"} ${hm(new Date(Date.parse(z.arr.rt) + w).toISOString())} ${shortPlace(z.walkTo?.name || z.arr.name)}`; })()) : t.status === "WATCH" && /^Noch läuft/.test(t.title || "") ? knappLine(t) : t.title === listState(t) ? String(t.sub || "").split(/(?<=\.) /)[0] : t.title)}${t.status === "LOST" ? " – antippen" : ""}</div></button>`;
 }
 
 // Angekündigte regelmäßige Fahrt: ab wann sie überwacht wird (überall derselbe Begriff)
@@ -533,7 +536,8 @@ const pendAt = r => Date.parse(r.next.at) - leadMs(r);
 const pendText = r => (pendAt(r) > Date.now() ? `Überwachung ab ${hm(new Date(pendAt(r)).toISOString())}` : "Überwachung startet gleich");
 // Vier Kacheln: alles, was man starten kann
 function tiles(cur, shown = []) {
-  const sosTrip = trips.find(t => t.active !== false && sosAvailable(t));
+  // Knapp, aber der nächste fährt denselben Weg: kein Alarm (keine rote SOS-Kachel) – die Karte sagt schon, was dann passiert
+  const sosTrip = trips.find(t => t.active !== false && sosAvailable(t) && !(() => { const r = recNow(t); return r && sameWayAlt(t, r.k); })());
   const redTop = sosTrip && shown.some(x => x.id === sosTrip.id);   // rote Karte steht schon oben -> Kachel nicht auch noch rot
   const empty = !trips.length && !ROUTINES.length;
   const tile = (attr, icon, title, sub, cls = "") => `<button class="tile ${cls}" ${attr}><span class="ti-ic" aria-hidden="true">${icon}</span><b>${title}</b><span>${sub}</span></button>`;
@@ -1095,6 +1099,38 @@ function nextCard(n, t) {
   return `<section class="card next"><div class="k">${head}</div>${body}${missBtn}</section>`;
 }
 
+// Orte aus der Adresssuche („Garner Hotel …, Charlottenstraße 66, 10117 Berlin-M“): nur der Name
+const shortPlace = n => cleanStop(n).split(",")[0].trim();
+let PB_FULL = null;   // „Alle Möglichkeiten“ (die volle Plan-B-Liste) nur auf ausdrücklichen Wunsch
+// Bester Weg ab hier: aus allen gefundenen Möglichkeiten (ab dem nächsten Halt bzw. ab dem Umstieg) genau einer
+function bestPick(t) {
+  const cand = [];
+  (t.here?.list || []).forEach((a, i) => cand.push({ a, data: `${t.id}|0|${i}|here` }));
+  (t.transfers || []).forEach((x, k) => { if (x.status !== "DONE") (x.alt || []).forEach((a, i) => cand.push({ a, data: `${t.id}|${k}|${i}` })); });
+  const i = bestIdx(cand.map(c => c.a), t.plan.dep);
+  return i >= 0 ? cand[i] : null;
+}
+// Unterwegs statt Plan-B-Liste: ein Vorschlag, entspannt – oder „Dein Weg bleibt der beste“
+function bestCard(t) {
+  if (hereBusy === t.id) return `<section class="best"><p class="an-k">Ich suche den besten Weg ab hier …</p><div class="spinner"></div></section>`;
+  const k = (t.transfers || []).findIndex(x => x.status !== "DONE" && x.status !== "OK"), bad = t.transfers?.[k];
+  const works = !bad || (bad.status !== "LOST" && bad.gap >= 0), planArr = Date.parse(t.plan.arr), b = bestPick(t);
+  const links = `<div class="an-links"><button class="link small" data-pbmore="${t.id}">Alle Möglichkeiten</button><button class="link small" data-optclose="${t.id}">Schließen</button></div>`;
+  if (!b || (works && Date.parse(b.a.arr || b.a.dep) > planArr + MIN)) {
+    const sw = bad ? sameWayAlt(t, k) : null, nl = bad ? t.legs[k + 1] : null;
+    const pl = sw?.depPl ? (bad.depPl && String(sw.depPl) === String(bad.depPl) ? (isStreet(nl) ? "gleicher Steig" : "gleiches Gleis") : platWord(nl, sw.depPl)) : "";
+    return `<section class="best"><p class="an-k">Dein Weg bleibt der beste</p>
+      <p class="an-sub">${sw ? `Klappt der Umstieg in ${esc(cleanStop(bad.at))} nicht, nimm einfach ${femLineC(nl) ? "die" : "den"} ${esc(nice(nl))} um ${hm(sw.dep)}${pl ? ` – ${esc(pl)}` : ""}.` : "Ich sage dir Bescheid, wenn sich das ändert."}</p>${links}</section>`;
+  }
+  const a = b.a, l0 = a.legs?.[0] || {}, d = Math.round((Date.parse(a.arr || a.dep) - planArr) / MIN);
+  const from = cleanStop(l0.from?.name || a.firstStop || a.at || "");
+  return `<section class="best"><p class="an-k">${works ? "Sicherer so" : "So geht es weiter"}</p>
+    <p class="cl-lines">${(a.legs || []).filter(l => !/WALK/i.test(l.mode || "")).map(l => `<span class="cl-l">${esc(nice(l))}</span>`).join(`<span class="cl-sep">›</span>`)}</p>
+    <p class="an-sub">${a.walkStart >= 1 ? `${a.walkStart} Min. zu Fuß, dann ` : ""}ab <b>${esc(from)}</b> um <b>${hm(a.dep)}</b>${a.depPl ? ` · ${esc(platWord(l0, a.depPl))}` : ""}</p>
+    <p class="an-sub">an <b>${hm(a.arr || a.dep)}</b>${d >= 2 ? ` · ${d} Min. später als geplant` : d <= -2 ? ` · ${-d} Min. früher` : ""}</p>
+    <button class="btn" data-adopt="${b.data}" data-zb="${a.zb ? "1" : ""}" data-adopt-text="${esc(`${a.label}: ab ${from} ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">So fahren</button>${links}</section>`;
+}
+const femLineC = l => /^(S|U)\s?\d/i.test(String(l?.label || "").trim()) || /TRAM|SUBWAY|FERRY|SUBURBAN/i.test(String(l?.mode || "")) || /^(Tram|STR|Fähre)\b/i.test(String(l?.label || "").trim());
 // ---------- Ansage: unterwegs genau eine Ansage in fester Form (Thomas, 16.12.: „In der Schnelle liest man nur Ort, Zeit und Verkehrsmittel“) ----------
 // Zeile 1: was tun + wo (groß) · Zeile 2: wann (Countdown) · Zeile 3: „Dann …“. Farbe nur für den Zustand.
 const lineK = s => String(s || "").replace(/\s|\(.*\)/g, "").toUpperCase();
@@ -1178,6 +1214,12 @@ function ansageCard(t) {
       }
     }
   }
+  // Ein späterer Umstieg wird knapp: ein Satz, was dann passiert (statt nur „Knapp“ ohne Erklärung)
+  const dsFrom = n.kind === "ride-change" ? n.i + 1 : n.i, dk = (t.transfers || []).findIndex((x, k) => k >= dsFrom && x.status !== "DONE" && x.status !== "OK");
+  if (dk >= 0 && n.kind !== "ride-arrive") { const x = t.transfers[dk], sw2 = sameWayAlt(t, dk), nl2 = t.legs[dk + 1], lost = x.status === "LOST" || x.gap < 0;
+    const pl2 = sw2?.depPl ? (x.depPl && String(sw2.depPl) === String(x.depPl) ? (isStreet(nl2) ? "gleicher Steig" : "gleiches Gleis") : platWord(nl2, sw2.depPl)) : "";
+    const alt2 = sw2 ? `${femLineC(nl2) ? "die" : "den"} ${esc(nice(nl2))} um ${hm(sw2.dep)}${pl2 ? `, ${esc(pl2)}` : ""}` : "";
+    extra += `<p class="an-note">${lost ? `Anschluss in ${esc(cleanStop(x.at))} klappt wohl nicht${alt2 ? ` – dann nimmst du einfach ${alt2}` : ""}.` : `Umstieg in ${esc(cleanStop(x.at))} wird knapp (${Math.round(x.gap)} Min.).${alt2 ? ` Klappt's nicht: ${alt2}.` : ""}`}</p>`; }
   const since = n.depAt ? Date.now() - Date.parse(n.depAt) : -1;
   const links = [
     t.canUndo ? `<button class="link small" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>` : "",
@@ -1771,7 +1813,7 @@ function timeline(t) {
     return walkM(m); };
   const doorRow = (txt, a, b, show) => `<li class="ch-xfer x-OK ch-door"><span></span><span class="ch-r dots"></span><span class="ch-x">${ic("walk", "i-in")} ${txt}${show ? walkBtn(a, b) : ""}</span></li>`;
   if (f0.walkFrom) rows.unshift(doorRow(`${f0.walkFrom.min || ""} Min. zu Fuß${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before"));
-  if (z.walkTo) rows.push(doorRow(`${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß zu <b>${esc(cleanStop(z.walkTo.name))}</b> · an <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
+  if (z.walkTo) rows.push(doorRow(`${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß zu <b>${esc(shortPlace(z.walkTo.name))}</b> · an <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
   return `<ol class="chain">${rows.join("")}</ol>`;
 }
 
@@ -1823,7 +1865,7 @@ async function maybeWhere(t) {
 }
 // Unterwegs: Kopf klein – nur Ziel und Ankunft (der Start interessiert dann nicht mehr), Knöpfe nur als Zeichen
 function slimHead(t) {
-  const z = t.legs[t.legs.length - 1], dest = cleanStop(z.walkTo?.name || z.arr.name), arr = new Date(Date.parse(z.arr.rt) + (z.walkTo ? (z.walkEnd || 0) * MIN : 0)).toISOString();
+  const z = t.legs[t.legs.length - 1], dest = shortPlace(z.walkTo?.name || z.arr.name), arr = new Date(Date.parse(z.arr.rt) + (z.walkTo ? (z.walkEnd || 0) * MIN : 0)).toISOString();
   return `<div class="trip-head slim"><div class="th-slim"><span class="th-dest">${t.rname ? `${ic("repeat", "i-in")} ` : ""}→ ${esc(dest)} · an ${hm(arr)}</span>
     <button class="th-ib" data-share="${t.id}" aria-label="Teilen" title="Teilen">${ic("share")}</button>
     <button class="th-ib fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" aria-label="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}" title="Favorit">${ic("star")}</button>
@@ -1835,12 +1877,13 @@ function renderTrip(t, many) {
   const noLive = t.legs.every(l => !l.dep.live && !l.arr.live);
   const sheet = sheetId === t.id;
   if (BLK?.id === t.id) return renderBlocks(t);   // Fahrt ändern als Bausteine
-  if (SCREEN_SIG.split("|")[3] !== String(t.id)) { OPT_OPEN = PB_WANT === t.id ? t.id : null; PB_WANT = null; }   // neu in die Fahrt gekommen: Plan B zu – außer aus einer Meldung
+  if (SCREEN_SIG.split("|")[3] !== String(t.id)) { OPT_OPEN = PB_WANT === t.id ? t.id : null; PB_WANT = null; PB_FULL = null; }   // neu in die Fahrt gekommen: Plan B zu – außer aus einer Meldung
   const SK = stuckOf(t);     // „Heute nicht mehr“: ruhiger Bildschirm statt Alarm
   const hint = "";   // Hinweise zu App/Mitteilungen nur auf der Startseite – in der Fahrt stören sie
   const AN = SK || t.follow === true ? null : ansageCard(t);   // unterwegs: eine Ansage statt Status-Kasten + „Nächster Schritt“
-  const AN_REC = AN ? (() => { const r = recNow(t); return r && !sameWayAlt(t, r.k) ? recCard(t, r) : ""; })() : "";   // anderer Weg = echte Entscheidung
-  const pbBusy = t.missed != null || t.sos || sosBusy === t.id || (t.here && !t.here.off) || hereBusy === t.id;   // „woanders“ steht schon oben in der Ansage
+  // Unterwegs: ein Vorschlag (bester Weg ab hier) statt Plan-B-Liste – von selbst nur bei einer echten Entscheidung (anderer Weg nötig)
+  const AN_REC = AN && PB_FULL !== t.id && (OPT_OPEN === t.id || hereBusy === t.id || (() => { const r = recNow(t); return r && !sameWayAlt(t, r.k); })()) ? bestCard(t) : "";
+  const pbBusy = t.missed != null || t.sos || sosBusy === t.id || PB_FULL === t.id;   // volle Liste nur auf Wunsch bzw. in den eigenen Abläufen
   $app.innerHTML = `${flashBox()}
     ${AN ? slimHead(t) : `<div class="trip-head"><h1 class="th-title">${t.rname ? `<span class="th-r">${ic("repeat", "i-in")} ${esc(t.rname)}</span>` : ""}${route(t)}</h1>
       <div class="th-act2">${t.follow === true ? `<button class="chip del-chip" data-del="${t.id}">Nicht mehr mitverfolgen</button></div>` : `${t.phase !== "done" ? `<button class="btn sec mini act2" data-share="${t.id}" title="Ankunft oder Verbindung an andere schicken">${ic("share")}Teilen</button>` : ""}<button class="btn sec mini act2 fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" title="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}">${ic("star")}Favorit</button><span class="sp"></span>${moreBtn(`t:${t.id}`, [(t.phase === "before" || t.phase === "enroute") && { attr: `data-edit="${t.id}"`, icon: "edit", label: "Ändern" }, { attr: `data-del="${t.id}" aria-label="Fahrt löschen"`, icon: "trash", label: "Löschen", danger: true }])}</div>`}<p class="muted small">${day(t.legs[0].dep.plan)} · ${hm(new Date(t.legs[0].walkFrom?.min ? Date.parse(t.legs[0].dep.rt) - t.legs[0].walkFrom.min * MIN : Date.parse(t.legs[0].dep.rt)).toISOString())} – ${t.status === "LOST" ? `<span class="late">Ankunft ${hm(t.planArr || t.plan.arr)} nicht mehr erreichbar</span>` : `${hm(new Date(Date.parse(t.legs[t.legs.length - 1].arr.rt) + (t.legs[t.legs.length - 1].walkTo ? (t.legs[t.legs.length - 1].walkEnd || 0) * MIN : 0)).toISOString())}${sameDay(Date.parse(t.legs[t.legs.length - 1].arr.rt), Date.parse(t.legs[0].dep.plan)) ? "" : ` (${new Date(t.legs[t.legs.length - 1].arr.rt).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})`}${t.legs[0].walkFrom || t.legs[t.legs.length - 1].walkTo ? " · Tür zu Tür" : ""}`}${t.legs.length > 1 ? ` · ${t.legs.length - 1} Umstieg${t.legs.length > 2 ? "e" : ""}` : ""}${ticketNote(t)}</p>
@@ -1863,7 +1906,7 @@ function renderTrip(t, many) {
     ${SK ? "" : himCard(t)}
     ${fbTripCard(t)}
     ${!AN && t.phase === "before" && !["RISK", "LOST"].includes(t.status) ? retCard(RET?.tripId === t.id) : ""}
-    ${t.follow === true || SK || (AN && !pbBusy && OPT_OPEN !== t.id) ? "" : optionsBlock(t)}
+    ${t.follow === true || SK || (AN && !pbBusy) ? "" : optionsBlock(t)}
     ${SK && STUCK_ORIG !== t.id ? "" : `<h3 class="sec-h">${SK ? "Ursprüngliche Fahrt" : "Fahrtverlauf"}</h3><div class="card flat chain-card">${timeline(t)}</div>`}
     <p class="foot">${fresh ? `Zuletzt geprüft ${hm(fresh)}` : "Noch nicht geprüft"}${noLive ? " · nur Fahrplan" : ""}</p>
     <button class="btn sec mini center" data-sheet="${t.id}">${sheet ? "Einstellungen schließen" : "Einstellungen dieser Fahrt"}</button>
@@ -1930,11 +1973,14 @@ function renderTrip(t, many) {
     if (only) $app.querySelector(".planb-box")?.scrollIntoView({ behavior: "smooth", block: "start" });
     // Noch keine Möglichkeiten (z. B. Fahrt erst in vielen Stunden): gleich selbst ab dem Start suchen, statt „Ich suche …“ stehen zu lassen
     const noAlt = !t.transfers.some(x => x.status !== "DONE" && x.alt?.length), idle = t.missed == null && !t.sos && !t.here && hereBusy !== t.id;
-    if (OPT_OPEN === t.id && noAlt && idle && t.phase === "before") {
+    const enroute = t.phase === "enroute" && !t.here && t.next && /^ride/.test(t.next.kind || "");
+    if (OPT_OPEN === t.id && idle && ((noAlt && t.phase === "before") || enroute)) {
       hereBusy = t.id; render();
-      try { const v = await api(`/api/trips/${t.id}/here`, { method: "POST", body: { mode: "start" } }); trips = trips.map(x => (x.id === t.id ? v : x)); } catch (e) { console.log(e.message); }
+      try { const v = await api(`/api/trips/${t.id}/here`, { method: "POST", body: { mode: enroute ? "next" : "start" } }); trips = trips.map(x => (x.id === t.id ? v : x)); } catch (e) { console.log(e.message); }
       hereBusy = null; render();
     } }));
+  $app.querySelectorAll("[data-pbmore]").forEach(b => b.onclick = () => { PB_FULL = t.id; OPT_OPEN = t.id; render(); $app.querySelector(".planb-box")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  $app.querySelectorAll("[data-optclose]").forEach(b => b.onclick = () => { OPT_OPEN = null; PB_FULL = null; render(); });
   const setNb = async (id, iso) => {
     hereBusy = id; render();
     try { await api(`/api/trips/${id}`, { method: "PATCH", body: { notBefore: iso } }); await api(`/api/trips/${id}/here`, { method: "DELETE" }).catch(() => {});
