@@ -769,6 +769,45 @@ async function api(req, env, url) {
     return json(view(t, now));
   }
 
+  // Ausstieg verpasst („Nicht ausgestiegen?“): du sitzt noch im Zug – Weg ab seinem nächsten Halt suchen und gleich übernehmen
+  // (Fahrt bis dorthin bleibt drin, danach der früheste Weg zum Ziel; ohne Standort)
+  const mo = /^\/api\/trips\/([0-9a-f-]{36})\/overshot$/i.exec(p);
+  if (mo && method === "POST") {
+    const t = await ownTrip(env, dev, mo[1]);
+    if (!t) return fail(404, "Reise nicht gefunden");
+    const b = await jsonBody(req), i = Math.max(0, Math.min(t.legs.length - 1, +b.i || 0)), L = t.legs[i], now = Date.now();
+    const sorry = "Den weiteren Weg dieses Zugs kenne ich nicht.";
+    if (!L.tid) return fail(409, sorry);
+    const st = (await tripStops(env, L.tid, Date.parse(L.to.plan) - 30e3).catch(() => [])).filter(x => !x.cancelled && x.lat != null);
+    const key = n => String(n || "").toLowerCase().replace(/\(.*?\)|^(s\+u|s|u)\s+|^berlin[- ]/g, "").replace(/stra(ß|ss)e/g, "str").replace(/[^a-zäöüß0-9]/g, "");
+    const after = st.filter(x => key(x.name) !== key(L.to.name) && Date.parse(x.plan) > Date.parse(L.to.plan));
+    const nx = after.find(x => Date.parse(x.rt || x.plan) >= now - MIN) || after[0];
+    if (!nx) return fail(409, sorry);
+    const last = t.legs[t.legs.length - 1], dz = last.walkTo?.lat != null ? last.walkTo : withCoords(last.to);
+    if (dz.lat == null) return fail(409, sorry);
+    const at = Math.max(now, Date.parse(nx.rt || nx.plan)) + MIN, own = +L.minT || 0;
+    const cs = (await connections(env, nx.eva ? { eva: nx.eva, lat: nx.lat, lon: nx.lon } : { lat: nx.lat, lon: nx.lon }, { lat: dz.lat, lon: dz.lon }, at, own).catch(() => []))
+      .filter(c => c.legs?.length && !c.legs.some(l => l.cancelled) && Date.parse(c.legs[0].from.rt || c.legs[0].from.plan) - (c.walkStart || 0) * MIN >= Date.parse(nx.rt || nx.plan));
+    const arrOf = c => Date.parse(c.legs[c.legs.length - 1].to.rt || c.legs[c.legs.length - 1].to.plan) + (c.walkEnd || 0) * MIN;
+    const c = cs.sort((x, y) => arrOf(x) - arrOf(y))[0];
+    if (!c) return fail(409, `Ab ${nx.name.replace(/\s*\(Berlin\)/, "")} habe ich gerade keinen Weg gefunden.`);
+    const f0 = withCoords(L.from), o = t.obs?.[i] || {};
+    const ride = { mode: L.mode || "", rail: /SUBURBAN|RAIL/.test(L.mode || "") || /^S\s?\d/.test(L.label), label: L.label, num: "", line: "", tripId: L.tid, headsign: L.dir || "", cancelled: false,
+      from: { name: L.from.name, eva: L.from.eva || "", lat: f0.lat, lon: f0.lon, stopId: L.from.stopId || "", plan: L.from.plan, rt: o.dep?.rt || L.from.plan, track: L.from.platform || "" },
+      to: { name: nx.name, eva: nx.eva || "", lat: nx.lat, lon: nx.lon, stopId: nx.stopId || "", plan: nx.plan, rt: nx.rt || nx.plan, track: nx.track || "" } };
+    const alt = { kind: "here", from: i > 0 ? i - 1 : "start", at: nx.name, label: [L.label, ...c.legs.map(l => l.label)].join(" → "), transfers: c.legs.length, walkStart: 0,
+      arr: new Date(arrOf(c)).toISOString(), toName: last.to.name, legs: [ride, ...c.legs], ...(c.walkEnd ? { walkEnd: c.walkEnd } : {}) };
+    t.state = { ...(t.state || {}), here: { at: now, mode: "overshot", list: [alt] } };
+    try { await adopt(env, t, i > 0 ? i - 1 : 0, 0, true, false); } catch (e) { if (e.user) return fail(e.code || 409, e.message); throw e; }
+    t.state = { ...t.state, here: null };
+    const cache = new Map();
+    await observe(env, dueChecks(t, now, true).slice(0, 8), now, cache);
+    await assess(env, t, now, cache);
+    count("overshot");
+    await db.update(env, "rb_trips", t.id, { legs: t.legs, obs: t.obs, state: t.state, ends_at: t.ends_at, active: true, updated_at: new Date().toISOString() });
+    return json({ ...view(t, now), picked: { at: nx.name } });
+  }
+
   // Alternativen ab dem aktuellen Standort (Koordinaten kommen nur auf Knopfdruck aus der App, werden nicht dauerhaft gespeichert)
   // Wann muss ich los? Weg vom aktuellen Standort zum Start (zu Fuß oder Auto) – Standort wird nicht gespeichert
   const mw = /^\/api\/trips\/([0-9a-f-]{36})\/access$/i.exec(p);

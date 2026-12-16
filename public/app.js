@@ -1076,7 +1076,7 @@ function nextCard(n, t) {
       <button class="btn quiet small-btn" data-caught="${t.id}">Doch erwischt – zurück zum Plan</button></section>`;
   // erst nach der Abfahrt sinnvoll – und nur bis 2 Std. danach
   const since = n.depAt ? Date.now() - Date.parse(n.depAt) : -1, leg = t?.legs?.[n.i];
-  const missBtn = t && t.follow !== true && n.i != null && (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 20 * MIN
+  const missBtn = t && t.follow !== true && n.i != null && (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN
     ? `<button class="link small miss" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen? Neu suchen</button>` : "";
   if (n.kind === "lost") return `<section class="card next"><div class="k">${n.cancelled ? "Anschluss fällt aus" : "Anschluss verpasst"}</div>
       <div><b>${esc(n.label)}</b> ${n.cancelled ? "fällt aus" : "ist schon weg"}. Bleib in <b>${esc(n.station)}</b>. Deine Möglichkeiten stehen oben und unter „Plan B“.</div></section>`;
@@ -1117,7 +1117,7 @@ function bestPick(t, noSame = false) {
   const cand = [];
   // noSame: der nächste Zug auf demselben Weg ist kein Vorschlag – der kommt von selbst, falls der Umstieg nicht klappt (steht schon in der Ansage)
   (t.here?.list || []).forEach((a, i) => { if (!(noSame && sameLines(t, a))) cand.push({ a, data: `${t.id}|0|${i}|here` }); });
-  (t.transfers || []).forEach((x, k) => { if (x.status !== "DONE") (x.alt || []).forEach((a, i) => { if (!(noSame && (isSameWay(t, k, a) || sameLines(t, a)))) cand.push({ a, data: `${t.id}|${k}|${i}` }); }); });
+  if (t.here?.mode !== "now") (t.transfers || []).forEach((x, k) => { if (x.status !== "DONE") (x.alt || []).forEach((a, i) => { if (!(noSame && (isSameWay(t, k, a) || sameLines(t, a)))) cand.push({ a, data: `${t.id}|${k}|${i}` }); }); });
   // nur, was nach dem Übernehmen auch „Läuft“ zeigt (grün) – sonst wählt man und es bleibt gelb
   const green = cand.filter(c => c.a.green === true), pool = green.length ? green : cand.filter(c => c.a.green !== false);
   const i = bestIdx(pool.map(c => c.a), t.plan.dep);
@@ -1127,13 +1127,15 @@ function bestPick(t, noSame = false) {
 function bestCard(t) {
   if (hereBusy === t.id) return `<section class="best"><p class="an-k">Ich suche den besten Weg ab hier …</p><div class="spinner"></div></section>`;
   const k = (t.transfers || []).findIndex(x => x.status !== "DONE" && x.status !== "OK"), bad = t.transfers?.[k];
-  const works = !bad || (bad.status !== "LOST" && bad.gap >= 0), planArr = Date.parse(t.plan.arr), b0 = bestPick(t, works);
+  // „Ich bin woanders“: der Plan zählt nicht mehr – der beste Weg ab dem Standort
+  const away = t.here?.mode === "now", works = !away && (!bad || (bad.status !== "LOST" && bad.gap >= 0)), planArr = Date.parse(t.plan.arr), b0 = bestPick(t, works);
   // Läuft alles: nur ein schnellerer Weg lohnt. Wackelt der Plan (gelb/rot): ein sicherer (grüner) Weg auch, wenn er etwas später ankommt (bis 20 Min.)
   const b = b0 && (!works || (b0.a.green === true && Date.parse(b0.a.arr || b0.a.dep) <= planArr + (bad ? 20 : 1) * MIN)) ? b0 : null;
   const links = `<div class="an-links"><button class="link small" data-pbmore="${t.id}">Alle Möglichkeiten</button><button class="link small" data-optclose="${t.id}">Schließen</button></div>`;
   if (!b) {
     const sw = bad ? sameWayAlt(t, k) : null, nl = bad ? t.legs[k + 1] : null;
     const pl = sw?.depPl ? (bad.depPl && String(sw.depPl) === String(bad.depPl) ? (isStreet(nl) ? "gleicher Steig" : "gleiches Gleis") : platWord(nl, sw.depPl)) : "";
+    if (away) return `<section class="best"><p class="an-k">Ab deinem Standort gerade kein Weg</p><p class="an-sub">Versuch es gleich noch einmal – oder unter „Alle Möglichkeiten“ ab einem Halt.</p>${links}</section>`;
     return `<section class="best"><p class="an-k">${bad ? "Kein sichererer Weg" : "Dein Weg bleibt der beste"}</p>
       <p class="an-sub">${sw ? `Bleib bei deinem Weg. Klappt der Umstieg in ${esc(cleanStop(bad.at))} nicht, nimm einfach ${femLineC(nl) ? "die" : "den"} ${esc(nice(nl))} um ${hm(sw.dep)}${pl ? ` – ${esc(pl)}` : ""}.` : bad ? "Bleib bei deinem Weg – ich sage dir Bescheid, sobald es etwas Besseres gibt." : "Ich sage dir Bescheid, wenn sich das ändert."}</p>${links}</section>`;
   }
@@ -1292,9 +1294,14 @@ function ansageCard(t) {
   const links = [
     t.canUndo ? `<button class="link small" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>` : "",
     t.canFirst ? `<button class="link small" data-undo="${t.id}" data-first="1">Zum ursprünglichen Plan</button>` : "",
-    (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 20 * MIN ? `<button class="link small" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen?</button>` : "",
+    (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN ? `<button class="link small" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen?</button>` : "",
     tone === "watch" || tone === "new" ? `<button class="link small" data-optopen="${t.id}">Andere Wege</button>` : "",
   ].filter(Boolean);
+  // Ausstieg verpasst? Bis 6 Min. nach der Ankunft am Umstieg: Weg ab dem nächsten Halt dieses Zugs (ohne Standort)
+  const pk = n.kind === "change" && n.i > 0 ? n.i - 1 : n.kind === "ride-change" ? n.i : -1, pv = pk >= 0 ? t.legs[pk] : null, sinceArr = pv ? Date.now() - Date.parse(pv.arr.rt) : -1;
+  if (pv && sinceArr >= 0 && sinceArr <= 6 * MIN) links.push(`<button class="link small" data-overshot="${t.id}|${pk}">Nicht ausgestiegen?</button>`);
+  // Immer erreichbar, aber still: falls du ganz woanders bist (falscher Zug, falsch ausgestiegen …) – nur wenn „Andere Wege“ nicht schon da ist
+  else if (!links.some(x => /data-optopen/.test(x)) && t.follow !== true) links.push(`<button class="link small" data-here="${t.id}" data-mode="now" data-woanders="1">Ich bin woanders</button>`);
   return `<section class="ansage an-${tone}" aria-live="polite">
     <span class="an-pill">${esc(pill)}</span>
     <p class="an-do">${doW}</p><p class="an-where">${String(where).replace(/(?<![<"=])\/(?![>"])/g, "/<wbr>")}</p>${sub ? `<p class="an-sub">${sub}</p>` : ""}
@@ -1852,8 +1859,9 @@ function timeline(t) {
   const stop = (l, x, name, cls, c) => `<li class="ch-stop ${cls}"><span class="ch-t">${tm(x, c)}</span><span class="ch-r"><i></i></span><span class="ch-n">${esc(cleanStop(name)).replace(/\//g, "/<wbr>")}</span><span class="ch-p">${pl(l, x.platform)}</span></li>`;
   t.legs.forEach((l, i) => {
     const past = Date.parse(l.arr.rt) < Date.now(), open = openLeg === `${t.id}:${i}`, c = l.dep.cancelled || l.arr.cancelled;
+    const gone = !past && Date.parse(l.dep.rt) < Date.now() - MIN / 2 && !t.preview;   // schon abgefahren: Abfahrt grau, betont bleibt „Nächster Halt“ und der Ausstieg
     rows.push(`<li class="ch-leg${past ? " past" : ""}"><ol class="ch">
-      ${stop(l, l.dep, l.dep.name, "first", l.dep.cancelled)}
+      ${stop(l, l.dep, l.dep.name, `first${gone ? " gone" : ""}`, l.dep.cancelled)}
       <li class="ch-ride"><span></span><span class="ch-r line"></span><${t.preview ? `div class="ch-b"` : `button class="ch-b" data-leg="${t.id}:${i}" aria-expanded="${open}"`}>
         <span class="lbadge">${esc(nice(l))}</span>${l.dir ? ` <span class="ldir">${esc(richtung(l, l.dir))}</span>` : ""}${l.must ? ` <span class="must">${vehicleOf(l).fest.toLowerCase()}</span>` : ""}${c ? ` <span class="late">${!l.dep.cancelled && l.arr.endsAt ? `fährt nur bis ${esc(cleanStop(l.arr.endsAt.name))}` : !l.dep.cancelled ? "kommt hier nicht an" : "fällt aus"}</span>` : ""}${l.live || t.preview ? "" : ` <span class="muted small">noch ohne Live-Zeit</span>`}${t.preview ? "" : nextStopTag(t, i)}
         ${t.preview ? "</div>" : `<svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`}</li>
@@ -1886,7 +1894,7 @@ function timeline(t) {
     if (!m && w?.lat != null && a?.lat != null) { const r = x => x * Math.PI / 180, h = Math.sin(r(a.lat - w.lat) / 2) ** 2 + Math.cos(r(w.lat)) * Math.cos(r(a.lat)) * Math.sin(r(a.lon - w.lon) / 2) ** 2; m = 2 * 6371000 * Math.asin(Math.sqrt(h)) * 1.3; }
     return walkM(m); };
   const doorRow = (txt, a, b, show) => `<li class="ch-xfer x-OK ch-door"><span></span><span class="ch-r dots"></span><span class="ch-x">${ic("walk", "i-in")} ${txt}${show ? walkBtn(a, b) : ""}</span></li>`;
-  if (f0.walkFrom) rows.unshift(doorRow(`${f0.walkFrom.min || ""} Min. zu Fuß${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before"));
+  if (f0.walkFrom) rows.unshift((Date.parse(f0.dep.rt) < Date.now() && !t.preview ? s => s.replace('ch-door"', 'ch-door gone"') : s => s)(doorRow(`${f0.walkFrom.min || ""} Min. zu Fuß${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before")));
   if (z.walkTo) rows.push(doorRow(`${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß zu <b>${esc(shortPlace(z.walkTo.name))}</b> · an <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
   return `<ol class="chain">${rows.join("")}</ol>`;
 }
@@ -2464,6 +2472,15 @@ function bindCommon() {
     CAUGHT.add(caughtKey(t)); try { localStorage.setItem("rb_caught", JSON.stringify([...CAUGHT].slice(-30))); } catch {}
     render();
   });
+  $app.querySelectorAll("[data-overshot]").forEach(b => b.onclick = async () => {
+    const [id, i] = b.dataset.overshot.split("|");
+    b.disabled = true; b.textContent = "Suche ab dem nächsten Halt …";
+    try { const v = await api(`/api/trips/${id}/overshot`, { method: "POST", body: { i: +i } }); trips = trips.map(x => (x.id === id ? v : x));
+      if (v.picked) flash = `Alles klar – weiter ab ${cleanStop(v.picked.at)}. Die Anschlüsse danach habe ich angepasst.`; }
+    catch (e) {   // ab dem nächsten Halt nichts gefunden: gleich ab dem Standort suchen (fragt einmal nach dem Standort)
+      if (await ask(`${e.message.replace(/ Tipp auf.*$/, "")}\n\nAb deinem Standort suchen?`, { ok: "Ab Standort suchen" })) { const x = document.createElement("button"); x.dataset.here = id; x.dataset.mode = "now"; x.dataset.woanders = "1"; return hereClick(x); } }
+    render(); scrollTo(0, 0);
+  });
   $app.querySelectorAll("[data-missnext]").forEach(b => b.onclick = async () => {
     const [id, i] = b.dataset.missnext.split("|"), t = trips.find(x => x.id === id);
     if (t) { CAUGHT.add(caughtKey(t)); try { localStorage.setItem("rb_caught", JSON.stringify([...CAUGHT].slice(-30))); } catch {} }
@@ -2506,8 +2523,10 @@ function bindCommon() {
     trips = trips.map(x => (x.id === id ? { ...x, here: null } : x)); render();
     await api(`/api/trips/${id}/here`, { method: "DELETE" }).catch(() => {});
   });
-  $app.querySelectorAll("[data-here]").forEach(b => b.onclick = async () => {
+  $app.querySelectorAll("[data-here]").forEach(b => b.onclick = () => hereClick(b));
+  async function hereClick(b) {
     const id = b.dataset.here;
+    if (b.dataset.woanders) { OPT_OPEN = id; PB_FULL = null; }   // Ergebnis als ein Vorschlag („So geht es weiter“), nicht als Liste
     if (b.dataset.mode === "start" || b.dataset.mode === "next") {     // ab dem Start der Reise – ohne Standort
       hereBusy = id; render();
       try { const v = await api(`/api/trips/${id}/here`, { method: "POST", body: { mode: b.dataset.mode } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { await searchSlow(id, e); }
@@ -2521,7 +2540,7 @@ function bindCommon() {
       hereBusy = null; render();
     }, err => { hereBusy = null; render(); alert(err.code === 1 ? "Ohne Erlaubnis für den Standort kann ich nicht ab hier suchen. Du kannst sie in den Browser-Einstellungen erteilen." : "Standort gerade nicht verfügbar. Bitte gleich noch einmal versuchen."); },
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
-  });
+  }
   $app.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => {
     const first = b.dataset.first === "1";
     if (!confirm(b.dataset.back ? "Zurück zum alten Weg?" : first ? "Zurück zur ursprünglichen Verbindung? Alle Wechsel dazwischen werden verworfen." : "Den letzten Wechsel zurücknehmen?")) return;

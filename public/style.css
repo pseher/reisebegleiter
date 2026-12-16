@@ -1101,3 +1101,4 @@ button.cm-row { cursor: pointer; }
 /* lange Haltestellennamen (z. B. „Roseneck/Hohenzollerndamm“) umbrechen statt die Seite zu verbreitern */
 .an-where, .an-sub, .an-then, .an-note, .cm-dir, .best .an-sub { overflow-wrap: break-word; min-width: 0; }
 .an-ask { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .an-ask .btn { flex: 1 1 auto; }
+.ch-stop.gone .ch-t, .ch-stop.gone .ch-n, .ch-stop.gone .ch-p, .ch-door.gone .ch-x { color: var(--muted); font-weight: 500; } .ch-stop.gone .ch-t small { opacity: .7; }
