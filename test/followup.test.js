@@ -62,7 +62,7 @@ test("Gefährdet-Meldung: kurz, mit Vorschlag und Minutenunterschied", () => {
   const alt = [{ kind: "stay", label: "ICE 507", at: "Leipzig Hbf", dep: iso(84), arr: iso(281), toName: "München Hbf" }];
   let st = { alt: { 0: alt } }, msgs = [];
   for (const m of [40, 41]) { const n = T0 + m * MIN, d = diff(t, evaluate(t, n), st, n); st = { ...d.state, alt: { 0: alt } }; msgs.push(...d.msgs); }
-  const w = msgs.find(m => /gefährdet/.test(m.title));
+  const w = msgs.find(m => /gefährdet|wird knapp/.test(m.title));
   assert.ok(w, JSON.stringify(msgs));
   assert.match(w.body, /sitzen bleiben/i); assert.match(w.body, /4 Min\. früher/); assert.match(w.body, /Sparpreis/);
 });

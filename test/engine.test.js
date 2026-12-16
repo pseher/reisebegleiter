@@ -74,9 +74,9 @@ test("Hysterese: Warnung erst nach zwei gleichen Messungen, Entwarnung danach", 
   const r1 = diff(t, evaluate(t, now), {}, now);
   assert.equal(r1.msgs.filter(m => /Anschluss/.test(m.title)).length, 0);
   const r2 = diff(t, evaluate(t, now + 60e3), r1.state, now + 60e3);
-  assert.equal(r2.msgs.filter(m => /gefährdet/.test(m.title)).length, 1);
+  assert.equal(r2.msgs.filter(m => /gefährdet|wird knapp/.test(m.title)).length, 1);
   const r3 = diff(t, evaluate(t, now + 120e3), r2.state, now + 120e3);
-  assert.equal(r3.msgs.filter(m => /Anschluss/.test(m.title)).length, 0, "keine Wiederholung");
+  assert.equal(r3.msgs.filter(m => /Anschluss|Umstieg/.test(m.title)).length, 0, "keine Wiederholung");
   const ok = trip(arrDelay(0));
   const r4 = diff(ok, evaluate(ok, now + 180e3), r3.state, now + 180e3);
   const r5 = diff(ok, evaluate(ok, now + 240e3), r4.state, now + 240e3);

@@ -230,6 +230,7 @@ async function planB0(env, trip, v, k, now, after = false) {
     const res0 = out.slice(0, 4), replaced0 = before ? trip.legs : trip.legs.slice(k + 1);
     for (const a of res0) a.zb = a.kind === "stay" ? replaced0.some(l => l.label !== curLeg.label && isFVLeg(l)) : changesFV(replaced0, a.legs);
     await watchAlts(env, res0, now, own).catch(e => console.log("Alternativen beobachten:", e.message));
+    markGreen(trip, k, res0, now);
     return res0;
   }
   // Sicherer: gleiche (oder frühere) Ankunft, deutlich mehr Umstiegszeit – möglichst spät los
@@ -252,6 +253,7 @@ async function planB0(env, trip, v, k, now, after = false) {
   // Live mitbeobachten kostet Abfragen – nur, wenn es wirklich eng wird (gelb/rot)
   if (t.status !== "OK" || v.status === "RISK" || v.status === "LOST") await watchAlts(env, res, now, own).catch(e => console.log("Alternativen beobachten:", e.message));
   else for (const a of res) a.watch = null;
+  markGreen(trip, k, res, now);
   return res;
 }
 
@@ -303,6 +305,21 @@ const rtOf = s => Math.max(Date.parse(s.rt || s.plan) || 0, Date.parse(s.plan) |
 // Teilausfall: welche Fahrten sind gerade keine echte Möglichkeit? Der eigene Zug über seinen Endpunkt hinaus und dieselbe Linie
 // ab dem Endpunkt bzw. in den gestrichenen Halt hinein – die Strecke dazwischen ist meist gesperrt (15.12.: S 2 Anhalter Bf → Yorckstr.),
 // die Verbindungssuche weiß das oft noch nicht. Dieselbe Linie anderswo (z. B. hinter der Sperrung wieder einsteigen) bleibt erlaubt.
+// Würde diese Möglichkeit nach dem Übernehmen „Läuft“ (grün) zeigen? Gleiche Regeln wie die Fahrt selbst (evaluate), mit ihren Live-Zeiten.
+// Sonst wählt man etwas und es bleibt gelb (Peter, 16.12.: Bus 186 +6 → Grunewald, S 7 – jede Möglichkeit hatte denselben knappen Umstieg).
+export function altStatus(trip, k, a, now = Date.now()) {
+  if (!a?.legs?.length || a.cut || a.kind === "stay" || a.stay) return null;
+  const keep = a.from === "start" || k == null || k < 0 ? 0 : k + 1, minT = +trip.legs[0]?.minT || 0;
+  const pt = s => ({ eva: s.eva || "", name: s.name, plan: s.plan, platform: s.track || s.platform || "", lat: s.lat ?? null, lon: s.lon ?? null });
+  const conv = l => ({ label: l.label, mode: l.mode || "", walk: l.walk || 0, minT, tid: l.tripId || "", from: pt(l.from), to: pt(l.to) });
+  const seed = a.legs.map((l, j) => { const w = a.watch?.legs?.[j];
+    return w?.live ? { dep: { rt: w.dep, live: true, c: !!w.c }, arr: { rt: w.arr, live: true, c: !!w.c } } : { ...(l.from.rt ? { dep: { rt: l.from.rt } } : {}), ...(l.to.rt ? { arr: { rt: l.to.rt } } : {}) }; });
+  const tail = a.until != null ? trip.legs.slice(a.until) : [], tailObs = a.until != null ? (trip.obs || []).slice(a.until) : [];
+  const legs = [...trip.legs.slice(0, keep), ...a.legs.map(conv), ...tail], obs = [...(trip.obs || []).slice(0, keep), ...seed, ...tailObs];
+  try { return evaluate({ ...trip, legs, obs, state: {} }, now).status; } catch { return null; }
+}
+const markGreen = (trip, k, list, now) => { for (const a of list || []) { const s = altStatus(trip, a.from === "start" ? -1 : a.from ?? k, a, now); a.green = s == null ? null : s === "OK" || s === "DONE"; } };
+
 // Anschluss sicher weg (nicht der eigene Zug ausgefallen) und die nächste Möglichkeit ist derselbe Weg: still übernehmen
 export function autoPick(trip, v, alt) {
   if (v.phase !== "enroute" || trip.state?.follow?.trip || trip.state?.missed || trip.state?.sos) return null;
@@ -421,6 +438,7 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
   }
   for (const a of out) a.zb = changesFV(rest, a.legs);
   await watchAlts(env, out, now, own).catch(e => console.log("Standort beobachten:", e.message));
+  markGreen(trip, ci, out, now);
   return out;
 }
 
@@ -720,7 +738,7 @@ export function pushKind(m) {
   const t = String(m.title || "");
   if (/^❌/.test(t)) return /fällt aus|kommt nicht bis/.test(t) ? "ausfall" : "verpasst";
   if (/^🌙/.test(t)) return "verpasst";
-  if (/^⚠️ Umstieg in .* wird knapp/.test(t)) return "knapp";
+  if (/^⚠️ Umstieg in .* wird knapp/.test(t) && m.silent) return "knapp";   // knapp, gleicher Weg danach: nur Hinweis
   if (/^⚠️/.test(t)) return "gefaehrdet";
   if (/^(✅|↩️)/.test(t)) return "entwarnung";
   if (/^🔀/.test(t)) return "gleis";

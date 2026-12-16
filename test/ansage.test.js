@@ -107,3 +107,12 @@ test("Live-Wert einer anderen Fahrt (47 Min. „zu früh“) wird nicht angezeig
   assert.equal(v.legs[0].dep.delay, 0);
   assert.equal(v.legs[0].dep.rt, Date.parse(at("08:36")));
 });
+
+test("Angebotene Möglichkeit ist nach dem Übernehmen grün – sonst nicht anbieten (Peter, 16.12.: Grunewald)", async () => {
+  const { altStatus } = await import("../src/monitor.js");
+  const t = thomas(3), now = Date.parse(at("08:45"));
+  assert.notEqual(evaluate(t, now).status, "OK", "Plan wackelt: S 85 +3, 2 Min. Umstieg");
+  assert.equal(altStatus(t, 0, alt("S 2", "S Bornholmer Straße (Berlin)", "09:08", "09:23"), now), "OK", "S 2 um 9:08: 12 Min. Zeit → grün");
+  const same = alt("S 2", "S Bornholmer Straße (Berlin)", "08:58", "09:13");
+  assert.notEqual(altStatus(t, 0, same, now), "OK", "derselbe knappe Umstieg bleibt gelb/rot");
+});

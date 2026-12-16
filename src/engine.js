@@ -354,13 +354,13 @@ export function diff(trip, v, prev = {}, now = Date.now()) {
           // Knapp, aber der nächste fährt denselben Weg: nichts zu entscheiden – kurz sagen, was passiert, wenn es nicht klappt
           ? { title: `⚠️ Umstieg in ${shortName(t.at)} wird knapp`, body: `Nur ${mins(t.gap)} für ${t.toLabel} um ${hm(t.depRt)}. Klappt's nicht: ${hm(T(swa.dep))}${swPl ? `, ${swPl}` : ""}${swD >= 2 ? ` – ${swD} Min. später da` : ""}. Du musst nichts tun.`, tag: tag(`t${k}`), silent: true }
           : s.conf === "LOST"
-          ? { title: t.toMust ? `❌ ${vehicle(t.toLeg).fest} ${t.toLabel} nicht mehr erreichbar` : `❌ Anschluss in ${t.at} klappt nicht`, body: `${t.reason === "cancel" ? `${t.toLabel} fällt aus.` : `${t.fromLabel} kommt erst ${hm(t.arrRt)} an, ${t.toLabel} fährt schon ${hm(t.depRt)}.`}${alt || " Ich suche eine andere Verbindung."}${zbNote()}`, tag: tag(`t${k}`), urgent: true }
-          : { title: p.sent === "LOST" ? `↩️ Anschluss in ${t.at} vielleicht doch noch möglich` : t.gap < 0 ? `⚠️ Anschluss in ${t.at} klappt wohl nicht` : t.toMust ? `⚠️ ${vehicle(t.toLeg).fest} ${t.toLabel} gefährdet` : `⚠️ Anschluss in ${t.at} gefährdet`,
+          ? { title: t.toMust ? `❌ ${vehicle(t.toLeg).fest} ${t.toLabel} nicht mehr erreichbar` : `❌ Anschluss in ${shortName(t.at)} klappt nicht`, body: `${t.reason === "cancel" ? `${t.toLabel} fällt aus.` : `${t.fromLabel} kommt erst ${hm(t.arrRt)} an, ${t.toLabel} fährt schon ${hm(t.depRt)}.`}${alt || " Ich suche eine andere Verbindung."}${zbNote()}`, tag: tag(`t${k}`), urgent: true }
+          : { title: p.sent === "LOST" ? `↩️ Anschluss in ${shortName(t.at)} vielleicht doch noch möglich` : t.gap < 0 ? `⚠️ Anschluss in ${shortName(t.at)} klappt wohl nicht` : t.toMust ? `⚠️ ${vehicle(t.toLeg).fest} ${t.toLabel} gefährdet` : `⚠️ Umstieg in ${shortName(t.at)} wird knapp`,
             body: `${t.gap >= 0 ? `Nur noch ${mins(t.gap)} zum Umsteigen` : `Nach der aktuellen Verspätung ca. ${mins(-t.gap)} zu spät – das kann sich noch ändern`}${t.arrPl && t.depPl ? ` (${platWord(t.fromLeg, t.arrPl)} → ${platWord(t.toLeg, t.depPl)})` : ""}.${alt || " Ich behalte das im Blick."}`, tag: tag(`t${k}`), urgent: true });
         if (!p.sent) msgs[msgs.length - 1].lead = Math.round(((t.arrRt ?? t.depRt) - now) / MIN);   // erste Warnung: so viele Min. vor dem Umstieg (Statistik)
         s.sent = s.conf; st.warned = true;   // für „Hat dir Umstiegsheld heute geholfen?“ nach der Ankunft
       } else if ((s.conf === "OK" || s.conf === "WATCH") && (p.sent === "RISK" || p.sent === "LOST")) {
-        msgs.push({ title: `✅ Anschluss in ${t.at} klappt wieder`, body: `${mins(t.gap)} zum Umsteigen: weiter mit ${t.toLabel} um ${hm(t.depRt)}${t.depPl ? ` von ${platWord(t.toLeg, t.depPl)}` : ""}. Du musst nichts tun.`, tag: tag(`t${k}`), silent: true });
+        msgs.push({ title: `✅ Umstieg in ${shortName(t.at)} klappt wieder`, body: `${mins(t.gap)} zum Umsteigen: weiter mit ${t.toLabel} um ${hm(t.depRt)}${t.depPl ? ` von ${platWord(t.toLeg, t.depPl)}` : ""}. Du musst nichts tun.`, tag: tag(`t${k}`), silent: true });
         s.sent = null;
       }
     }

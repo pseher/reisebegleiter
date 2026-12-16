@@ -1103,31 +1103,36 @@ function nextCard(n, t) {
 const shortPlace = n => cleanStop(n).split(",")[0].trim();
 let PB_FULL = null;   // „Alle Möglichkeiten“ (die volle Plan-B-Liste) nur auf ausdrücklichen Wunsch
 // Bester Weg ab hier: aus allen gefundenen Möglichkeiten (ab dem nächsten Halt bzw. ab dem Umstieg) genau einer
-function bestPick(t) {
+function bestPick(t, noSame = false) {
   const cand = [];
   (t.here?.list || []).forEach((a, i) => cand.push({ a, data: `${t.id}|0|${i}|here` }));
-  (t.transfers || []).forEach((x, k) => { if (x.status !== "DONE") (x.alt || []).forEach((a, i) => cand.push({ a, data: `${t.id}|${k}|${i}` })); });
-  const i = bestIdx(cand.map(c => c.a), t.plan.dep);
-  return i >= 0 ? cand[i] : null;
+  // noSame: der nächste Zug auf demselben Weg ist kein Vorschlag – der kommt von selbst, falls der Umstieg nicht klappt
+  (t.transfers || []).forEach((x, k) => { if (x.status !== "DONE") (x.alt || []).forEach((a, i) => { if (!(noSame && isSameWay(t, k, a))) cand.push({ a, data: `${t.id}|${k}|${i}` }); }); });
+  // nur, was nach dem Übernehmen auch „Läuft“ zeigt (grün) – sonst wählt man und es bleibt gelb
+  const green = cand.filter(c => c.a.green === true), pool = green.length ? green : cand.filter(c => c.a.green !== false);
+  const i = bestIdx(pool.map(c => c.a), t.plan.dep);
+  return i >= 0 ? pool[i] : null;
 }
 // Unterwegs statt Plan-B-Liste: ein Vorschlag, entspannt – oder „Dein Weg bleibt der beste“
 function bestCard(t) {
   if (hereBusy === t.id) return `<section class="best"><p class="an-k">Ich suche den besten Weg ab hier …</p><div class="spinner"></div></section>`;
   const k = (t.transfers || []).findIndex(x => x.status !== "DONE" && x.status !== "OK"), bad = t.transfers?.[k];
-  const works = !bad || (bad.status !== "LOST" && bad.gap >= 0), planArr = Date.parse(t.plan.arr), b = bestPick(t);
+  const works = !bad || (bad.status !== "LOST" && bad.gap >= 0), planArr = Date.parse(t.plan.arr), b0 = bestPick(t, works);
+  // Läuft alles: nur ein schnellerer Weg lohnt. Wackelt der Plan (gelb/rot): ein sicherer (grüner) Weg auch, wenn er etwas später ankommt (bis 20 Min.)
+  const b = b0 && (!works || (b0.a.green === true && Date.parse(b0.a.arr || b0.a.dep) <= planArr + (bad ? 20 : 1) * MIN)) ? b0 : null;
   const links = `<div class="an-links"><button class="link small" data-pbmore="${t.id}">Alle Möglichkeiten</button><button class="link small" data-optclose="${t.id}">Schließen</button></div>`;
-  if (!b || (works && Date.parse(b.a.arr || b.a.dep) > planArr + MIN)) {
+  if (!b) {
     const sw = bad ? sameWayAlt(t, k) : null, nl = bad ? t.legs[k + 1] : null;
     const pl = sw?.depPl ? (bad.depPl && String(sw.depPl) === String(bad.depPl) ? (isStreet(nl) ? "gleicher Steig" : "gleiches Gleis") : platWord(nl, sw.depPl)) : "";
-    return `<section class="best"><p class="an-k">Dein Weg bleibt der beste</p>
-      <p class="an-sub">${sw ? `Klappt der Umstieg in ${esc(cleanStop(bad.at))} nicht, nimm einfach ${femLineC(nl) ? "die" : "den"} ${esc(nice(nl))} um ${hm(sw.dep)}${pl ? ` – ${esc(pl)}` : ""}.` : "Ich sage dir Bescheid, wenn sich das ändert."}</p>${links}</section>`;
+    return `<section class="best"><p class="an-k">${bad ? "Kein sichererer Weg" : "Dein Weg bleibt der beste"}</p>
+      <p class="an-sub">${sw ? `Bleib bei deinem Weg. Klappt der Umstieg in ${esc(cleanStop(bad.at))} nicht, nimm einfach ${femLineC(nl) ? "die" : "den"} ${esc(nice(nl))} um ${hm(sw.dep)}${pl ? ` – ${esc(pl)}` : ""}.` : bad ? "Bleib bei deinem Weg – ich sage dir Bescheid, sobald es etwas Besseres gibt." : "Ich sage dir Bescheid, wenn sich das ändert."}</p>${links}</section>`;
   }
   const a = b.a, l0 = a.legs?.[0] || {}, d = Math.round((Date.parse(a.arr || a.dep) - planArr) / MIN);
   const from = cleanStop(l0.from?.name || a.firstStop || a.at || "");
   return `<section class="best"><p class="an-k">${works ? "Sicherer so" : "So geht es weiter"}</p>
     <p class="cl-lines">${(a.legs || []).filter(l => !/WALK/i.test(l.mode || "")).map(l => `<span class="cl-l">${esc(nice(l))}</span>`).join(`<span class="cl-sep">›</span>`)}</p>
     <p class="an-sub">${a.walkStart >= 1 ? `${a.walkStart} Min. zu Fuß, dann ` : ""}ab <b>${esc(from)}</b> um <b>${hm(a.dep)}</b>${a.depPl ? ` · ${esc(platWord(l0, a.depPl))}` : ""}</p>
-    <p class="an-sub">an <b>${hm(a.arr || a.dep)}</b>${d >= 2 ? ` · ${d} Min. später als geplant` : d <= -2 ? ` · ${-d} Min. früher` : ""}</p>
+    <p class="an-sub">an <b>${hm(a.arr || a.dep)}</b>${d >= 2 ? ` · ${d} Min. später als geplant` : d <= -2 ? ` · ${-d} Min. früher` : ""}${a.green === true ? ` · <span class="ok-t">Umstiege entspannt</span>` : ""}</p>
     <button class="btn" data-adopt="${b.data}" data-zb="${a.zb ? "1" : ""}" data-adopt-text="${esc(`${a.label}: ab ${from} ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">So fahren</button>${links}</section>`;
 }
 const femLineC = l => /^(S|U)\s?\d/i.test(String(l?.label || "").trim()) || /TRAM|SUBWAY|FERRY|SUBURBAN/i.test(String(l?.mode || "")) || /^(Tram|STR|Fähre)\b/i.test(String(l?.label || "").trim());
@@ -1144,7 +1149,7 @@ function comingBox(t) {
   // Läuft alles (grün): nur zeigen, wenn vor deiner Bahn etwas anderes abfährt – nur dann kann man sich vertun
   if (t.status === "OK" && t.next?.kind !== "lost" && !(rows.findIndex(r => r.mine) > 0)) return "";
   return `<div class="coming"><p class="cm-h">Was gerade kommt</p>${rows.map(r => {
-    const right = r.mine ? `<span class="cm-ok">✓ dein Plan</span>` : r.ok ? `<span class="cm-ok">✓ an ${hm(r.arr)}${r.idx != null ? " ›" : ""}</span>` : `<span class="cm-no">passt nicht</span>`;
+    const right = r.mine ? `<span class="cm-ok">✓ dein Plan</span>` : r.ok ? `<span class="cm-ok">✓ an ${hm(r.arr)}${r.idx != null ? " ›" : ""}</span>` : r.tight ? `<span class="cm-no">knapp</span>` : `<span class="cm-no">passt nicht</span>`;
     const inner = `<span class="cl-l">${esc(nice(r))}</span><span class="cm-dir">${esc(cleanStop(r.dir))}</span>${right}<span class="cm-t">${anIn(r.rt)}${r.platform ? ` · ${esc(platWord(r, r.platform))}` : ""}</span>`;
     return r.idx != null ? `<button class="cm-row ok" data-adopt="${t.id}|0|${r.idx}|here" data-adopt-text="${esc(`${nice(r)} ${cleanStop(r.dir)}: ab ${hm(r.rt)}, an ${hm(r.arr)}`)}">${inner}</button>`
       : `<div class="cm-row ${r.mine ? "mine" : r.ok ? "ok" : "no"}">${inner}</div>`; }).join("")}</div>`;
@@ -1153,13 +1158,14 @@ function comingBox(t) {
 // Zeile 1: was tun + wo (groß) · Zeile 2: wann (Countdown) · Zeile 3: „Dann …“. Farbe nur für den Zustand.
 const lineK = s => String(s || "").replace(/\s|\(.*\)/g, "").toUpperCase();
 // Gleicher Weg, nur ein späterer Zug: ab demselben Halt dieselben Linien wie dein Plan (z. B. S 2 um 9:08 statt 8:58)
-function sameWayAlt(t, k) {
-  const tr = t.transfers?.[k], rest = t.legs.slice(k + 1);
-  if (!tr || !rest.length) return null;
-  return (tr.alt || []).filter(a => a.from === k && !a.reach && a.until == null && a.kind !== "stay" && (a.legs || []).length === rest.length
+const isSameWay = (t, k, a) => { const rest = t.legs.slice(k + 1);
+  return !!a && rest.length > 0 && a.from === k && !a.reach && a.until == null && a.kind !== "stay" && (a.legs || []).length === rest.length
     && a.legs.every((l, j) => lineK(l.label) === lineK(rest[j].label)) && sameStation(a.legs[0].from?.name || "", rest[0].dep.name)
-    && !a.legs.some(l => l.cancelled) && a.watch?.ok !== false && !infeasible(a) && Date.parse(a.depPlan || a.dep) > Date.parse(rest[0].dep.plan))
-    .sort((x, y) => Date.parse(x.dep) - Date.parse(y.dep))[0] || null;
+    && !a.legs.some(l => l.cancelled) && a.watch?.ok !== false && !infeasible(a) && Date.parse(a.depPlan || a.dep) > Date.parse(rest[0].dep.plan); };
+function sameWayAlt(t, k) {
+  const tr = t.transfers?.[k];
+  if (!tr) return null;
+  return (tr.alt || []).filter(a => isSameWay(t, k, a)).sort((x, y) => Date.parse(x.dep) - Date.parse(y.dep))[0] || null;
 }
 // „S 85“ + was auf dem Zug steht („Waidmannslust“) – so erkennt man ihn am Bahnsteig
 const trainTag = (l, dir) => `<span class="an-line">${esc(nice(l))}</span>${dir ? ` <span class="an-dir">${esc(cleanStop(dir))}</span>` : ""}`;

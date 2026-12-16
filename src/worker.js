@@ -10,7 +10,7 @@ import { answer as helpAnswer, mailOwner } from "./help.js";
 import { healthCheck, importReport, opsState } from "./transit.js";
 import { board, findJourney, isoBerlin, rawBoard, normalize, WINDOW_MIN } from "./openboards.js";
 import { evaluate, changesFV, isFV, lineKind } from "./engine.js";
-import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts, whereCheck } from "./monitor.js";
+import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts, whereCheck, altStatus } from "./monitor.js";
 import { budgetLeft } from "./budget.js";
 import { sos } from "./sos.js";
 import { vapid, b64u } from "./push.js";
@@ -234,10 +234,12 @@ export async function comingAt(env, t, now) {
   });
   const best = Math.min(lostK >= 0 ? Infinity : planArr, ...items.filter(x => x.arr).map(x => x.arr));
   for (const x of items) x.ok = x.mine || (x.arr != null && x.arr <= best + 10 * MIN);
+  // ✓ nur, wenn dieser Weg nach dem Übernehmen auch „Läuft“ zeigt (sonst „knapp“, nicht wählbar)
+  for (const x of items) if (x.ok && !x.mine && x.c) { const st = altStatus(tc, ni - 1, { from: ni > 0 ? ni - 1 : "start", legs: x.c.legs }, now); if (st && st !== "OK") { x.ok = false; x.tight = true; } }
   // Zeigen: was bis zur zweiten passenden Abfahrt kommt (das sind die, bei denen man zögert) – Fremdes nur derselben Art (z. B. S-Bahn), höchstens 4 Zeilen
   const kindOf = l => lineKind({ label: l.label, mode: l.mode }), k0 = kindOf(L);
   const okIdx = items.map((x, i) => (x.ok ? i : -1)).filter(i => i >= 0), until = okIdx.length ? okIdx[Math.min(1, okIdx.length - 1)] : -1;
-  const shown = items.filter((x, i) => i <= until && (x.ok || kindOf(x.e) === k0)).slice(0, 4);
+  const shown = items.filter((x, i) => i <= until && (x.ok || x.tight || kindOf(x.e) === k0)).slice(0, 4);
   if (shown.length < 2) return { stop: L.from.name, rows: [], list: [] };   // nur der eigene Zug: steht schon in der Ansage
   const list = [], rows = shown.map(x => {
     let idx = null;
@@ -245,7 +247,7 @@ export async function comingAt(env, t, now) {
       list.push({ kind: "here", from: ni > 0 ? ni - 1 : "start", at: L.from.name, label: c.legs.map(l => l.label).join(" → "), transfers: c.transfers, walkStart: 0,
         dep: new Date(rt(c.legs[0].from)).toISOString(), depPlan: c.legs[0].from.plan, depPl: c.legs[0].from.track || "", firstStop: c.legs[0].from.name,
         arr: new Date(arrOf(c)).toISOString(), arrPlan: c.legs[c.legs.length - 1].to.plan, toName: last.to.name, legs: c.legs, ...(c.walkEnd ? { walkEnd: c.walkEnd } : {}) }); }
-    return { label: x.e.label, mode: x.e.mode || "", dir: x.e.direction?.[0]?.name || "", rt: new Date(rt(x.e)).toISOString(), platform: x.e.platform || "", ok: !!x.ok, mine: !!x.mine,
+    return { label: x.e.label, mode: x.e.mode || "", dir: x.e.direction?.[0]?.name || "", rt: new Date(rt(x.e)).toISOString(), platform: x.e.platform || "", ok: !!x.ok, mine: !!x.mine, tight: !!x.tight,
       arr: x.mine ? new Date(planArr).toISOString() : x.arr ? new Date(x.arr).toISOString() : null, idx };
   });
   return { stop: L.from.name, rows, list };
