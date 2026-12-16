@@ -437,8 +437,8 @@ export async function searchPlaces(env, q, limit = 8, near = null) {
       : [{ eva: "", name: q.trim(), area: "Berlin", lat: lat + 0.0003, lon, addr: true, needNum: true, street: q.trim() }];
   }
 
-  const bias = near?.lat != null ? near : { lat: 52.5200, lon: 13.4050 };   // ohne Angabe: Berlin
-  const qs = new URLSearchParams({ text: q.trim(), numResults: String(limit + 4), language: "de", place: `${(+bias.lat).toFixed(4)},${(+bias.lon).toFixed(4)}` });
+  const bias = near?.lat != null ? near : null;   // ohne Ortsbezug: nicht nach Nähe sortieren
+  const qs = new URLSearchParams({ text: q.trim(), numResults: String(limit + 4), language: "de", ...(bias ? { place: `${(+bias.lat).toFixed(2)},${(+bias.lon).toFixed(2)}` } : {}) });
   const [r, vbb] = await Promise.all([geoFetch(env, `/api/v1/geocode?${qs}`), vbbPlaces(env, q).catch(() => [])]);
   const list = r?.ok ? await r.json().catch(() => []) : [], seen = new Set();
   // Orte (POIs wie „Mall of Berlin“) vom VBB zuerst, dann Transitous (Haltestellen, Adressen), dann VBB-Adressen als Ergänzung

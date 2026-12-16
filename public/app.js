@@ -2600,7 +2600,7 @@ async function startEdit(t, mode) {
     W.when = Date.parse(first.plan) - Date.now() < 3 * 3600e3 ? Date.now() : Date.parse(first.plan); }
   go("add");
 }
-function startWizard() { W = { step: "route", mode: "route", legs: [], station: null, from: Date.now(), list: null, rFrom: null, rTo: null, when: Date.now(), conns: null }; }
+function startWizard() { primePos(); W = { step: "route", mode: "route", legs: [], station: null, from: Date.now(), list: null, rFrom: null, rTo: null, when: Date.now(), conns: null }; }
 const dur = m => (m >= 60 ? `${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60} Min.` : ""}` : `${m} Min.`);
 // ---------- Datum & Uhrzeit: Schnellwahl + Monatskalender + Uhrzeit ----------
 // key: Feld in W ("when" für Von–Nach, "from" für die Abfahrtstafel). W.cal = offener Kalender, W.calM = angezeigter Monat.
@@ -2662,8 +2662,16 @@ const placeParam = s => (s.eva ? s.eva : `@${(+s.lat).toFixed(5)},${(+s.lon).toF
 
 // ---------- Meine Orte: Zuhause, Arbeit, Arzt … (am Konto gespeichert, wie Favoriten) ----------
 let PLACES = []; try { PLACES = JSON.parse(localStorage.getItem("rb_places") || "[]"); } catch {}
-// Adresssuche ausrichten: auf den gewählten Start, sonst auf einen gespeicherten Ort (z. B. Zuhause), sonst die letzte Fahrt – ohne Standortabfrage
-const nearQ = () => { const p = (W?.rFrom?.lat != null && W.rFrom) || PLACES.find(x => x.place?.lat != null)?.place || trips.find(t => t.legs?.[0]?.dep?.lat != null)?.legs[0].dep;
+// Adresssuche ausrichten (wer in München ist, will München – Peter, 16.12.): gewählter Start → Standort, falls schon erlaubt (ohne Rückfrage) →
+// gespeicherter Ort bzw. letzte Fahrt → sonst ermittelt der Server grob den Ort des Internetanschlusses (nichts davon wird gespeichert)
+let HERE_POS = null;
+function primePos() {
+  if (HERE_POS && Date.now() - HERE_POS.at < 10 * MIN) return;
+  navigator.permissions?.query?.({ name: "geolocation" }).then(r => { if (r.state !== "granted") return;
+    navigator.geolocation.getCurrentPosition(p => { HERE_POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() }; }, () => {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 10 * MIN }); }).catch(() => {});
+}
+const nearQ = () => { const pos = HERE_POS && Date.now() - HERE_POS.at < 30 * MIN ? HERE_POS : null;
+  const p = (W?.rFrom?.lat != null && !W.rFrom.here && W.rFrom) || pos || (W?.rFrom?.lat != null && W.rFrom) || PLACES.find(x => x.place?.lat != null)?.place || trips.find(t => t.legs?.[0]?.dep?.lat != null)?.legs[0].dep;
   return `?${p && p.lat != null ? `near=${(+p.lat).toFixed(3)},${(+p.lon).toFixed(3)}` : "near="}`; };
 const PL_PRESETS = [["🏠", "Zuhause"], ["💼", "Arbeit"], ["🩺", "Arzt"], ["🏃", "Sport"], ["🛒", "Einkaufen"], ["👪", "Familie"], ["🎓", "Schule/Uni"]];
 async function savePlaces(list) {

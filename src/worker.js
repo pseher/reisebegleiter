@@ -1316,7 +1316,9 @@ async function api(req, env, url) {
   }
   // Meine Orte (Zuhause, Arbeit …) – wie Favoriten am Konto, also auf allen verbundenen Geräten gleich
   if (p === "/api/places/search") { const [la, lo] = String(url.searchParams.get("near") || "").split(",").map(Number);
-    const near = la > 45 && la < 56 && lo > 4 && lo < 18 ? { lat: la, lon: lo } : null;   // Ausrichtung der Suche (Startort, gespeicherter Ort) – sonst Berlin
+    // Ausrichtung der Suche: was die App schickt (Start, Standort, gespeicherter Ort) – sonst grob der Ort des Internetanschlusses (Cloudflare, nur für die Sortierung, nicht gespeichert)
+    const cfLat = +req.cf?.latitude, cfLon = +req.cf?.longitude;
+    const near = la > 45 && la < 56 && lo > 4 && lo < 18 ? { lat: la, lon: lo } : Number.isFinite(cfLat) && Number.isFinite(cfLon) && (cfLat || cfLon) ? { lat: cfLat, lon: cfLon } : null;
     return json(await searchPlaces(env, url.searchParams.get("q") || "", 8, near).catch(() => [])); }
   if (p === "/api/places" && method === "GET") { const a = await db.get(env, "rb_accounts", dev.account_id); return json(a?.prefs?.places || []); }
   if (p === "/api/places" && method === "PUT") {
