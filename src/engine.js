@@ -72,8 +72,10 @@ export const growthBuffer = (minutesUntilArrival, delay = 0) => (minutesUntilArr
 
 // Halt (Abfahrt oder Ankunft) einer Teilstrecke mit Echtzeit zusammenführen
 function stop(leg, o, side) {
-  const s = leg[side], ob = o?.[side === "from" ? "dep" : "arr"] || {};
-  const plan = T(s.plan), rt = Number.isFinite(T(ob.rt)) ? T(ob.rt) : plan;
+  const s = leg[side], ob0 = o?.[side === "from" ? "dep" : "arr"] || {}, plan = T(s.plan);
+  // Mehr als 20 Min. zu früh gibt es nicht – das ist ein Wert einer anderen Fahrt (z. B. nach einem Wechsel), nicht übernehmen
+  const ob = Number.isFinite(T(ob0.rt)) && T(ob0.rt) < plan - 20 * MIN ? {} : ob0;
+  const rt = Number.isFinite(T(ob.rt)) ? T(ob.rt) : plan;
   return { eva: s.eva, name: cleanName(s.name), lat: s.lat ?? null, lon: s.lon ?? null, plan, rt, delay: Math.round((rt - plan) / MIN), platformPlan: s.platform || "",
     platform: ob.pl || s.platform || "", cancelled: !!ob.c, live: !!ob.live, checked: ob.t || null, messages: ob.msgs || [], ...(ob.sp ? { sp: ob.sp } : {}), ...(ob.occ ? { occ: ob.occ } : {}), ...(ob.nx ? { nx: ob.nx } : {}),
     // Teilausfall: Ankunft gestrichen, der Zug endet vorher – wo (sicher oder „höchstens bis“)

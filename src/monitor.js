@@ -670,7 +670,12 @@ export async function assess(env, trip, now, cache, opts = {}) {
   return { v, msgs };
 }
 
-const saveTrip = (env, t) => db.update(env, "rb_trips", t.id, { obs: t.obs, state: t.state, active: t.active, ends_at: t.ends_at, ...(t._legsDirty ? { legs: t.legs } : {}), updated_at: new Date().toISOString() });
+// Gleichzeitig in der App geändert (z. B. Verbindung übernommen)? Dann nicht mit dem älteren Stand überschreiben (16.12.: neue Teilstrecken mit alten Live-Werten → „–47“)
+const saveTrip = async (env, t) => { const at = new Date().toISOString();
+  const ok = await db.updateIf(env, "rb_trips", t.id, { obs: t.obs, state: t.state, active: t.active, ends_at: t.ends_at, ...(t._legsDirty ? { legs: t.legs } : {}), updated_at: at }, t.updated_at);
+  if (ok) t.updated_at = at; else { count("save_conflict"); console.log("Fahrt", t.id, "wurde inzwischen geändert – nicht überschrieben"); } };
+// Live-Werte gehören zu den Teilstrecken: mehr Werte als Teilstrecken = durcheinander (alte Verbindung) → neu beobachten
+function fixObs(t) { if ((t.obs || []).length > t.legs.length) { t.obs = []; t._dirty = true; count("obs_reset"); } }
 
 // Gespeicherte Reisen einmal nachbessern: nicht eine Station zu früh aussteigen und laufen, wenn derselbe Bus weiterfährt
 async function sitStill(env, t, now) {
@@ -746,6 +751,7 @@ async function runMonitor0(env, now) {
   const trips = await db.activeTrips(env), cache = new Map();
   for (const t of trips) await bindLate(env, t, now, cache).catch(() => {});
   for (const t of trips) await sitStill(env, t, now).catch(() => {});
+  for (const t of trips) fixObs(t);
   // Mitverfolgte Fahrten (über einen Live-Link) fragen nichts selbst ab: sie übernehmen Stand und Verbindung vom Original
   const followers = trips.filter(t => t.state?.follow?.trip);
   const checks = trips.filter(t => !t.state?.follow?.trip).flatMap(t => dueChecks(t, now)).sort((a, b) => a.dist - b.dist).slice(0, 24);

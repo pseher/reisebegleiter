@@ -666,7 +666,7 @@ async function api(req, env, url) {
       const legs = t.legs.map(l => { const c = cleanLeg(l); delete c.minT; return c; });
       await db.insert(env, "rb_shares", { id, legs, ends_at: t.legs[t.legs.length - 1].to.plan });
       t.state = { ...(t.state || {}), share: { id, sig } };
-      await db.update(env, "rb_trips", t.id, { state: t.state });
+      await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() });
       count("sh_new");
     }
     return json({ id, url: `${url.origin}/?v=${id}` });
@@ -682,7 +682,7 @@ async function api(req, env, url) {
       id = b64u(crypto.getRandomValues(new Uint8Array(8)));
       await db.insert(env, "rb_shares", { id, trip_id: t.id, legs: [], ends_at: new Date(Date.parse(t.ends_at) + 864e5).toISOString() });
       t.state = { ...(t.state || {}), live: id };
-      await db.update(env, "rb_trips", t.id, { state: t.state });
+      await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() });
       count("lv_new");
     }
     return json({ id, url: `${url.origin}/live?i=${id}` });
@@ -694,11 +694,11 @@ async function api(req, env, url) {
     const t = await ownTrip(env, dev, ms[1]);
     if (!t) return fail(404, "Reise nicht gefunden");
     const now = Date.now();
-    if (method === "DELETE") { t.state = { ...(t.state || {}), sos: null }; await db.update(env, "rb_trips", t.id, { state: t.state }); return json(view(t, now)); }
+    if (method === "DELETE") { t.state = { ...(t.state || {}), sos: null }; await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() }); return json(view(t, now)); }
     const b = await jsonBody(req);
     const lat = +b.lat, lon = +b.lon, here = lat > 45 && lat < 56 && lon > 4 && lon < 18 ? { lat, lon } : null;   // Standort nur für diese Suche
     count("pb_sos"); t.state = { ...(t.state || {}), sos: await sos(env, t, here, now) };
-    await db.update(env, "rb_trips", t.id, { state: t.state });
+    await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() });
     return json(view(t, now));
   }
 
@@ -708,7 +708,7 @@ async function api(req, env, url) {
     const t = await ownTrip(env, dev, mm[1]);
     if (!t) return fail(404, "Reise nicht gefunden");
     const now = Date.now();
-    if (method === "DELETE") { t.state = { ...(t.state || {}), missed: null, here: null }; await db.update(env, "rb_trips", t.id, { state: t.state }); return json(view(t, now)); }
+    if (method === "DELETE") { t.state = { ...(t.state || {}), missed: null, here: null }; await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() }); return json(view(t, now)); }
     const b = await jsonBody(req);
     const i = Math.max(0, Math.min(t.legs.length - 1, +b.i || 0));
     const f = withCoords(t.legs[i].from);
@@ -717,7 +717,7 @@ async function api(req, env, url) {
     t.state = { ...(t.state || {}), missed: { i, at: now } };
     const list = await planFromHere(env, t, evaluate(t, now), place, now, "missed", i);
     t.state = { ...t.state, here: { at: now, mode: "missed", list } };
-    await db.update(env, "rb_trips", t.id, { state: t.state });
+    await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() });
     return json(view(t, now));
   }
 
@@ -738,7 +738,7 @@ async function api(req, env, url) {
   if (mh && method === "DELETE") {
     const t = await ownTrip(env, dev, mh[1]);
     if (!t) return fail(404, "Reise nicht gefunden");
-    await db.update(env, "rb_trips", t.id, { state: { ...(t.state || {}), here: null } });
+    await db.update(env, "rb_trips", t.id, { state: { ...(t.state || {}), here: null }, updated_at: new Date().toISOString() });
     return json({ ok: true });
   }
   if (mh && method === "POST") {
@@ -774,7 +774,7 @@ async function api(req, env, url) {
         list = await planFromHere(env, t, v1, e.eva ? { eva: e.eva, lat: e.lat, lon: e.lon } : { lat: e.lat, lon: e.lon }, now, mode, 0, o2).catch(() => []);
         if (list.length) from = { name: e.name, at: e.rt || e.plan }; } }
     t.state = { ...(t.state || {}), here: { at: now, mode, list, ...(from ? { from } : {}) } };
-    await db.update(env, "rb_trips", t.id, { state: t.state });
+    await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() });
     return json(view(t, now));
   }
 
@@ -787,7 +787,7 @@ async function api(req, env, url) {
     const now = Date.now(), r = await comingAt(env, t, now).catch(e => (console.log("Was gerade kommt:", e.message), null));
     if (!r) return json({ rows: [] });
     count("coming");
-    if (r.list.length) { t.state = { ...(t.state || {}), here: { at: now, mode: "coming", list: r.list } }; await db.update(env, "rb_trips", t.id, { state: t.state }); }
+    if (r.list.length) { t.state = { ...(t.state || {}), here: { at: now, mode: "coming", list: r.list } }; await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() }); }
     return json({ stop: r.stop, rows: r.rows });
   }
 
@@ -804,14 +804,14 @@ async function api(req, env, url) {
     // Läuft alles (grün): nicht prüfen. Wieder auf der Strecke: ein altes „woanders“ gleich wegnehmen
     const w = v.status === "OK" ? { off: false } : await whereCheck(env, tc, v, { lat, lon, acc }, now).catch(e => (console.log("Woanders:", e.message), { off: false }));
     count(w.off ? "where_off" : "where_on");
-    if (!w.off) { if (t.state?.here?.off) { t.state = { ...t.state, here: null }; await db.update(env, "rb_trips", t.id, { state: t.state }); return json({ off: false, cleared: true }); } return json({ off: false }); }
+    if (!w.off) { if (t.state?.here?.off) { t.state = { ...t.state, here: null }; await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() }); return json({ off: false, cleared: true }); } return json({ off: false }); }
     const here = { lat: +lat.toFixed(4), lon: +lon.toFixed(4) };
     const near = (await stopsNear(env, lat, lon).catch(() => [])).sort((x, y) => (x.dist ?? 1e9) - (y.dist ?? 1e9))[0];
     const list = (await planFromHere(env, t, v, here, now, "now").catch(e => (console.log("Woanders, Weg ab hier:", e.message), [])));
     // Weg ab hier ist genau der Plan? Dann ist man doch richtig (Standort ungenau)
     if (!list.length || list[0].kind === "asplanned") return json({ off: false });
     t.state = { ...(t.state || {}), here: { at: now, mode: "now", list, off: true, from: near?.name ? { name: near.name } : null } };
-    await db.update(env, "rb_trips", t.id, { state: t.state });
+    await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() });
     return json({ off: true, ...view(t, now) });
   }
 
@@ -853,7 +853,7 @@ async function api(req, env, url) {
         .sort((a, b) => Date.parse(a.arr) - Date.parse(b.arr)).slice(0, 1);
     }
     t.state = { ...(t.state || {}), here: { at: now, mode: "morning", idx: k + 1, list }, stuck: { at: now, home } };
-    await db.update(env, "rb_trips", t.id, { state: t.state });
+    await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() });
     return json(view(t, now));
   }
 
@@ -963,8 +963,8 @@ async function api(req, env, url) {
     if (method === "PATCH") {
       const b = await jsonBody(req);
       if (["spar", "flex", "dticket", "bc100"].includes(b.ticket)) await db.update(env, "rb_trips", t.id, { ticket: b.ticket });
-      if ("notBefore" in b) { t.state = { ...(t.state || {}), notBefore: notBeforeOf(b.notBefore, t.legs).notBefore || null, alt: {}, altAt: {}, altSt: {}, here: null }; await db.update(env, "rb_trips", t.id, { state: t.state }); }
-      if (typeof b.bought === "boolean") { t.state = { ...(t.state || {}), bought: b.bought }; await db.update(env, "rb_trips", t.id, { state: t.state }); }   // „Ticket schon gekauft“ → Kaufen-Knopf aus
+      if ("notBefore" in b) { t.state = { ...(t.state || {}), notBefore: notBeforeOf(b.notBefore, t.legs).notBefore || null, alt: {}, altAt: {}, altSt: {}, here: null }; await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() }); }
+      if (typeof b.bought === "boolean") { t.state = { ...(t.state || {}), bought: b.bought }; await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() }); }   // „Ticket schon gekauft“ → Kaufen-Knopf aus
       if ("mustLeg" in b) { const mi = b.mustLeg == null ? -1 : +b.mustLeg; await db.update(env, "rb_trips", t.id, { legs: t.legs.map((l, i) => ({ ...l, must: i === mi })), state: { ...(t.state || {}), alt: {}, altAt: {} } }); }
       if (b.minT != null) { const m = Math.min(30, Math.max(0, +b.minT || 0)); await db.update(env, "rb_trips", t.id, { legs: t.legs.map(l => ({ ...l, minT: m })) }); }
       // Pflichtzug oder Umstiegszeit geändert: gleich neu bewerten, damit Möglichkeiten sofort da sind

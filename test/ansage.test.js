@@ -100,3 +100,10 @@ test("Umstiegszeiten: S-Bahn ↔ S-Bahn am selben Bahnsteig 2 Min., knappe Umsti
   assert.equal(await xfLog(env, t, v, {}, Date.parse(at("09:00"))), null, "erst 10 Min. nach der Abfahrt");
   assert.deepEqual(await xfLog(env, t, v, { missed: { i: 1 } }, Date.parse(at("09:00"))), { 0: 1 }, "verpasst: sofort");
 });
+
+test("Live-Wert einer anderen Fahrt (47 Min. „zu früh“) wird nicht angezeigt", () => {
+  const t = thomas(); t.obs[0].dep.rt = new Date(Date.parse(at("08:36")) - 47 * MIN).toISOString();
+  const v = evaluate(t, Date.parse(at("08:00")));
+  assert.equal(v.legs[0].dep.delay, 0);
+  assert.equal(v.legs[0].dep.rt, Date.parse(at("08:36")));
+});

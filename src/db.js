@@ -30,6 +30,12 @@ export async function update(env, table, id, patch) {
   if (mem(env)) { const r = MEM[table].get(id); if (r) Object.assign(r, patch); return r; }
   await rest(env, `${table}?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
 }
+// Nur speichern, wenn der Datensatz seit dem Laden nicht geändert wurde (z. B. vom Prüflauf, während man in der App eine Verbindung übernimmt)
+export async function updateIf(env, table, id, patch, at) {
+  if (mem(env)) { const r = MEM[table].get(id); if (!r || (at && r.updated_at && r.updated_at !== at)) return false; Object.assign(r, patch); return true; }
+  const rows = await rest(env, `${table}?id=eq.${encodeURIComponent(id)}${at ? `&updated_at=eq.${encodeURIComponent(at)}` : ""}&select=id`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(patch) });
+  return Array.isArray(rows) ? rows.length > 0 : true;
+}
 export async function remove(env, table, id) {
   if (mem(env)) return MEM[table].delete(id);
   await rest(env, `${table}?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
