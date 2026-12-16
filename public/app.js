@@ -1124,6 +1124,8 @@ function bestPick(t, noSame = false) {
   return i >= 0 ? pool[i] : null;
 }
 // Unterwegs statt Plan-B-Liste: ein Vorschlag, entspannt – oder „Dein Weg bleibt der beste“
+const REC_HIDE = (() => { try { return JSON.parse(localStorage.getItem("rb_rechide") || "{}") || {}; } catch { return {}; } })();
+const recKey = (t, r) => `${r.k}|${t.transfers?.[r.k]?.status || ""}|${t.legs?.[r.k + 1]?.dep?.plan || ""}`;
 function bestCard(t) {
   if (hereBusy === t.id) return `<section class="best"><p class="an-k">Ich suche den besten Weg ab hier …</p><div class="spinner"></div></section>`;
   const k = (t.transfers || []).findIndex(x => x.status !== "DONE" && x.status !== "OK"), bad = t.transfers?.[k];
@@ -1996,7 +1998,7 @@ function renderTrip(t, many) {
   const hint = "";   // Hinweise zu App/Mitteilungen nur auf der Startseite – in der Fahrt stören sie
   const AN = SK || t.follow === true ? null : ansageCard(t);   // unterwegs: eine Ansage statt Status-Kasten + „Nächster Schritt“
   // Unterwegs: ein Vorschlag (bester Weg ab hier) statt Plan-B-Liste – von selbst nur bei einer echten Entscheidung (anderer Weg nötig)
-  const AN_REC = AN && PB_FULL !== t.id && (OPT_OPEN === t.id || hereBusy === t.id || (() => { const r = recNow(t); return r && !sameWayAlt(t, r.k); })()) ? bestCard(t) : "";
+  const AN_REC = AN && PB_FULL !== t.id && (OPT_OPEN === t.id || hereBusy === t.id || (() => { const r = recNow(t); return r && !sameWayAlt(t, r.k) && REC_HIDE[t.id] !== recKey(t, r); })()) ? bestCard(t) : "";
   const pbBusy = t.missed != null || t.sos || sosBusy === t.id || PB_FULL === t.id;   // volle Liste nur auf Wunsch bzw. in den eigenen Abläufen
   $app.innerHTML = `${flashBox()}
     ${AN ? slimHead(t) : `<div class="trip-head"><h1 class="th-title">${t.rname ? `<span class="th-r">${ic("repeat", "i-in")} ${esc(t.rname)}</span>` : ""}${route(t)}</h1>
@@ -2095,7 +2097,12 @@ function renderTrip(t, many) {
       hereBusy = null; render();
     } }));
   $app.querySelectorAll("[data-pbmore]").forEach(b => b.onclick = () => { PB_FULL = t.id; OPT_OPEN = t.id; render(); $app.querySelector(".planb-box")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
-  $app.querySelectorAll("[data-optclose]").forEach(b => b.onclick = () => { OPT_OPEN = null; PB_FULL = null; render(); });
+  // „Schließen“ heißt: Vorschlag weg, die Fahrt bleibt wie sie ist (z. B. den Rest zu Fuß) – erst wenn sich die Lage ändert, kommt er wieder; „Andere Wege“ holt ihn jederzeit
+  $app.querySelectorAll("[data-optclose]").forEach(b => b.onclick = () => {
+    const t = trips.find(x => x.id === OPT_OPEN) || trips.find(x => x.id === openId), r = t && recNow(t);
+    if (t && r) { REC_HIDE[t.id] = recKey(t, r); try { localStorage.setItem("rb_rechide", JSON.stringify(REC_HIDE)); } catch {} }
+    OPT_OPEN = null; PB_FULL = null; render();
+  });
   const setNb = async (id, iso) => {
     hereBusy = id; render();
     try { await api(`/api/trips/${id}`, { method: "PATCH", body: { notBefore: iso } }); await api(`/api/trips/${id}/here`, { method: "DELETE" }).catch(() => {});
