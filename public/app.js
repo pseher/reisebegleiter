@@ -1722,7 +1722,7 @@ function timeline(t) {
   // Fahrtverlauf als Kette: senkrechte Linie, Kreis je Halt, gepunktet beim Umsteigen; Planzeit + kleine Abweichung, Gleis rechts
   const rows = [], pl = (l, p) => (p ? esc(platWord(l, p).replace(/^Gleis /, "Gl. ")) : "");
   const tm = (x, c) => c ? `<span class="late">${x.endsAt ? "entfällt" : "fällt aus"}</span><s class="muted small">${hm(x.plan)}</s>` : `${hm(x.plan)}${x.delay ? `<small>${dTag(x.delay).trim()}</small>` : ""}`;
-  const stop = (l, x, name, cls, c) => `<li class="ch-stop ${cls}"><span class="ch-t">${tm(x, c)}</span><span class="ch-r"><i></i></span><span class="ch-n">${esc(name)}</span><span class="ch-p">${pl(l, x.platform)}</span></li>`;
+  const stop = (l, x, name, cls, c) => `<li class="ch-stop ${cls}"><span class="ch-t">${tm(x, c)}</span><span class="ch-r"><i></i></span><span class="ch-n">${esc(cleanStop(name))}</span><span class="ch-p">${pl(l, x.platform)}</span></li>`;
   t.legs.forEach((l, i) => {
     const past = Date.parse(l.arr.rt) < Date.now(), open = openLeg === `${t.id}:${i}`, c = l.dep.cancelled || l.arr.cancelled;
     rows.push(`<li class="ch-leg${past ? " past" : ""}"><ol class="ch">
@@ -2915,16 +2915,21 @@ function connList(list) {
     // Reiseband: jede Teilstrecke als Balken in ihrer Länge – Umstiege und Wartezeiten auf einen Blick
     const band = (!ph || ph === "none") && L.length && mins > 0 ? (() => { const t0 = Date.parse(L[0].from.plan), span = Date.parse(lastL.to.plan) - t0 || 1;
       return `<span class="band" style="grid-column:1/3" aria-hidden="true">${L.map(l => { const a = (Date.parse(l.from.plan) - t0) / span * 100, w = Math.max(2, (Date.parse(l.to.plan) - Date.parse(l.from.plan)) / span * 100);
-        return `<i class="${/WALK/i.test(l.mode || "") ? "walk" : isStreet(l) ? "street" : ""}" style="left:${a.toFixed(1)}%;width:${w.toFixed(1)}%">${w > 14 && !/WALK/i.test(l.mode || "") ? esc(l.label) : ""}</i>`; }).join("")}</span>`; })() : "";
+        return `<i class="${/WALK/i.test(l.mode || "") ? "walk" : isStreet(l) ? "street" : ""}" style="left:${a.toFixed(1)}%;width:${w.toFixed(1)}%"></i>`; }).join("")}</span>`; })() : "";
+    // Weniger Text (Thomas, 16.12.: „Für mich ist das zu viel Text“, SBB als Vorbild): Zeiten, Band, Linien als Zeichen, ab wo – Umstieg nur, wenn er knapp ist
+    const plain = !ph || ph === "none";
+    const lines = `<span class="cl-lines" style="grid-column:1/3">${labels.map(x => (x === "…" ? `<span class="cl-sep">…</span>` : `<span class="cl-l">${x}</span>`)).join(`<span class="cl-sep">›</span>`)}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>`;
+    const fromRow = plain ? `<span class="small muted" style="grid-column:1/3">ab ${esc(cleanStop(first.from.name))} ${hm(dep)}${wS ? ` · ${wS} Min. zu Fuß${mTag(c.walkStartM)}` : ""}</span>` : "";
+    const gapLv = tight ? gapLevel(tight.g, own, tight.w, tight.loc) : "ok";
     return `<li><button data-c="${i}" class="${mine || cur ? "fav-hit" : ""}">${cur ? `<span class="small fav-tag">● Deine bisherige Fahrt</span>` : mine ? `<span class="small fav-tag">${ic("star", "i-in")} Deine übliche Verbindung</span>` : ""}<div class="train" style="grid-template-columns:1fr auto">
       <span class="t">${hm(bigDep)}${!ph || ph === "none" ? dTag(late) : ""} → ${hm(bigArr)}${!ph || ph === "none" ? dTag(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
       <span class="pl">${dur(bigMins)}</span>
-      ${wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß${mTag(c.walkStartM)}, ${esc(L[0].label)} ab ${hm(dep)}` : ""}${wE ? ` · an Haltestelle ${hm(lastL.to.plan)}, dann ${wE} Min. zu Fuß${mTag(c.walkEndM)}` : ""}</span>` : ""}
-      <span class="d" style="grid-column:1/3">${nT ? `${nT} Umstieg${nT > 1 ? "e" : ""} · ` : "direkt · "}${labels.join(" → ")}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>
-      ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
-      ${c.liveBad ? "" : sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}${real.length > 1 ? ` <span class="muted">(knappster)</span>` : ""}</span>` : ""}
-      ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
       ${band}
+      ${lines}
+      ${plain ? fromRow : wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß` : ""}${wE ? ` · danach ${wE} Min. zu Fuß` : ""}</span>` : ""}
+      ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
+      ${c.liveBad ? "" : sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight && gapLv !== "ok" ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}</span>` : ""}
+      ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
     </div></button></li>`; }).join("")}</ul>`;
 }
 
@@ -3433,8 +3438,8 @@ function renderWizard() {
     funnel("pick");
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
-      ${W.liveBad ? `<div class="banner warnbox small"><b>${esc(W.liveBad)}.</b> Nach dem Anlegen prüfe ich es sofort live und zeige dir, wie es sonst geht – oder wähle oben eine andere Verbindung.</div>` : ""}
-      ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Nach dem Anlegen zeige ich dir Verbindungen, die etwas früher losfahren oder mehr Luft haben, und beobachte sie mit.</div>` : ""}
+      ${W.liveBad ? `<div class="banner warnbox small"><b>${esc(W.liveBad)}.</b> Besser eine andere Verbindung wählen.</div>` : ""}
+      ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Ich behalte ihn im Blick.</div>` : ""}
       <div class="card flat chain-card">${timeline(previewTrip(W.legs))}</div>
       ${W.legs.some(l => l.walkAlt) ? `<p class="small muted">${ic("walk", "i-in")} ${W.legs.filter(l => l.walkAlt).map(l => `${esc(nice(l))} bis ${esc(cleanStop(l.to.name))}: geht auch zu Fuß, ca. ${l.walkAlt} Min.`).join(" · ")}</p>` : ""}
       ${W.legs.some(l => l.kept) ? `<p class="small muted">${W.legs.filter(l => l.kept).map(l => esc(nice(l))).join(", ")}: wie bisher</p>` : ""}
