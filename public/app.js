@@ -291,7 +291,7 @@ let SHARE_AFTER = null;   // Fahrt gerade geändert: neue Ankunft gleich teilen 
 const flashBox0 = () => pushBox() + (() => { if (!flash) return ""; const f = flash, sh = SHARE_AFTER && openId === SHARE_AFTER ? SHARE_AFTER : null; flash = ""; SHARE_AFTER = null;
   return `<div class="banner ok small" role="status">${esc(f)}${sh ? ` <button class="btn sec small-btn share-after" data-share="${esc(sh)}">${ic("share", "i-in")} Neue Ankunft teilen</button>` : ""}</div>`; })();
 // Meldung, während die App offen ist: hier oben statt als Benachrichtigung (bleibt 2 Min. oder bis ✕)
-let PUSH_NOTE = null;
+let PUSH_NOTE = null, AN_PULSE = null;
 const pushBox = () => { const n = PUSH_NOTE; if (!n || Date.now() - n.at > 120e3) return "";
   return `<div class="banner push-note${n.urgent ? " urgent" : ""}" role="alert"><button class="pn-x" data-pushx aria-label="Meldung schließen">✕</button>
     <button class="pn-main" data-pushopen><b>${esc(n.title)}</b>${n.body ? `<span>${esc(n.body)}</span>` : ""}</button></div>`; };
@@ -1302,7 +1302,8 @@ function ansageCard(t) {
   if (pv && sinceArr >= 0 && sinceArr <= 6 * MIN) links.push(`<button class="link small" data-overshot="${t.id}|${pk}">Nicht ausgestiegen?</button>`);
   // Immer erreichbar, aber still: falls du ganz woanders bist (falscher Zug, falsch ausgestiegen …) – nur wenn „Andere Wege“ nicht schon da ist
   else if (!links.some(x => /data-optopen/.test(x)) && t.follow !== true) links.push(`<button class="link small" data-here="${t.id}" data-mode="now" data-woanders="1">Ich bin woanders</button>`);
-  return `<section class="ansage an-${tone}" aria-live="polite">
+  const pulse = AN_PULSE && AN_PULSE.id === t.id && Date.now() - AN_PULSE.at < 4e3;
+  return `<section class="ansage an-${tone}${pulse ? " an-pulse" : ""}" aria-live="polite">
     <span class="an-pill">${esc(pill)}</span>
     <p class="an-do">${doW}</p><p class="an-where">${String(where).replace(/(?<![<"=])\/(?![>"])/g, "/<wbr>")}</p>${sub ? `<p class="an-sub">${sub}</p>` : ""}
     <p class="an-t"><b>${anIn(at)}</b> <span>${hm(at)}${anDelay(delay)}</span></p>
@@ -4255,7 +4256,9 @@ const startTrip = tripFromUrl(location.href);
 if (startTrip) { openId = startTrip; sheetId = null; openLeg = null; if (pbFromUrl(location.href)) PB_WANT = startTrip; if (view !== "add") view = "home"; history.replaceState(null, "", "/"); }
 navigator.serviceWorker?.addEventListener("message", async e => {
   if (e.data?.push) {   // Meldung kam, während die App offen ist
-    PUSH_NOTE = { ...e.data.push, at: Date.now() };
+    // Diese Fahrt ist gerade offen und die Ansage zeigt dasselbe (aktueller): kein zweites Banner, die Ansage leuchtet kurz auf (Thomas, 16.12.)
+    const pm = e.data.push, same = view === "home" && openId && tripFromUrl(pm.url) === openId && /^(Gleich aussteigen|🔄|⚠️ Umstieg|❌ Anschluss)/.test(pm.title || "") && !/Außerdem/.test(pm.body || "");
+    if (same) { PUSH_NOTE = null; AN_PULSE = { id: openId, at: Date.now() }; } else PUSH_NOTE = { ...pm, at: Date.now() };
     if (e.data.push.urgent) navigator.vibrate?.(200);
     await loadTrips().catch(() => {});
     if (!(view === "add" && W)) render();   // laufende Eingabe nicht stören
