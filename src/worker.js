@@ -10,7 +10,7 @@ import { answer as helpAnswer, mailOwner } from "./help.js";
 import { healthCheck, importReport, opsState } from "./transit.js";
 import { board, findJourney, isoBerlin, rawBoard, normalize, WINDOW_MIN } from "./openboards.js";
 import { evaluate, changesFV, isFV } from "./engine.js";
-import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts } from "./monitor.js";
+import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts, whereCheck } from "./monitor.js";
 import { budgetLeft } from "./budget.js";
 import { sos } from "./sos.js";
 import { vapid, b64u } from "./push.js";
@@ -723,6 +723,29 @@ async function api(req, env, url) {
     t.state = { ...(t.state || {}), here: { at: now, mode, list, ...(from ? { from } : {}) } };
     await db.update(env, "rb_trips", t.id, { state: t.state });
     return json(view(t, now));
+  }
+
+  // „Woanders?“: Beim Öffnen der Fahrt (Standort schon erlaubt) einmal prüfen, ob man noch auf der Strecke ist.
+  // Weit weg: Weg ab hier suchen und anbieten – nichts wird übernommen, ohne dass man tippt. Der Standort wird nicht gespeichert.
+  const mwh = /^\/api\/trips\/([0-9a-f-]{36})\/where$/i.exec(p);
+  if (mwh && method === "POST") {
+    const t = await ownTrip(env, dev, mwh[1]);
+    if (!t) return fail(404, "Reise nicht gefunden");
+    const b = await jsonBody(req), lat = +b.lat, lon = +b.lon, acc = Math.max(0, +b.acc || 0);
+    if (!(lat > 45 && lat < 56 && lon > 4 && lon < 18) || acc > 300) return json({ off: false });
+    const now = Date.now(), tc = { ...t, legs: t.legs.map(l => ({ ...l, from: withCoords(l.from), to: withCoords(l.to) })) }, v = evaluate(tc, now);
+    if (t.state?.here?.off && now - t.state.here.at < 3 * MIN) return json({ off: true, ...view(t, now) });   // gerade erst gesucht
+    const w = await whereCheck(env, tc, v, { lat, lon, acc }, now).catch(e => (console.log("Woanders:", e.message), { off: false }));
+    count(w.off ? "where_off" : "where_on");
+    if (!w.off) return json({ off: false });
+    const here = { lat: +lat.toFixed(4), lon: +lon.toFixed(4) };
+    const near = (await stopsNear(env, lat, lon).catch(() => [])).sort((x, y) => (x.dist ?? 1e9) - (y.dist ?? 1e9))[0];
+    const list = (await planFromHere(env, t, v, here, now, "now").catch(e => (console.log("Woanders, Weg ab hier:", e.message), [])));
+    // Weg ab hier ist genau der Plan? Dann ist man doch richtig (Standort ungenau)
+    if (!list.length || list[0].kind === "asplanned") return json({ off: false });
+    t.state = { ...(t.state || {}), here: { at: now, mode: "now", list, off: true, from: near?.name ? { name: near.name } : null } };
+    await db.update(env, "rb_trips", t.id, { state: t.state });
+    return json({ off: true, ...view(t, now) });
   }
 
   // Fahrt ändern als Bausteine: andere Fahrten für genau eine Teilstrecke (früher/später, auch andere Linien)

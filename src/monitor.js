@@ -411,7 +411,7 @@ export async function planFromHere(env, trip, v, here, now, mode = "trip", misse
     label: c.legs.map(l => l.label).join(" → "), transfers: c.transfers, walkStart: c.walkStart || 0,
     dep: new Date(rtOf(c.legs[0].from)).toISOString(), depPlan: c.legs[0].from.plan, depPl: c.legs[0].from.track || "", firstStop: c.legs[0].from.name,
     arr: new Date(rtOf(c.legs[c.legs.length - 1].to)).toISOString(), arrPlan: c.legs[c.legs.length - 1].to.plan, minGap: Number.isFinite(minGapOf(c.legs)) ? minGapOf(c.legs) : null,
-    toName, legs: c.legs }));
+    toName, legs: c.legs, ...(c.walkEnd ? { walkEnd: c.walkEnd } : {}) }));   // Fußweg zum Ziel mitnehmen (sonst endet die Fahrt nach „Übernehmen“ an der Haltestelle)
   // verpasst: wie komme ich zu meinem nächsten geplanten Umstieg? (andere Busse/Bahnen bis dorthin, danach wie geplant)
   if (mode === "missed") {
     const rj = await rjP;
@@ -500,6 +500,38 @@ const placeOf = s => (s?.eva ? { eva: s.eva, lat: s.lat, lon: s.lon } : s?.lat !
 // Teilausfall: Zug fährt los, aber die Ankunft am Umsteige-/Zielbahnhof ist gestrichen → wo endet er? (letzter Halt, der noch bedient wird)
 // Nächster Halt, an dem du aus dem aktuellen Fahrzeug aussteigen kannst (noch nicht erreicht, nicht gestrichen, nicht hinter einem Teilausfall).
 // null: unbekannt oder schon der geplante Ausstieg – dann gilt der bisherige Weg (ab dem Ende der Teilstrecke).
+// „Woanders?“ (Thomas, 16.12.: in Treptower Park in die Ringbahn statt in die S 85 gestiegen, in Gesundbrunnen ausgestiegen):
+// Liegt der Standort weit weg von dem Ort, an dem man laut Plan gerade sein müsste? Nur Entfernungen, nichts wird gespeichert.
+const kmXY = (p, o) => ({ x: (p.lon - o.lon) * 111.32 * Math.cos(o.lat * Math.PI / 180), y: (p.lat - o.lat) * 110.57 });
+function distKm(p, a, b = a) {
+  const A = kmXY(a, p), B = kmXY(b, p), dx = B.x - A.x, dy = B.y - A.y, L = dx * dx + dy * dy;
+  const u = L ? Math.max(0, Math.min(1, -(A.x * dx + A.y * dy) / L)) : 0;
+  return Math.hypot(A.x + u * dx, A.y + u * dy);
+}
+export async function whereCheck(env, trip, v, pos, now) {
+  if (v.phase !== "enroute") return { off: false };
+  const ci = Math.max(0, v.current), leg = trip.legs[ci], lv = v.legs[ci];
+  const P = s => (s && s.lat != null && s.lon != null ? { lat: +s.lat, lon: +s.lon } : null);
+  // Orte, an denen man gerade sein darf: Umstiegs- und Zielhalte immer (wer früher dort ist, ist nicht falsch)
+  const ok = [P(leg.to), P(trip.legs[ci + 1]?.from), P(trip.legs[trip.legs.length - 1].walkTo), P(trip.legs[trip.legs.length - 1].to)].filter(Boolean);
+  let d = Math.min(...ok.map(q => distKm(pos, q)), Infinity), tol = 0.5;
+  if (now < lv.dep.rt) d = Math.min(d, P(leg.from) ? distKm(pos, P(leg.from)) : Infinity);   // wartet am Einstieg
+  else {
+    // unterwegs: Abschnitt der Strecke, auf dem der Zug laut Plan/Live gerade ist (± 5 Min.)
+    const stops = leg.tid ? await tripStops(env, leg.tid, Date.parse(leg.from.plan) - MIN).catch(() => []) : [];
+    const pts = [{ ...P(leg.from), t: lv.dep.rt }, ...stops.filter(s => s.lat != null).map(s => ({ lat: +s.lat, lon: +s.lon, t: Date.parse(s.rt || s.plan) + (lv.arr.delay || 0) * MIN })), { ...P(leg.to), t: lv.arr.rt }].filter(p => p.lat != null);
+    if (stops.length) {
+      const i0 = Math.max(0, pts.findIndex(p => p.t >= now - 5 * MIN) - 1), i1 = pts.findIndex(p => p.t > now + 5 * MIN);
+      const seg = pts.slice(i0, i1 < 0 ? pts.length : i1 + 1);
+      for (let j = 0; j + 1 < seg.length; j++) d = Math.min(d, distKm(pos, seg[j], seg[j + 1]));
+      if (seg.length === 1) d = Math.min(d, distKm(pos, seg[0]));
+      tol = 0.8;
+    } else if (pts.length >= 2) { d = Math.min(d, distKm(pos, pts[0], pts[pts.length - 1])); tol = 2; }   // ohne Zwischenhalte: grob
+    else return { off: false };
+  }
+  return { off: d > tol + Math.min(0.3, (pos.acc || 0) / 1000), d: Math.round(d * 100) / 100, tol };
+}
+
 export async function nextHalt(env, trip, ci, now) {
   const leg = trip.legs[ci], end = trip.obs?.[ci]?.arr?.c && trip.obs[ci].end?.name ? trip.obs[ci].end : null;
   const toMs = Date.parse(end?.plan || leg.to.plan);
@@ -797,7 +829,8 @@ export async function adopt(env, trip, k, idx, fromHere = false, fromSos = false
   if (a.walkEnd && fresh.length && a.until == null) { const z = fresh[fresh.length - 1], dest = trip.legs[trip.legs.length - 1], d = dest.walkTo || dest.to;
     fresh[fresh.length - 1] = { ...z, walk: a.walkEnd, walkTo: { name: d.name, ...(d.lat != null ? { lat: d.lat, lon: d.lon } : {}), min: a.walkEnd } }; }
   // ab dem Start neu (Tür zu Tür): Fußweg von der Startadresse zur neuen ersten Haltestelle
-  const home = trip.legs[0].walkFrom || (trip.state?.win?.from0?.lat != null ? trip.state.win.from0 : null);
+  // „Woanders“ (Weg ab dem aktuellen Standort): Fußweg beginnt hier, nicht an der Startadresse – der Standort selbst wird nicht gespeichert
+  const home = fromHere && st0.here?.mode === "now" ? { name: "Standort" } : trip.legs[0].walkFrom || (trip.state?.win?.from0?.lat != null ? trip.state.win.from0 : null);
   // ohne eigene Angabe (z. B. Teilstrecke): gleiche erste Haltestelle → bisheriger Fußweg
   const wMin = (a.walkStart || 0) >= 1 ? Math.round(a.walkStart) : home?.min && fresh[0] && fresh[0].from.name === trip.legs[0].from.name ? home.min : 0;
   if (a.from === "start" && fresh.length && home && wMin >= 1 && !a.cut) fresh[0] = { ...fresh[0], walkFrom: { name: home.name, ...(home.lat != null ? { lat: home.lat, lon: home.lon } : {}), min: wMin } };

@@ -69,3 +69,19 @@ test("Meldung bei knappem Umstieg mit gleichem Weg: was passiert, wenn es nicht 
     assert.equal(m.silent, true);
   }
 });
+
+test("Woanders? Standort weit weg von dem Ort, an dem man laut Plan sein müsste", async () => {
+  const { whereCheck } = await import("../src/monitor.js");
+  const t = thomas(5);
+  Object.assign(t.legs[0].from, { lat: 52.4935, lon: 13.4613 }); Object.assign(t.legs[0].to, { lat: 52.5546, lon: 13.3976 });
+  Object.assign(t.legs[1].from, { lat: 52.5546, lon: 13.3976 }); Object.assign(t.legs[1].to, { lat: 52.6311, lon: 13.4977 });
+  // 9:02: S 85 (+5) ist um 8:58 in Bornholmer Str. angekommen, Plan schon auf die S 2 um 9:08 umgestellt – man wartet dort
+  t.legs[1].from.plan = at("09:08"); t.legs[1].to.plan = at("09:23"); t.obs[1] = { dep: { rt: at("09:08"), live: true }, arr: { rt: at("09:23"), live: true } };
+  const wait = Date.parse(at("09:02")), vW = evaluate(t, wait);
+  assert.equal((await whereCheck({}, t, vW, { lat: 52.5546, lon: 13.3977, acc: 30 }, wait)).off, false, "am Bahnsteig Bornholmer Str.");
+  assert.equal((await whereCheck({}, t, vW, { lat: 52.5487, lon: 13.3885, acc: 30 }, wait)).off, true, "in Gesundbrunnen (Thomas)");
+  // 8:45 in der S 85 (ohne Zwischenhalte: grobe Linie Treptower Park – Bornholmer Str.)
+  const ride = Date.parse(at("08:45")), vR = evaluate(t, ride);
+  assert.equal((await whereCheck({}, t, vR, { lat: 52.5030, lon: 13.4690, acc: 50 }, ride)).off, false, "bei Ostkreuz: auf der Strecke");
+  assert.equal((await whereCheck({}, t, vR, { lat: 52.5096, lon: 13.3759, acc: 50 }, ride)).off, true, "Potsdamer Platz: ganz woanders");
+});
