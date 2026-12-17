@@ -555,13 +555,15 @@ export async function whereCheck(env, trip, v, pos, now) {
   return { off: d > tol + Math.min(0.3, (pos.acc || 0) / 1000), d: Math.round(d * 100) / 100, tol };
 }
 
-export async function nextHalt(env, trip, ci, now) {
+// delay: was wir über die Verspätung dieses Zugs wissen (Minuten). Hinkt die Live-Zeit eines Halts hinterher, zählt mindestens Plan + Verspätung –
+// sonst bietet „Ab nächstem Halt“ einen Bahnhof an, an dem du längst vorbei bist (Thomas 17.12.: „Treptower Park ist längst Geschichte“).
+export async function nextHalt(env, trip, ci, now, delay = 0) {
   const leg = trip.legs[ci], end = trip.obs?.[ci]?.arr?.c && trip.obs[ci].end?.name ? trip.obs[ci].end : null;
-  const toMs = Date.parse(end?.plan || leg.to.plan);
+  const toMs = Date.parse(end?.plan || leg.to.plan), exp = s => Math.max(Date.parse(s.rt || s.plan), Date.parse(s.plan) + Math.max(0, delay) * MIN);
   if (leg.tid) {
     const stops = await tripStops(env, leg.tid, Date.parse(leg.from.plan) + 30e3).catch(() => null) || [];
-    const x = stops.find(s => !s.cancelled && Date.parse(s.plan) <= toMs + 30e3 && Date.parse(s.rt || s.plan) > now + 30e3);
-    if (x && Date.parse(x.plan) < Date.parse(leg.to.plan) - 30e3) return { name: x.name, eva: x.eva || "", lat: x.lat ?? null, lon: x.lon ?? null, plan: x.plan, rt: x.rt || x.plan, platform: x.track || "" };
+    const x = stops.find(s => !s.cancelled && Date.parse(s.plan) <= toMs + 30e3 && exp(s) > now + MIN);   // mindestens 1 Min. zum Aussteigen
+    if (x && Date.parse(x.plan) < Date.parse(leg.to.plan) - 30e3) return { name: x.name, eva: x.eva || "", lat: x.lat ?? null, lon: x.lon ?? null, plan: x.plan, rt: new Date(exp(x)).toISOString(), platform: x.track || "" };
   }
   return end ? { name: end.name, eva: end.eva || "", lat: end.lat ?? null, lon: end.lon ?? null, plan: end.plan, rt: end.rt || end.plan, platform: "" } : null;
 }
@@ -633,7 +635,19 @@ export async function xfLog(env, trip, v, prev, now) {
   return changed ? xf : null;
 }
 
+// „Ich bleibe drin“ (Thomas 17.12.): Daten sagen, der Zug endet vorher – du hörst keine Durchsage und bleibst sitzen.
+// Für diese Fahrt (Linie + geplante Abfahrt) zählt die gestrichene Ankunft dann nicht mehr; die Zeiten bleiben live.
+export const stayKey = l => `${String(l.label).replace(/\s/g, "")}@${Date.parse(l.from.plan)}`;
+export function keepStay(trip) {
+  const st = trip.state?.stay; if (!st) return false;
+  let ch = false;
+  trip.legs.forEach((l, i) => { const o = trip.obs?.[i];
+    if (st[stayKey(l)] && o?.arr?.c && !o.dep?.c) { o.arr = { ...o.arr, c: false }; delete o.end; ch = true; } });
+  if (ch && trip.state.block != null && trip.legs[trip.state.block.k] && st[stayKey(trip.legs[trip.state.block.k])]) trip.state = { ...trip.state, block: null };
+  return ch;
+}
 export async function assess(env, trip, now, cache, opts = {}) {
+  keepStay(trip);
   await findEnds(env, trip, now).catch(e => console.log("Teilausfall:", e.message));
   let v = evaluate(trip, now);
   const prev = { ...(trip.state || {}) }, alt = { ...(prev.alt || {}) }, altAt = { ...(prev.altAt || {}) }, altSt = { ...(prev.altSt || {}) };

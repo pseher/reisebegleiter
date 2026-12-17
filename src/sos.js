@@ -16,7 +16,7 @@ const placeOf = s => (s?.eva ? { eva: s.eva, lat: s.lat, lon: s.lon } : s?.lat !
 const minGapOf = legs => legs.slice(1).reduce((m, l, i) => Math.min(m, Math.round((Date.parse(l.from.plan) - Date.parse(legs[i].to.plan)) / MIN)), Infinity);
 const rtOf = s => Math.max(Date.parse(s.rt || s.plan) || 0, Date.parse(s.plan) || 0);
 
-export async function sos(env, trip, here, now = Date.now()) {
+export async function sos(env, trip, here, now = Date.now(), opt = {}) {
   const v = evaluate(trip, now), cache = new Map(), own = +trip.legs[0]?.minT || 0;
   const last = trip.legs[trip.legs.length - 1];
   const to = placeOf(last.to) || (searchStationsSync(last.to.name)?.[0]?.eva ? { eva: searchStationsSync(last.to.name)[0].eva } : null);
@@ -52,11 +52,15 @@ export async function sos(env, trip, here, now = Date.now()) {
   }
   // Kandidaten zum Aussteigen: die nächsten zwei Halte, große Knoten, dein geplanter Umstieg – höchstens vier
   const ahead = route.slice(from);
-  const pick = [];
+  let pick = [];
   for (const x of ahead) if (pick.length < 2) pick.push(x);
   for (const x of ahead) if (pick.length < 4 && HUBS.has(x.eva) && !pick.includes(x)) pick.push(x);
   const goal = ahead[ahead.length - 1];
   if (goal && !pick.includes(goal)) { if (pick.length >= 4) pick.pop(); pick.push(goal); }
+  // „Hier steige ich aus“ (Thomas 17.12., Gesundbrunnen statt Schönhauser Allee): nur dieser Halt
+  if (opt.at) { const x = route.find(r => k0(r.name) === k0(opt.at));
+    if (!x) throw Object.assign(new Error(`${clean(opt.at)} liegt laut Daten nicht auf der Strecke deines ${leg.label}.`), { user: true });
+    pick = [x]; }
 
   // Sollzeiten der Fahrt an den Halten (Transitous): damit die Zuordnung bei wechselnder Zugkennung (Ringbahn) nicht auf den Zug davor springt
   const expAt = new Map();

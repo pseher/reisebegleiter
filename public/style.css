@@ -1126,3 +1126,7 @@ button.cm-row { cursor: pointer; }
 @keyframes wvWind { 0%, 100% { opacity: .1; transform: translateX(3px) scaleX(.6); } 50% { opacity: 1; transform: translateX(-5px) scaleX(1.2); } }
 @keyframes wbIn { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { #waitBox .wv-body, #waitBox .wv-wheel, #waitBox .wv-wind path, #waitBox { animation: none; } }
+
+/* „Hier steige ich aus“: kommende Halte antippbar */
+.legstops li.ls-out { cursor: pointer; border-radius: 6px; }
+.legstops li.ls-out:hover, .legstops li.ls-out:focus-visible { background: var(--soft, rgba(0,0,0,.05)); outline: none; }

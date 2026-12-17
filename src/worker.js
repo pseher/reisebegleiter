@@ -10,7 +10,7 @@ import { answer as helpAnswer, mailOwner } from "./help.js";
 import { healthCheck, importReport, opsState } from "./transit.js";
 import { board, findJourney, isoBerlin, rawBoard, normalize, WINDOW_MIN } from "./openboards.js";
 import { evaluate, changesFV, isFV, lineKind, sameWay } from "./engine.js";
-import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts, whereCheck, altStatus, getsWarn, warnAuto } from "./monitor.js";
+import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts, whereCheck, altStatus, getsWarn, warnAuto, stayKey } from "./monitor.js";
 import { budgetLeft } from "./budget.js";
 import { sos } from "./sos.js";
 import { vapid, b64u } from "./push.js";
@@ -738,7 +738,8 @@ async function api(req, env, url) {
     if (method === "DELETE") { t.state = { ...(t.state || {}), sos: null }; await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() }); return json(view(t, now)); }
     const b = await jsonBody(req);
     const lat = +b.lat, lon = +b.lon, here = lat > 45 && lat < 56 && lon > 4 && lon < 18 ? { lat, lon } : null;   // Standort nur für diese Suche
-    count("pb_sos"); t.state = { ...(t.state || {}), sos: await sos(env, t, here, now) };
+    const at = typeof b.at === "string" ? b.at.slice(0, 80) : "";   // „Hier steige ich aus“: genau dieser Halt
+    count(at ? "pb_sos_at" : "pb_sos"); t.state = { ...(t.state || {}), sos: await sos(env, t, here, now, at ? { at } : {}) };
     await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() });
     return json(view(t, now));
   }
@@ -819,6 +820,22 @@ async function api(req, env, url) {
     return json({ ...view(t, now), picked: { at: nx.name } });
   }
 
+  // „Ich bleibe drin“: laut Daten endet dein Zug vorher, du bleibst trotzdem sitzen (keine Durchsage) – ab jetzt zählt die Fahrt wie geplant
+  const mStay = /^\/api\/trips\/([0-9a-f-]{36})\/stay$/i.exec(p);
+  if (mStay && method === "POST") {
+    const t = await ownTrip(env, dev, mStay[1]);
+    if (!t) return fail(404, "Reise nicht gefunden");
+    const b = await jsonBody(req), i = Number.isInteger(b.i) ? b.i : -1, L = t.legs[i];
+    if (!L) return fail(400, "Teilstrecke unbekannt");
+    const now = Date.now();
+    t.state = { ...(t.state || {}), stay: { ...(t.state?.stay || {}), [stayKey(L)]: now }, here: null };
+    const cache = new Map();
+    await assess(env, t, now, cache);
+    count("stay");
+    await db.update(env, "rb_trips", t.id, { obs: t.obs, state: t.state, ends_at: t.ends_at, active: true, updated_at: new Date().toISOString() });
+    return json(view(t, now));
+  }
+
   // Alternativen ab dem aktuellen Standort (Koordinaten kommen nur auf Knopfdruck aus der App, werden nicht dauerhaft gespeichert)
   // Wann muss ich los? Weg vom aktuellen Standort zum Start (zu Fuß oder Auto) – Standort wird nicht gespeichert
   const mw = /^\/api\/trips\/([0-9a-f-]{36})\/access$/i.exec(p);
@@ -848,7 +865,7 @@ async function api(req, env, url) {
     if (mode === "next") {
       // unterwegs: am nächsten Halt aussteigen und von dort weiter (ab der Ankunft dort) – nicht erst ab dem geplanten Umstieg
       const v0 = evaluate(t, now), ci = Math.max(0, v0.current);
-      if (now >= v0.legs[ci].dep.rt) { const nx = await nextHalt(env, t, ci, now).catch(() => null);
+      if (now >= v0.legs[ci].dep.rt) { const L0 = v0.legs[ci], nx = await nextHalt(env, t, ci, now, Math.min(L0.dep.delay || 0, L0.arr.delay ?? L0.dep.delay ?? 0)).catch(() => null);
         if (nx && (nx.lat != null || nx.eva)) { here = nx.eva ? { eva: nx.eva, lat: nx.lat, lon: nx.lon } : { lat: nx.lat, lon: nx.lon };
           opts = { at: Date.parse(nx.rt), stayAt: Date.parse(nx.plan), cut: { eva: nx.eva, name: nx.name, plan: nx.plan, platform: nx.platform, lat: nx.lat, lon: nx.lon } };
           from = { name: nx.name, at: nx.rt }; } }

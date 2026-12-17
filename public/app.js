@@ -560,6 +560,12 @@ function jetztCard(t, slim = false) {
   const rn0 = t._pb || t._sw ? null : recNow(t), swH = rn0 ? sameWayAlt(t, rn0.k) : null;
   if (swH) return jetztCard({ ...t, status: "WATCH", _sw: { a: swH, at: t.transfers[rn0.k].at } }, slim);
   const rn = rn0;
+  // Du sitzt in einem Zug, der laut Daten vorher endet, und es gibt keinen stimmigen Vorschlag: genau das sagen (nicht „aussteigen in …“)
+  const cr = !rn ? cutRide(t) : -1;
+  if (cr >= 0) { const l = t.legs[cr];
+    return `<button class="hero jetzt${slim ? " slim" : ""} s-WATCH" data-open="${t.id}"><div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(shortPlace(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(shortPlace(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`}</span><span class="jpill">Achtung</span></div>
+      <div class="jt"><b>${esc(nice(l))}</b> <span>laut Daten nicht bis ${esc(cleanStop(l.arr.name))}</span></div>
+      <div class="js">Bleibst du drin? Antippen</div></button>`; }
   // Gefährdet (noch nicht geplatzt): deine Fahrt bleibt oben, Plan B als Zeile darunter – erst wenn es nicht mehr klappt, ersetzt Plan B die Karte
   if (rn && t.status === "RISK") return jetztCard({ ...t, status: "RISK", _pb: rn }, slim);
   if (rn) return `<button class="hero jetzt${slim ? " slim" : ""} s-${t.status}" data-open="${t.id}"><div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(shortPlace(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(shortPlace(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`}</span><span class="jpill">Plan B</span></div>
@@ -1292,7 +1298,7 @@ function caughtAsk(t) {
 }
 // Anschluss klappt nicht (Mara-Test, 17.12.): statt der alten Ansicht mit zwei roten Kästen eine ruhige Ansage im selben Stil –
 // was jetzt zu tun ist (der beste neue Weg), warum, und EIN Knopf „So fahren“ (ohne zweite Rückfrage). Ohne Vorschlag: alte Ansicht.
-function lostAnsage(t) {
+function lostAnsage(t, stayI = -1) {
   const r = recNow(t); if (!r) return null;
   const a = r.a, tr = t.transfers[r.k], first = a.legs?.[0] || {}, cutL = t.legs[tr.i], nx = t.legs[tr.i + 1];
   const gone = cutL?.dep.cancelled, cut = cutL && cutL.arr.cancelled && !gone;
@@ -1307,15 +1313,16 @@ function lostAnsage(t) {
     <p class="an-sub">${esc(from)}${pl ? ` · <b>${esc(platWord(first, pl))}</b>` : ""}</p>
     <p class="an-t"><b>${anIn(leave || a.dep)}</b> <span>${hm(leave || a.dep)}</span></p>
     <p class="an-then"><span class="an-k">Ziel</span> an ${hm(a.arr || a.dep)} ${esc(cleanStop(goal.walkTo?.name || goal.arr.name))}${d >= 2 ? ` · ${d} Min. später` : ""}${(a.legs?.length || 1) > 1 ? ` · ${a.legs.length - 1} Umstieg${a.legs.length > 2 ? "e" : ""}` : ""}</p>
-    <p class="an-note">${esc(why)}</p>
+    <p class="an-note">${esc(stayI >= 0 && cut ? `Laut Daten ${cutL.arr.endsAt && !cutL.arr.endsAt.guess ? `endet ${nice(cutL)} in ${dot(cleanStop(cutL.arr.endsAt.name))}` : `fährt ${nice(cutL)} nicht bis ${dot(cleanStop(tr.at))}`} Ohne Durchsage? Dann bleib drin.` : why)}</p>
     <div class="an-ask"><button class="btn" data-adopt="${t.id}|${r.k}|${r.ai}" data-zb="${a.zb ? "1" : ""}" data-quick="1" data-adopt-text="${esc(`${a.label}: ab ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">So fahren</button></div>
-    <div class="an-links"><button class="link small" data-optopen="${t.id}">Andere Wege</button></div></section>`;
+    <div class="an-links">${stayI >= 0 ? `<button class="link small" data-stay="${t.id}|${stayI}">Ich bleibe drin</button>` : ""}<button class="link small" data-optopen="${t.id}">Andere Wege</button></div></section>`;
 }
 function ansageCard(t) {
   const n = t.next;
   const cq = caughtAsk(t); if (cq) return cq;
   if (t.follow === true || t.phase === "done") return null;
   if (t.here?.off && t.status !== "OK") { const oc = offCard(t); if (oc) return oc; }   // läuft wieder alles: kein „Neuer Weg“ mehr
+  { const ci = cutRide(t); if (ci >= 0) return (recNow(t) && lostAnsage(t, ci)) || cutAnsage(t, ci); }
   if (n?.kind === "lost" || (t.status === "LOST" && n && n.kind !== "ride-change" && !n.cancelled)) return lostAnsage(t);
   if (!n || !["board", "change", "ride-change", "ride-arrive"].includes(n.kind)) return null;
   if (t.phase === "done" || n.cancelled) return null;
@@ -1609,7 +1616,24 @@ function recNow(t) {
   const k = t.transfers.findIndex(x => (x.status === "RISK" || x.status === "LOST") && x.alt?.length);
   if (k < 0) return null;
   const L = t.transfers[k].alt, ai = bestIdx(L, t.plan.dep), a = L[ai];
+  // Zug endet laut Daten vorher, wo genau ist unklar: kein Vorschlag ab dem Bahnhof, den er nicht erreicht (Thomas 17.12.: „S 42 fährt nicht bis
+  // Schönhauser Allee – besser so: U 2 ab Schönhauser Allee“ widerspricht sich)
+  const cl = t.legs[t.transfers[k].i];
+  if (a && cl?.arr.cancelled && !cl.dep.cancelled && !cl.arr.endsAt && a.from !== "start" && stKey(a.legs?.[0]?.from?.name || a.at) === stKey(t.transfers[k].at)) return null;
   return a && !infeasible(a) && betterAlt(a, t.transfers[k], t) ? { k, ai, a } : null;
+}
+// Du sitzt in einem Zug, der laut Daten vorher endet? (Teilausfall, nicht ganz ausgefallen)
+function cutRide(t) {
+  const i = ridingLeg(t), l = i >= 0 ? t.legs[i] : null;
+  return l && l.arr.cancelled && !l.dep.cancelled && Date.now() >= Date.parse(l.dep.rt) - MIN ? i : -1;
+}
+// Laut Daten endet dein Zug vorher, ohne guten Vorschlag: ehrlich sagen und dich entscheiden lassen – drinbleiben oder woanders aussteigen
+function cutAnsage(t, i) {
+  const l = t.legs[i], e = l.arr.endsAt;
+  return `<section class="ansage an-watch" aria-live="polite" data-cutan="1"><span class="an-pill">Achtung</span>
+    <p class="an-where">Laut Daten ${e && !e.guess ? `endet ${esc(nice(l))} in ${esc(dot(cleanStop(e.name)))}` : `fährt ${esc(nice(l))} nicht bis ${esc(dot(cleanStop(l.arr.name)))}`}</p>
+    <p class="an-note">Hörst du keine Durchsage, bleib ruhig drin – die Daten sind bei Störungen oft unsicher.</p>
+    <div class="an-ask"><button class="btn sec" data-stay="${t.id}|${i}">Ich bleibe drin</button>${sosAvailable(t) ? `<button class="btn sec" data-sos="${t.id}">Woanders aussteigen</button>` : ""}</div></section>`;
 }
 // Oben in der Fahrt: was du JETZT tun solltest – statt des geplatzten Plans
 function recCard(t, r) {
@@ -1703,6 +1727,8 @@ function searchSeg(t, cur) {
     m === "sos" ? `<button data-sos="${t.id}"><b>${esc(a)}</b><span>${esc(b)}</span></button>`
     : `<button data-here="${t.id}" data-mode="${m}" aria-pressed="${m === cur}"><b>${m === "trip" || m === "now" ? PIN : ""}${esc(a)}</b><span>${esc(b)}</span></button>`).join("")}</div>`;
 }
+const hereStale = t => t.here?.mode === "next" && !!t.here.from?.at && Date.parse(t.here.from.at) < Date.now() - 30e3 && t.phase === "enroute";
+let HERE_AUTO = "";
 function hereCard(t) {
   if (t.phase === "done") return "";
   if (hereBusy === t.id) return `<section class="card"><div class="k">Andere Verbindungen</div><div class="spinner"></div></section>`;
@@ -1711,13 +1737,16 @@ function hereCard(t) {
   const ref = Date.parse(t.plan.arr), zb0 = t.ticket === "spar" && !t.zbLifted;
   const span = m => (m >= 120 ? `${Math.floor(m / 60)} Std. ${m % 60 ? `${m % 60} Min.` : ""}`.trim() : `${m} Min.`);
   const mode = t.here.mode || "trip";
+  // „Ab nächstem Halt“, aber der Halt ist schon vorbei: nichts Veraltetes zeigen – die App sucht gleich neu (siehe hereStale)
+  if (hereStale(t)) return `<section class="card"><div class="k">Andere Verbindungen</div>${searchSeg(t, mode)}<p class="small muted">${esc(cleanStop(t.here.from.name))} ist schon vorbei – ich suche ab dem nächsten Halt neu …</p><div class="spinner"></div></section>`;
   // unterwegs: dein Plan ab dem nächsten Halt (der Zug, in dem du sitzt, ist schon gesetzt)
   const ci = Math.max(0, t.current), ns = nextStop(t), fromIdx = mode === "next" ? ns.fromIdx : 0;
   const mine = { ...t, legs: t.legs.slice(fromIdx), transfers: t.transfers.slice(fromIdx) };
   const isMissed = mode === "missed" || mode === "cancel";
-  const planTile = isMissed ? "" : `<div class="cmp-row cur"><div class="cmp-tag">Dein Plan</div><div class="cmp-main">${losZiel(mine.legs[0].dep.rt, t.plan.arr)}${stepsHtml(planSteps(mine))}</div></div>`;
+  const planTile = isMissed ? "" : `<div class="cmp-row cur"><div class="cmp-tag">Dein Plan${t.status === "LOST" ? ` <span class="badge bad">klappt so nicht</span>` : ""}</div><div class="cmp-main">${losZiel(mine.legs[0].dep.rt, t.plan.arr)}${stepsHtml(planSteps(mine))}</div></div>`;
   const rec = bestIdx(t.here.list);
-  const rows = t.here.list.map((a, i) => { if (a.kind === "asplanned") return "";
+  // Was nicht mehr geht, gar nicht erst zeigen (Thomas 17.12.: „Geht so nicht mehr – nicht wählbar“ ist nur Text, der verwirrt)
+  const rows = t.here.list.map((a, i) => { if (a.kind === "asplanned" || infeasible(a)) return "";
     const d = Math.round((Date.parse(a.arr) - ref) / MIN);
     return `<div class="cmp-row ${arrTone(a.arr, t.planArr || t.plan.arr, a.watch)}"><div class="cmp-tag">${mode === "next" && a.legs?.[0] && a.legs[0].label.replace(/\s/g, "") === t.legs[ci].label.replace(/\s/g, "") ? `Im ${esc(t.legs[ci].label)} sitzen bleiben` : a.kind === "rejoin" ? `Zu deinem ${esc(a.joinLabel || "Anschluss")}` : a.kind === "samefv" ? `Zu deinem ${esc(a.legs.find(l => /^(ICE|IC|EC|RJ|NJ|EN|TGV)\b/i.test(l.label))?.label.split(" ")[0] || "Zug")}` : a.transfers ? (Date.parse(a.arr) < ref - MIN ? "Schneller da" : "Andere Verbindung") : "Direkt ans Ziel"}${recTag(i === rec)}</div><div class="cmp-main">
       ${a.reach ? `<div class="small ok-t" style="margin-bottom:4px">${esc(a.reach)}</div>` : ""}
@@ -1915,8 +1944,10 @@ function legStopsHtml(t, i) {
   if (cur && p && !p.est && p.toGo > 0) nx = p.toGo === 1 || !p.nxt ? d.length : d.findIndex(x => key(x.name) === key(p.nxt));
   if (cur && nx < 0) nx = d.findIndex(x => !x.cancelled && when(x) > now - 30e3);
   if (cur && nx < 0) nx = d.length;   // alle Zwischenhalte vorbei: als Nächstes der Ausstieg
-  return `<details class="legstops" open><summary>${d.length === 1 ? "1 Halt" : `${d.length} Halte`} unterwegs</summary><ol>${d.map((x, j) => x.cancelled ? `<li class="ls-x"><span class="ls-t">${hm(x.plan)}</span><span>${esc(cleanStop(x.name))} · <b>Halt fällt aus</b></span></li>`
-    : `<li class="${j === nx ? "ls-next" : cur && j < nx ? "ls-past" : ""}"><span class="ls-t">${hm(x.rt || x.plan)}</span><span>${esc(cleanStop(x.name))}${j === nx ? ` <b class="ls-tag">nächster Halt</b>` : ""}</span></li>`).join("")}</ol></details>`;
+  // Du sitzt drin und steigst danach noch um: jeder kommende Halt lässt sich antippen – „Hier steige ich aus“
+  const out = cur && sosAvailable(t) && ridingLeg(t) === i;
+  return `<details class="legstops" open><summary>${d.length === 1 ? "1 Halt" : `${d.length} Halte`} unterwegs${out ? ` <span class="muted small">· Halt antippen, um dort auszusteigen</span>` : ""}</summary><ol>${d.map((x, j) => x.cancelled ? `<li class="ls-x"><span class="ls-t">${hm(x.plan)}</span><span>${esc(cleanStop(x.name))} · <b>Halt fällt aus</b></span></li>`
+    : `<li class="${j === nx ? "ls-next" : cur && j < nx ? "ls-past" : ""}${out && j >= nx ? " ls-out" : ""}"${out && j >= nx ? ` data-exitat="${t.id}|${esc(x.name)}" role="button" tabindex="0"` : ""}><span class="ls-t">${hm(x.rt || x.plan)}</span><span>${esc(cleanStop(x.name))}${j === nx ? ` <b class="ls-tag">nächster Halt</b>` : ""}</span></li>`).join("")}</ol></details>`;
 }
 const stopBtn = (st, l) => st && st.lat != null && st.lon != null && isStreet(l) ? `<a class="walk" href="${walkUrl(null, st)}" target="_blank" rel="noopener">${ic("pin", "i-in")} Genaue Haltestelle zeigen</a>` : "";
 const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" target="_blank" rel="noopener">Weg zeigen ${ic("out", "i-in")}</a>`;
@@ -2587,6 +2618,12 @@ function bindCommon() {
     render();
   });
   $app.querySelectorAll("[data-pastopen]").forEach(b => b.onclick = () => { PAST_OPEN.add(b.dataset.pastopen); render(); });
+  $app.querySelectorAll("[data-stay]").forEach(b => b.onclick = async () => {
+    const [id, i] = b.dataset.stay.split("|"); b.disabled = true;
+    try { const v = await api(`/api/trips/${id}/stay`, { method: "POST", body: { i: +i } }); trips = trips.map(x => (x.id === id ? v : x));
+      flash = "Alles klar – du bleibst drin. Ich rechne wie geplant weiter."; } catch (e) { flash = e.message; }
+    render();
+  });
   $app.querySelectorAll("[data-overshot]").forEach(b => b.onclick = async () => {
     const [id, i] = b.dataset.overshot.split("|");
     b.disabled = true; b.textContent = "Suche ab dem nächsten Halt …";
@@ -2611,6 +2648,13 @@ function bindCommon() {
     render();
   });
   // SOS: Standort versuchen (höchstens 8 Sek.), sonst ohne – Suche läuft so oder so
+  $app.querySelectorAll("[data-exitat]").forEach(b => b.onclick = async () => {
+    const [id, ...rest] = b.dataset.exitat.split("|"), at = rest.join("|");
+    if (!(await ask(`In ${cleanStop(at)} aussteigen?\n\nIch suche dir den Weg ab dort.`, { ok: "Ja, suchen" }))) return;
+    sosBusy = id; OPT_OPEN = id; render(); scrollTo(0, 0);
+    try { const v = await api(`/api/trips/${id}/sos`, { method: "POST", body: { at } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { alert(e.message); }
+    sosBusy = null; render();
+  });
   $app.querySelectorAll("[data-sos]").forEach(b => b.onclick = () => {
     const id = b.dataset.sos; sosBusy = id; render(); scrollTo(0, 0);
     const go = async pos => {
@@ -2656,6 +2700,8 @@ function bindCommon() {
     }, err => { hereBusy = null; render(); alert(err.code === 1 ? "Ohne Erlaubnis für den Standort kann ich nicht ab hier suchen. Du kannst sie in den Browser-Einstellungen erteilen." : "Standort gerade nicht verfügbar. Bitte gleich noch einmal versuchen."); },
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   }
+  { const st = trips.find(x => x.id === openId && hereStale(x) && hereBusy !== x.id);   // veralteter „nächster Halt“: einmal automatisch neu suchen
+    if (st && HERE_AUTO !== `${st.id}|${st.here.at}`) { HERE_AUTO = `${st.id}|${st.here.at}`; setTimeout(() => hereClick({ dataset: { here: st.id, mode: "next" } }), 0); } }
   $app.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => {
     const first = b.dataset.first === "1";
     if (!confirm(b.dataset.back ? "Zurück zum alten Weg?" : first ? "Zurück zur ursprünglichen Verbindung? Alle Wechsel dazwischen werden verworfen." : "Den letzten Wechsel zurücknehmen?")) return;
