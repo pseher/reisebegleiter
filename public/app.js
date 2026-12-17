@@ -2054,6 +2054,14 @@ function transferText(tr, t = null) {
 
 let TL_OPEN = false, TMENU = null;   // TMENU: „⋯“-Menü der Fahrt offen
 // „Live · vor 2 Min.“ direkt am Status – zeigt, dass gerade wirklich geprüft wird
+// „Jetzt prüfen“ (Thomas 17.12.): selbst neu abfragen, wenn die Anzeige am Bahnsteig etwas anderes sagt – höchstens alle 30 Sek.
+let CHECK_BUSY = null;
+function checkRow(t, fresh) {
+  if (t.phase === "done" || t.follow === true || planOnly(t)) return "";
+  const m = fresh ? Math.max(0, Math.round((Date.now() - fresh) / MIN)) : null;
+  return `<div class="check-row small muted"><span>${m == null ? "Noch ohne Live-Daten" : `Live · ${m < 1 ? "gerade eben" : `vor ${m} Min.`}`}</span>
+    <button class="link small" data-check="${t.id}" ${CHECK_BUSY === t.id ? "disabled" : ""}>${ic("refresh", "i-in")} ${CHECK_BUSY === t.id ? "Prüfe …" : "Jetzt prüfen"}</button></div>`;
+}
 function liveStamp(fresh, noLive, t) {
   if (t.phase === "done") return "";
   if (noLive || !fresh) return `<span class="live-st plan">${t.phase === "before" ? "Fahrplan" : "noch ohne Live-Daten"}</span>`;
@@ -2113,7 +2121,7 @@ function renderTrip(t, many) {
       ${showBahn(t) && t.follow !== true ? `<div class="buy-row">${ic("ticket")}<span>${bahnNeed(t) ? "Noch kein Ticket?" : "Für den Flixtrain brauchst du ein eigenes Ticket."}</span><button class="btn sec mini" data-bahn="${t.id}">Ticket kaufen</button></div>` : ""}</div>`}
     ${t.follow === true ? `<p class="small explain">${ic("eye", "i-in")} <b>Mitverfolgt.</b> Diese Fahrt hat dir jemand geteilt. Nimmt die reisende Person unterwegs eine andere Verbindung, ziehe ich hier automatisch nach. Die Hinweise sind aus ihrer Sicht geschrieben.</p>`
       : t.follow === "gone" ? `<p class="small explain">${ic("eye", "i-in")} Die geteilte Fahrt wurde beim Absender gelöscht – ich überwache diese Verbindung hier einfach weiter.</p>` : ""}
-    ${AN ? AN : SK ? stuckView(t, SK) : t.follow === true ? followHero(t) : `<section class="hero s-${planOnly(t) ? `PLAN compact${planTight(t) ? " tight" : ""}` : t.status}"><div class="hk-row"><div class="k">${heroKicker(t)}</div>${liveStamp(fresh, noLive, t)}</div><h2>${planOnly(t) ? "Geplant – laut Fahrplan passt alles" : esc(t.title)}</h2>
+    ${AN ? AN + checkRow(t, fresh) : SK ? stuckView(t, SK) : t.follow === true ? followHero(t) : `<section class="hero s-${planOnly(t) ? `PLAN compact${planTight(t) ? " tight" : ""}` : t.status}"><div class="hk-row"><div class="k">${heroKicker(t)}</div>${liveStamp(fresh, noLive, t)}</div><h2>${planOnly(t) ? "Geplant – laut Fahrplan passt alles" : esc(t.title)}</h2>
       ${!planOnly(t) && t.status === "OK" && t.transfers?.some(x => x.status !== "DONE") && !(t.next?.then && !t.next.then.lost) ? `<p>${t.transfers.filter(x => x.status !== "DONE").length > 1 ? "Alle Umstiege klappen" : "Dein Umstieg klappt"}: ${t.transfers.filter(x => x.status !== "DONE").map(x => `${esc(cleanStop(x.at || ""))} ${Math.round(x.gap)} Min.`).join(" · ")}</p>` : ""}
       ${planOnly(t) ? (() => { const own = +t.minT || 0, tight = (t.transfers || []).filter(x => Math.round(x.gap) < Math.max(own, 5));
         return `<p>${Date.parse(t.legs[0].dep.plan) - Date.now() > 45 * MIN ? "Live-Daten gibt es meist erst kurz vor der Abfahrt. " : ""}Ich melde mich, wenn etwas nicht passt.</p>${tight.length ? `<p class="small warn-t">Umstieg in ${tight.map(x => `${esc(cleanStop(x.at || ""))} (${Math.round(x.gap)} Min.)`).join(", ")} ist schon laut Fahrplan knapp – über „⋯“ → „Ändern“ kannst du mehr Puffer wählen.</p>` : ""}`; })() : t.status === "OK" || t.status === "DONE" ? "" : `<p>${esc(t.sub.replace(/ (Plan B|Vorschlag):.*$/, "").replace(" Ich behalte das im Blick.", ""))}</p>`}${heroRec(t, SK)}</section>`}
@@ -2618,6 +2626,12 @@ function bindCommon() {
     render();
   });
   $app.querySelectorAll("[data-pastopen]").forEach(b => b.onclick = () => { PAST_OPEN.add(b.dataset.pastopen); render(); });
+  $app.querySelectorAll("[data-check]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.check; CHECK_BUSY = id; render();
+    try { const v = await api(`/api/trips/${id}/check`, { method: "POST", body: {} }); trips = trips.map(x => (x.id === id ? v : x)); }
+    catch (e) { flash = e.message; }
+    CHECK_BUSY = null; render();
+  });
   $app.querySelectorAll("[data-stay]").forEach(b => b.onclick = async () => {
     const [id, i] = b.dataset.stay.split("|"); b.disabled = true;
     try { const v = await api(`/api/trips/${id}/stay`, { method: "POST", body: { i: +i } }); trips = trips.map(x => (x.id === id ? v : x));

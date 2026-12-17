@@ -1133,3 +1133,5 @@ button.cm-row { cursor: pointer; }
 
 /* „Passt das so?“: Anlegen-Knopf bleibt unten sichtbar, auch bei langen Fahrten (Thomas 17.12.) */
 .btn.sticky-done { position: sticky; bottom: 12px; z-index: 5; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+
+.check-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: -4px 4px 12px; }

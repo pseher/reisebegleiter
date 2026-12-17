@@ -844,6 +844,22 @@ async function api(req, env, url) {
     return json({ ...view(t, now), picked: { at: nx.name } });
   }
 
+  // „Jetzt prüfen“: die Live-Daten dieser Fahrt sofort neu holen (höchstens alle 30 Sek.; gleiche Abfragen teilen sich den Zwischenspeicher)
+  const mChk = /^\/api\/trips\/([0-9a-f-]{36})\/check$/i.exec(p);
+  if (mChk && method === "POST") {
+    const t = await ownTrip(env, dev, mChk[1]);
+    if (!t) return fail(404, "Reise nicht gefunden");
+    const now = Date.now();
+    if (now - (t.state?.manualAt || 0) < 30e3) return json(view(t, now));   // gerade erst geprüft: einfach den Stand zeigen
+    t.state = { ...(t.state || {}), manualAt: now };
+    const cache = new Map();
+    await observe(env, dueChecks(t, now, true).slice(0, 8), now, cache);
+    await assess(env, t, now, cache);
+    count("check_now");
+    await db.update(env, "rb_trips", t.id, { obs: t.obs, state: t.state, ends_at: t.ends_at, active: t.active, updated_at: new Date().toISOString() });
+    return json(view(t, now));
+  }
+
   // „Ich bleibe drin“: laut Daten endet dein Zug vorher, du bleibst trotzdem sitzen (keine Durchsage) – ab jetzt zählt die Fahrt wie geplant
   const mStay = /^\/api\/trips\/([0-9a-f-]{36})\/stay$/i.exec(p);
   if (mStay && method === "POST") {
