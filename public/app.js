@@ -33,6 +33,10 @@ const dTag = d => (d >= 1 ? ` <span class="${dCls(d)}" title="${d} Min. später"
 const MIN = 60e3;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+// Eingebauter Browser einer App (z. B. Link in der Instagram-Bio): kein „Zum Home-Bildschirm“, keine Mitteilungen, eigener Speicher
+const INAPP = (() => { const u = navigator.userAgent;
+  return /Instagram/i.test(u) ? "Instagram" : /FBAN|FBAV|FB_IAB|FBIOS/.test(u) ? "Facebook" : /musical_ly|BytedanceWebview|TikTok/i.test(u) ? "TikTok"
+    : /LinkedInApp/i.test(u) ? "LinkedIn" : /Snapchat/i.test(u) ? "Snapchat" : /Pinterest/i.test(u) ? "Pinterest" : /\bLine\//.test(u) ? "LINE" : ""; })();
 
 // ---------- Eigene Rückfragen statt der Browser-Fenster (kein Popup, wird nicht blockiert) ----------
 // ask("Titel\n\nText", { ok, cancel, danger }) → Promise<boolean>; ohne cancel ist es ein reiner Hinweis
@@ -442,6 +446,7 @@ function renderList(active) {
     ${fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>` : ""}
     ${nowShown.map((t, i) => jetztCard(t, i > 0 || nowList.length > 1)).join("")}
     ${nowList.length > 3 ? `<button class="link small now-more" data-nowmore>${NOW_MORE ? "Weniger zeigen" : `+ ${nowList.length - 3} weitere jetzt`}</button>` : ""}
+    ${inAppCard()}
     ${idleCard()}
     ${tiles(cur, nowShown)}
     ${fresh ? `<ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>${demoCard()}` : ""}
@@ -2472,6 +2477,7 @@ const pushState = () => (!pushHere() ? "none" : Notification.permission === "gra
 // ohne Push und ohne echte App-Installation (z. B. DuckDuckGo auf Android): lieber in Chrome öffnen
 const weakBrowser = () => !isIOS && !standalone && (!pushPossible() || BROWSER === "DuckDuckGo");
 function installHow() {
+  if (INAPP) return `Das geht im ${esc(INAPP)}-Browser nicht: oben rechts auf „${isIOS ? "⋯" : "⋮"}“ tippen → „Im Browser öffnen“, dann dort installieren.`;
   if (isIOS) return `${BROWSER === "Safari" ? "Unten" : "Im Browser"} auf „Teilen“ <span aria-hidden="true">⬆︎</span> tippen → „Zum Home-Bildschirm“ → „Hinzufügen“. Danach Umstiegsheld über das neue Symbol öffnen.`;
   if (BROWSER === "Samsung Internet") return "Unten auf das Menü ☰ tippen → „Seite hinzufügen zu“ → „Startbildschirm“ (oder das ⬇︎-Symbol in der Adresszeile). Danach über das neue Symbol öffnen.";
   if (BROWSER === "Firefox") return "Auf das Menü ⋮ tippen (je nach Einstellung oben oder unten rechts) → „Installieren“ bzw. „Zum Startbildschirm hinzufügen“. Danach über das neue Symbol öffnen.";
@@ -2497,6 +2503,7 @@ const browserGrid = () => (isAndroid ? `<div class="br-grid">${openerBtns("btn s
 function hintCard() {
   if (!hasSomething()) return "";
   const recOr = () => { loadRec(); return REC.has === false && (REC.lost || !later("rec")) ? recHint() : ""; };   // danach: Konto sichern
+  if (INAPP && !standalone) return "";   // Instagram-Browser & Co.: die Karte oben sagt schon, was zu tun ist
   if (isIOS && !standalone) return later("ios") ? recOr() : "";   // iPhone-Karte steht schon oben – nur ein Hinweis auf einmal
   if (pushState() === "on") return recOr();
   const foot = k => `<div class="hint-foot"><button class="link small" data-later-hint="${k}">Nicht jetzt</button></div>`;
@@ -2516,8 +2523,18 @@ function hintCard() {
 }
 // iPhone im Browser mit etwas zu überwachen: deutlich zeigen, wie die App auf den Home-Bildschirm kommt – sonst keine Warnungen.
 // Schritte passend zum Browser; der Code zum Mitnehmen der Fahrten steht gleich dabei (die App startet leer).
+// Im Instagram-Browser & Co. (Leserin aus dem Rheinland, 17.12.): gleich zu Beginn sagen, wie es in den richtigen Browser geht –
+// dort gehen Mitteilungen und „Zum Home-Bildschirm“; was hier angelegt wird, kommt per Code mit
+function inAppCard() {
+  if (!INAPP || standalone || later("inapp")) return "";
+  const br = isIOS ? "Safari" : "Chrome", dots = isIOS ? "⋯" : "⋮";
+  return `<section class="card hint-card" data-inapp><div class="k">Du bist im ${esc(INAPP)}-Browser</div>
+    <p style="margin:0 0 6px">Hier kann Umstiegsheld dich nicht warnen. Öffne es lieber in ${br}: oben rechts auf <b>${dots}</b> tippen → <b>„Im Browser öffnen“</b> (je nach Version „Im externen Browser öffnen“). Fehlt das, die Adresse umstiegsheld.de in ${br} eintippen.</p>
+    ${hasSomething() ? `<p class="small muted" style="margin:0 0 6px">Deine Fahrten nimmst du mit einem Code mit: <button class="link" data-showcode>Code anzeigen</button></p>` : ""}
+    <div class="hint-foot"><button class="link small" data-later-hint="inapp">Nicht jetzt</button></div></section>`;
+}
 function iosCard() {
-  if (!isIOS || standalone || !hasSomething() || later("ios")) return "";
+  if (!isIOS || standalone || !hasSomething() || later("ios") || INAPP) return "";
   const codeOk = DEV.code && Date.parse(DEV.until) > Date.now();
   // offen: ohne Home-Bildschirm gibt es auf iPhone/iPad keine Warnungen – das soll man nicht übersehen
   return `<details class="card ios-card" open><summary><b>📱 Warnungen sind aus:</b> Umstiegsheld auf den Home-Bildschirm legen</summary>
@@ -2534,7 +2551,7 @@ function iosSteps(code, until) {
       <li>„Zum Home-Bildschirm“ wählen (evtl. etwas nach unten scrollen), dann „Hinzufügen“.</li>
       <li>Umstiegsheld über das neue Symbol öffnen und „Mitteilungen einschalten“.</li>
       <li>Deine Fahrten mitnehmen: in der App „Code eingeben“${code ? ` – dein Code: <b class="code-inline">${fmtCode(code)}</b> <span class="small muted">(gilt bis ${hm(until)} Uhr)</span>` : ""}.</li></ol>
-    ${saf ? "" : `<p class="small muted" style="margin:8px 0 0">Fehlt „Zum Home-Bildschirm“ im Teilen-Menü? Dann kann ${BROWSER === "Browser" ? "dieser Browser" : esc(BROWSER)} das nicht – öffne umstiegsheld.de in Safari.</p>`}`;
+    ${INAPP ? `<p class="small" style="margin:8px 0 0"><b>Du bist im ${esc(INAPP)}-Browser:</b> zuerst oben rechts auf „⋯“ → „Im Browser öffnen“ bzw. „Im externen Browser öffnen“, dann diese Schritte in Safari.</p>` : saf ? "" : `<p class="small muted" style="margin:8px 0 0">Fehlt „Zum Home-Bildschirm“ im Teilen-Menü? Dann kann ${BROWSER === "Browser" ? "dieser Browser" : esc(BROWSER)} das nicht – öffne umstiegsheld.de in Safari.</p>`}`;
 }
 // Gleich nach dem Anlegen auf iPhone/iPad im Browser: ein Fenster, das die Lage ehrlich sagt – mit fertigem Code zum Mitnehmen
 async function iosGuide() {
@@ -2551,7 +2568,7 @@ function bindHints() {
   $app.querySelector("[data-ioscopy]")?.addEventListener("click", async e => { try { await navigator.clipboard.writeText("https://umstiegsheld.de/"); e.currentTarget.textContent = "Kopiert – in Safari einfügen"; } catch { prompt("Diesen Link in Safari öffnen:", "https://umstiegsheld.de/"); } });
   $app.querySelector("[data-later-ios]")?.addEventListener("click", () => { try { localStorage.setItem("rb_later_ios", String(Date.now() + LATER_MS)); } catch {} render(); });
   document.getElementById("recHint")?.addEventListener("click", makeRecovery);
-  $app.querySelector("[data-showcode]")?.addEventListener("click", () => { SET_OPEN.add("devices"); go("settings"); setTimeout(() => document.getElementById("devices")?.scrollIntoView({ block: "start" }), 50); });
+  $app.querySelectorAll("[data-showcode]").forEach(b => b.addEventListener("click", () => { SET_OPEN.add("devices"); go("settings"); setTimeout(() => document.getElementById("devices")?.scrollIntoView({ block: "start" }), 50); }));
   $app.querySelectorAll("[data-later-hint]").forEach(b => b.onclick = () => { try { localStorage.setItem(`rb_later_${b.dataset.laterHint}`, String(Date.now() + LATER_MS)); } catch {} render(); });
   document.getElementById("installApp")?.addEventListener("click", async () => { const e = INSTALL; if (!e) return; INSTALL = null;
     e.prompt(); const r = await e.userChoice.catch(() => null); if (r?.outcome !== "accepted") { try { localStorage.setItem("rb_later_install", String(Date.now() + LATER_MS)); } catch {} } render(); });
