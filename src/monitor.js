@@ -537,7 +537,12 @@ export async function whereCheck(env, trip, v, pos, now) {
   else {
     // unterwegs: Abschnitt der Strecke, auf dem der Zug laut Plan/Live gerade ist (± 5 Min.)
     const stops = leg.tid ? await tripStops(env, leg.tid, Date.parse(leg.from.plan) - MIN).catch(() => []) : [];
-    const pts = [{ ...P(leg.from), t: lv.dep.rt }, ...stops.filter(s => s.lat != null).map(s => ({ lat: +s.lat, lon: +s.lon, t: Date.parse(s.rt || s.plan) + (lv.arr.delay || 0) * MIN })), { ...P(leg.to), t: lv.arr.rt }].filter(p => p.lat != null);
+    // Zeit je Halt: Live-Zeit, wenn es eine gibt – sonst Plan plus die Verspätung der Fahrt (nicht beides addieren)
+    const pts = [{ ...P(leg.from), t: lv.dep.rt }, ...stops.filter(s => s.lat != null).map(s => ({ lat: +s.lat, lon: +s.lon, t: s.rt && s.rt !== s.plan ? Date.parse(s.rt) : Date.parse(s.plan) + (lv.arr.delay || 0) * MIN })), { ...P(leg.to), t: lv.arr.rt }].filter(p => p.lat != null);
+    // Irgendwo auf der eigenen Linie (z. B. im Tunnel, Zug später als gedacht): nicht „woanders“ (Mara-Test: U 7 bei Yorckstr.)
+    if (pts.length >= 2) { let dl = Infinity; for (let j = 0; j + 1 < pts.length; j++) dl = Math.min(dl, distKm(pos, pts[j], pts[j + 1])); if (dl <= 0.8 + Math.min(0.3, (pos.acc || 0) / 1000)) return { off: false, d: Math.round(dl * 100) / 100, line: true }; }
+    // In der U-Bahn ist der Standort oft alt oder grob: nur mit sehr genauer Position „woanders“ melden
+    if (/SUBWAY/.test(leg.mode || "") && (pos.acc || 0) > 60) return { off: false };
     if (stops.length) {
       const i0 = Math.max(0, pts.findIndex(p => p.t >= now - 5 * MIN) - 1), i1 = pts.findIndex(p => p.t > now + 5 * MIN);
       const seg = pts.slice(i0, i1 < 0 ? pts.length : i1 + 1);

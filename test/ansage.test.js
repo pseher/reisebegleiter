@@ -116,3 +116,15 @@ test("Angebotene Möglichkeit ist nach dem Übernehmen grün – sonst nicht anb
   const same = alt("S 2", "S Bornholmer Straße (Berlin)", "08:58", "09:13");
   assert.notEqual(altStatus(t, 0, same, now), "OK", "derselbe knappe Umstieg bleibt gelb/rot");
 });
+
+test("Woanders? In der U 7 bei Yorckstr. (verspätet, Tunnel) ist man auf der eigenen Linie", async () => {
+  const { whereCheck } = await import("../src/monitor.js");
+  const T0 = Date.parse("2026-12-17T23:00:00Z"), iso = m => new Date(T0 + m * MIN).toISOString();
+  const t = { id: "u7", ticket: "dticket", active: true, state: {}, obs: [{ dep: { rt: iso(8), live: true }, arr: { rt: iso(22), live: true } }], legs: [
+    { jid: "", label: "U 7", mode: "SUBWAY", walk: 0, minT: 2, from: { eva: "", name: "U Blissestr. (Berlin)", plan: iso(0), lat: 52.4864, lon: 13.3207 }, to: { eva: "", name: "U Mehringdamm (Berlin)", plan: iso(14), lat: 52.4936, lon: 13.388 } },
+    { jid: "", label: "Bus 248", mode: "BUS", walk: 0, minT: 2, from: { eva: "", name: "U Mehringdamm (Berlin)", plan: iso(29), lat: 52.4936, lon: 13.388 }, to: { eva: "", name: "Marheinekeplatz (Berlin)", plan: iso(34), lat: 52.4889, lon: 13.3954 } }] };
+  const now = T0 + 12 * MIN, v = evaluate(t, now);
+  assert.equal((await whereCheck({}, t, v, { lat: 52.4925, lon: 13.37, acc: 40 }, now)).off, false, "Yorckstr.");
+  assert.equal((await whereCheck({}, t, v, { lat: 52.5487, lon: 13.3885, acc: 100 }, now)).off, false, "U-Bahn, grobe Position: nichts melden");
+  assert.equal((await whereCheck({}, t, v, { lat: 52.5487, lon: 13.3885, acc: 20 }, now)).off, true, "genau und weit weg");
+});

@@ -896,7 +896,7 @@ async function api(req, env, url) {
     const t = await ownTrip(env, dev, mwh[1]);
     if (!t) return fail(404, "Reise nicht gefunden");
     const b = await jsonBody(req), lat = +b.lat, lon = +b.lon, acc = Math.max(0, +b.acc || 0);
-    if (!(lat > 45 && lat < 56 && lon > 4 && lon < 18) || acc > 300) return json({ off: false });
+    if (!(lat > 45 && lat < 56 && lon > 4 && lon < 18) || !(acc > 0) || acc > 150) return json({ off: false });   // nur mit genauer Position
     const now = Date.now(), tc = { ...t, legs: t.legs.map(l => ({ ...l, from: withCoords(l.from), to: withCoords(l.to) })) }, v = evaluate(tc, now);
     if (t.state?.here?.off && now - t.state.here.at < 3 * MIN) return json({ off: true, ...view(t, now) });   // gerade erst gesucht
     // Läuft alles (grün): nicht prüfen. Wieder auf der Strecke: ein altes „woanders“ gleich wegnehmen

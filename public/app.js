@@ -1125,7 +1125,7 @@ function nextCard(n, t) {
   // Teilausfall: dein Zug endet vorher – eine klare Ansage, wo du aussteigst (der gestrichene Halt kommt hier nicht mehr vor)
   if (n.kind === "ride-end") return `<section class="card next"><div class="k">${n.guess ? "Aussteigen – spätestens hier" : "Aussteigen"}</div>
       <div class="big">${hm(n.at)}</div><div>${n.boarded ? "" : `Steig in ${esc(n.label)} ein und `}${n.boarded ? "Aussteigen" : "steig"} in <b>${esc(cleanStop(n.station))}</b>${n.boarded ? "" : " aus"}${n.guess ? " – oder früher, wenn der Zug dort endgültig hält" : ""}.</div>
-      <div class="muted small">${esc(n.label)} fährt nicht bis ${esc(cleanStop(n.skipped))}. Wie es danach weitergeht, steht oben.</div></section>`;
+      <div class="muted small">${esc(n.label)} fährt nicht bis ${esc(dot(cleanStop(n.skipped)))} Wie es danach weitergeht, steht oben.</div></section>`;
   const head = { board: "Einsteigen", change: "Umsteigen", "ride-change": n.then?.lost ? "Nächster Halt" : "Nächster Halt: umsteigen", "ride-arrive": "Ankunft" }[n.kind];
   const pc = n.platformChanged ? `<span class="dly">${isStreet(leg) ? "Steigwechsel" : "Gleiswechsel"}${n.platformPlan ? ` (statt ${esc(platWord(leg || {}, n.platformPlan))})` : ""}</span>` : "";
   let body;
@@ -1244,6 +1244,8 @@ const trainTag = (l, dir) => `<span class="an-line">${esc(nice(l))}</span>${dir 
 const anIn = iso => { const m = Math.round((Date.parse(iso) - Date.now()) / MIN); return m <= 0 ? "jetzt" : m < 60 ? `in ${m} Min.` : inMin(iso); };
 const anDelay = d => (d >= 2 ? ` <span class="${dCls(d)}">+${d}</span>` : "");
 // Woanders (Standort weit weg von der Strecke): Weg ab hier als Ansage, ein Tipp übernimmt ihn
+// Satzende ohne doppelten Punkt („Yorckstr..“)
+function dot(x) { return /[.!?]$/.test(String(x)) ? String(x) : `${x}.`; }
 function offCard(t) {
   const o = (t.here?.list || []).map((a, i) => ({ a, i })).find(x => x.a.kind !== "asplanned" && !infeasible(x.a) && x.a.legs?.length);
   if (!o) return null;
@@ -1252,7 +1254,7 @@ function offCard(t) {
   const end = a.legs.length > 1 ? `umsteigen in ${esc(cleanStop(l0.to.name))}` : `aussteigen ${esc(cleanStop(l0.to.name))}`;
   return `<section class="ansage an-new" aria-live="polite">
     <span class="an-pill">Neuer Weg</span>
-    <p class="an-note" style="margin-top:8px">${near ? `Du bist offenbar in der Nähe von ${esc(near)}.` : "Du bist offenbar nicht mehr auf deiner Strecke."} So geht es von hier weiter:</p>
+    <p class="an-note" style="margin-top:8px">${near ? `Du bist offenbar in der Nähe von ${esc(dot(near))}` : "Du bist offenbar nicht mehr auf deiner Strecke."} So geht es von hier weiter:</p>
     <p class="an-do">${walk ? "Losgehen" : "Einsteigen"}</p>
     <p class="an-where">${walk ? esc(cleanStop(l0.from.name)) : trainTag(l0, l0.dir || l0.headsign)}</p>
     <p class="an-sub">${walk ? `${a.walkStart} Min. zu Fuß, dann ${trainTag(l0, l0.dir || l0.headsign)}` : `${esc(cleanStop(l0.from.name))}${a.depPl ? ` · <b>${esc(platWord(l0, a.depPl))}</b>` : ""}`}</p>
@@ -1284,7 +1286,7 @@ function lostAnsage(t) {
   const r = recNow(t); if (!r) return null;
   const a = r.a, tr = t.transfers[r.k], first = a.legs?.[0] || {}, cutL = t.legs[tr.i], nx = t.legs[tr.i + 1];
   const gone = cutL?.dep.cancelled, cut = cutL && cutL.arr.cancelled && !gone;
-  const why = gone ? `${nice(cutL)} fällt aus.` : cut ? `${nice(cutL)} fährt nicht bis ${cleanStop(tr.at)}.` : nx ? `${femLineC(nx) ? "Die" : "Den"} ${nice(nx)} um ${hm(nx.dep.rt)} in ${cleanStop(tr.at)} schaffst du nicht.` : "Dein Anschluss klappt nicht.";
+  const why = gone ? `${nice(cutL)} fällt aus.` : cut ? `${nice(cutL)} fährt nicht bis ${dot(cleanStop(tr.at))}` : nx ? `${femLineC(nx) ? "Die" : "Den"} ${nice(nx)} um ${hm(nx.dep.rt)} in ${cleanStop(tr.at)} schaffst du nicht.` : "Dein Anschluss klappt nicht.";
   const from = cleanStop(first.from?.name || a.at || tr.at), pl = a.depPl || first.from?.track || "";
   const leave = a.walkStart >= 1 ? new Date(Date.parse(a.dep) - a.walkStart * MIN).toISOString() : null;
   const goal = t.legs[t.legs.length - 1], d = Math.round((Date.parse(a.arr || a.dep) - Date.parse(t.plan.arr)) / MIN);
@@ -2037,11 +2039,11 @@ async function maybeWhere(t) {
   if (st !== "granted") return;   // nie fragen – nur nutzen, wenn schon erlaubt
   navigator.geolocation.getCurrentPosition(async pos => {
     const c = pos.coords;
-    if (c.accuracy > 300) return;
+    if (c.accuracy > 150 || Date.now() - pos.timestamp > 20e3) return;   // nur frisch und genau (alter Standort aus dem Tunnel löst nichts aus)
     try { const r = await api(`/api/trips/${t.id}/where`, { method: "POST", body: { lat: c.latitude, lon: c.longitude, acc: Math.round(c.accuracy) } });
       if (r?.off && r.id) { trips = trips.map(x => (x.id === r.id ? r : x)); if (openId === t.id) render(); }
       else if (r?.cleared) { trips = trips.map(x => (x.id === t.id ? { ...x, here: null } : x)); if (openId === t.id) render(); } } catch {}
-  }, () => {}, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+  }, () => {}, { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 });
 }
 // Unterwegs: Kopf klein – nur Ziel und Ankunft (der Start interessiert dann nicht mehr), Knöpfe nur als Zeichen
 function slimHead(t) {
@@ -2579,7 +2581,7 @@ function bindCommon() {
     const [id, i] = b.dataset.overshot.split("|");
     b.disabled = true; b.textContent = "Suche ab dem nächsten Halt …";
     try { const v = await api(`/api/trips/${id}/overshot`, { method: "POST", body: { i: +i } }); trips = trips.map(x => (x.id === id ? v : x));
-      if (v.picked) flash = `Alles klar – weiter ab ${cleanStop(v.picked.at)}. Die Anschlüsse danach habe ich angepasst.`; }
+      if (v.picked) flash = `Alles klar – weiter ab ${dot(cleanStop(v.picked.at))} Die Anschlüsse danach habe ich angepasst.`; }
     catch (e) {   // ab dem nächsten Halt nichts gefunden: gleich ab dem Standort suchen (fragt einmal nach dem Standort)
       if (await ask(`${e.message.replace(/ Tipp auf.*$/, "")}\n\nAb deinem Standort suchen?`, { ok: "Ab Standort suchen" })) { const x = document.createElement("button"); x.dataset.here = id; x.dataset.mode = "now"; x.dataset.woanders = "1"; return hereClick(x); } }
     render(); scrollTo(0, 0);
@@ -3299,7 +3301,7 @@ function renderWizard() {
       $app.innerHTML = `${hd(4)}<h1>Rückweg auch überwachen?</h1>
         <div class="seg seg2"><button data-pkr="1" aria-pressed="${K.ret}"><b>Ja</b><span>mit Rückweg</span></button><button data-pkr="0" aria-pressed="${!K.ret}"><b>Nein</b><span>nur Hinweg</span></button></div>
         ${K.ret ? `<div style="margin-top:14px">${pkPlaces(w.to, "pkt2", pkPlaceKey(w.from), "Zurück nach")}</div>
-          <p class="small muted" style="margin:4px 0 0">Ab ${esc(cleanStop(w.from.name))}. Geht es nur an manchen Tagen woanders hin (z. B. dienstags zum Training)? Dann leg dafür ein zweites Paket an.</p>
+          <p class="small muted" style="margin:4px 0 0">Ab ${esc(dot(cleanStop(w.from.name)))} Geht es nur an manchen Tagen woanders hin (z. B. dienstags zum Training)? Dann leg dafür ein zweites Paket an.</p>
           <p class="k" style="margin:14px 0 4px">Wann zurück?</p>${pkTimeEd(w, "pk2")}` : ""}
         ${err}<button class="btn big-btn" id="pkNext">${K.id ? "Übernehmen" : "Weiter"}</button>${back}`;
       $app.querySelectorAll("[data-pkr]").forEach(b => b.onclick = () => { if (K.ret) keepT(w, "pk2"); K.ret = b.dataset.pkr === "1"; W.error = ""; render(); });
