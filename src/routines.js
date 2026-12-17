@@ -234,7 +234,44 @@ export function routineView(r, now = Date.now()) {
   return { id: r.id, name: r.name, days: r.days, dep: r.dep, win: r.win_to ? [r.win_from, r.win_to] : null, holidays: r.holidays !== false, paused: !!r.paused, ticket: r.ticket,
     week: r.week || null, arrBy: r.arr_by || null, pkg: r.pkg || null, pkgName: r.pkg_name || null, pkgShift: r.pkg_shift || 0,
     from: r.tpl[0].from.name, to: r.tpl[r.tpl.length - 1].to.name, label: r.week ? (r.week.mode === "arr" ? "je Tag: Ankunft bis …" : "je Tag: Abfahrt ab …") : r.win_to ? `alle Fahrten zwischen ${r.win_from} und ${r.win_to}` : r.tpl.map(l => l.label).join(" → "),
-    next: n, lead: leadOf(r) / 60e3, today, todayOff: offReason({ ...r, paused: false }, today), skip: (r.skip || []).filter(d => d >= today),
+    next: n, lead: leadOf(r) / 60e3, ...(r.paused && r.auto_pause ? { auto: r.auto_pause } : {}), ...(!r.paused && r.idle_ask ? { idleAsk: r.idle_ask } : {}), today, todayOff: offReason({ ...r, paused: false }, today), skip: (r.skip || []).filter(d => d >= today),
     // für „Alle Fahrten ändern“ (Start/Ziel vorbelegen) und die Umstiege in der Übersicht
     fromPl: pl(r.tpl[0].from), toPl: pl(r.tpl[r.tpl.length - 1].to), via: r.win_to || r.week ? [] : r.tpl.slice(1).map(l => ({ at: l.from.name, label: l.label, platform: l.from.platform || "" })), minT: r.min_t || 0 };
+}
+
+// Ruhende Konten (Peter, 17.12.): regelmäßige Fahrten nicht ewig weiter prüfen, wenn sie niemand mehr nutzt.
+// Stufe 1 – niemand erreichbar: kein Gerät mehr, oder keines kann Mitteilungen empfangen und die App war 14 Tage zu → pausieren.
+// Stufe 2 – 30 Tage kein Lebenszeichen (App geöffnet, auch über eine Mitteilung): einmal fragen; 7 Tage danach immer noch nichts → pausieren.
+// Nur pausieren, nie löschen; mit einem Tipp in der App wieder an. Läuft einmal pro Stunde.
+export const IDLE = { nopush: 14 * DAY, ask: 30 * DAY, wait: 7 * DAY };
+export async function idleRoutines(env, now = Date.now()) {
+  const list = await db.activeRoutines(env).catch(() => []), msgs = [];
+  if (!list.length) return msgs;
+  const accs = [...new Set(list.map(r => r.account_id))];
+  const devs = await db.devicesOf(env, accs, "id,push,account_id,created_at,last_seen").catch(() => null);
+  if (!devs) return msgs;   // Gerätedaten nicht lesbar: lieber nichts tun
+  const h = +new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).formatToParts(new Date(now)).find(p => p.type === "hour").value;
+  for (const acc of accs) {
+    const rs = list.filter(r => r.account_id === acc), ds = devs.filter(d => d.account_id === acc);
+    const seen = Math.max(0, ...ds.map(d => Date.parse(d.last_seen || d.created_at) || 0));
+    const pause = async why => { for (const r of rs) { await db.update(env, "rb_routines", r.id, { paused: true, auto_pause: why, idle_ask: null }).catch(() => {}); count(`idle_${why}`); } };
+    if (!ds.length) { await pause("nodev"); continue; }
+    if (!ds.some(d => d.push) && now - seen > IDLE.nopush) { await pause("nopush"); continue; }
+    const asked = rs.map(r => Date.parse(r.idle_ask || "")).filter(Number.isFinite);
+    if (asked.length) {
+      const at = Math.min(...asked);
+      if (seen > at) { if (now - at > 3 * DAY) for (const r of rs.filter(r => r.idle_ask)) await db.update(env, "rb_routines", r.id, { idle_ask: null }).catch(() => {}); }   // war da: weiter wie bisher
+      else if (now - at > IDLE.wait) await pause("idle");
+      continue;
+    }
+    if (now - seen > IDLE.ask && h >= 10 && h < 19) {   // tagsüber fragen, nicht nachts
+      for (const r of rs) await db.update(env, "rb_routines", r.id, { idle_ask: new Date(now).toISOString() }).catch(() => {});
+      const names = rs.map(r => `„${r.pkg_name || r.name}“`).filter((x, i, a) => a.indexOf(x) === i);
+      count("idle_ask");
+      msgs.push({ acc, title: names.length === 1 ? `Fährst du ${names[0]} noch?` : "Brauchst du deine regelmäßigen Fahrten noch?",
+        body: `Ich prüfe ${names.length === 1 ? "die Strecke" : `${names.slice(0, 3).join(", ")}`} jeden Tag für dich. Tippe hier, wenn du sie noch brauchst – sonst pausiere ich in einer Woche. Mit einem Tipp ist alles wieder an.`,
+        url: "/?idle=1", tag: "rb-idle" });
+    }
+  }
+  return msgs;
 }

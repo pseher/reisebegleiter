@@ -442,6 +442,7 @@ function renderList(active) {
     ${fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>` : ""}
     ${nowShown.map((t, i) => jetztCard(t, i > 0 || nowList.length > 1)).join("")}
     ${nowList.length > 3 ? `<button class="link small now-more" data-nowmore>${NOW_MORE ? "Weniger zeigen" : `+ ${nowList.length - 3} weitere jetzt`}</button>` : ""}
+    ${idleCard()}
     ${tiles(cur, nowShown)}
     ${fresh ? `<ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>${demoCard()}` : ""}
     ${justDone.length ? `<div class="sec-row"><span>Gerade angekommen</span></div><ul class="trips compact">${justDone.map(row).join("")}</ul>` : ""}
@@ -592,8 +593,9 @@ function tiles(cur, shown = []) {
   const tile = (attr, icon, title, sub, cls = "") => `<button class="tile ${cls}" ${attr}><span class="ti-ic" aria-hidden="true">${icon}</span><b>${title}</b><span>${sub}</span></button>`;
   return `<div class="tiles4">
     ${tile('data-go="add"', ic("plus"), "Neue Fahrt", "Von – nach", empty ? "wide" : "")}
-    ${(() => { const np = new Set(ROUTINES.filter(r => r.pkg).map(r => r.pkg)).size, ns = ROUTINES.filter(r => !r.pkg).length, n = np + ns;   // Paket zählt einmal
-      return tile('data-go="routines"', `${ic("repeat")}${n ? `<em class="cnt">${n}</em>` : ""}`, "Regelmäßige Fahrten", n ? [ns ? `${ns} ${ns === 1 ? "Fahrt" : "Fahrten"}` : "", np ? `${np} ${np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ") + " überwacht" : "Schulweg, Arbeitsweg, Dienste …"); })()}
+    ${(() => { const cnt = L => { const np = new Set(L.filter(r => r.pkg).map(r => r.pkg)).size, ns = L.filter(r => !r.pkg).length; return { np, ns, n: np + ns }; };   // Paket zählt einmal
+      const all = cnt(ROUTINES), on = cnt(ROUTINES.filter(r => !r.paused)), txt = c => [c.ns ? `${c.ns} ${c.ns === 1 ? "Fahrt" : "Fahrten"}` : "", c.np ? `${c.np} ${c.np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ");
+      return tile('data-go="routines"', `${ic("repeat")}${all.n ? `<em class="cnt">${all.n}</em>` : ""}`, "Regelmäßige Fahrten", !all.n ? "Schulweg, Arbeitsweg, Dienste …" : on.n ? `${txt(on)} überwacht` : `${txt(all)} pausiert`); })()}
     ${tile("data-tnear", ic("board"), "Abfahrten hier", "Haltestellen in deiner Nähe")}
     ${sosTrip && (sosTrip.status === "RISK" || sosTrip.status === "LOST") ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "!", "SOS: Anschluss in Gefahr", "Dein Plan klappt wohl nicht – ich suche sofort eine andere Verbindung", redTop ? "quick" : "sos")
       : sosTrip && sosTrip.status === "WATCH" ? tile(`data-sos="${sosTrip.id}" data-sosopen`, ic("alt"), "Anschluss wird knapp", "Möglichkeiten ab deinem Zug ansehen", "quick")
@@ -603,6 +605,11 @@ function tiles(cur, shown = []) {
 function bindTiles() {
   $app.querySelector("[data-demo]")?.addEventListener("click", demoPlay);
   $app.querySelector("[data-demohide]")?.addEventListener("click", () => { demoHide(); render(); });
+  $app.querySelectorAll("[data-idle]").forEach(b => b.onclick = async () => { const k = b.dataset.idle, rs = (ROUTINES || []).filter(r => k === "ok" || k === "pause" ? r.idleAsk : r.auto);
+    if (k === "keep") { try { localStorage.setItem("rb_idlekeep", rs.map(r => r.id).join()); } catch {} return render(); }
+    for (const r of rs) await rCall(`/api/routines/${r.id}`, { method: "PATCH", body: k === "ok" ? { idleOk: true } : { paused: k === "pause" } });
+    if (k === "ok") flash = "Danke – deine regelmäßigen Fahrten laufen weiter."; else if (k === "on") flash = "Wieder an – ich passe wieder auf.";
+    reloadRoutines(); });
   $app.querySelectorAll("[data-tnear]").forEach(b => b.onclick = () => { startWizard(); W.mode = "train"; W.step = "station"; W.nearAuto = true; W.nearTile = true; go("add"); });
   $app.querySelectorAll("[data-sosopen]").forEach(b => b.addEventListener("click", () => { openId = b.dataset.sos; }, true));
   $app.querySelectorAll("[data-quick]").forEach(b => b.onclick = quickAway);
@@ -4089,6 +4096,20 @@ const demoGone = () => { try { return localStorage.getItem("rb_demo") === "1"; }
 // Weg zur ersten Fahrt: jeder Schritt je Gerät nur einmal gemeldet, ohne Konto oder Kennung (nur der Schrittname)
 function funnel(step) { try { const k = "rb_f_" + step; if (localStorage.getItem(k)) return; localStorage.setItem(k, "1"); navigator.sendBeacon("/api/hit", "#f:" + step); } catch {} }
 const demoHide = () => { try { localStorage.setItem("rb_demo", "1"); } catch {} };
+// Ruhende regelmäßige Fahrten (Peter, 17.12.): einmal fragen, ob sie noch gebraucht werden – oder zeigen, dass sie pausiert sind
+function idleCard() {
+  const L = ROUTINES || [], uniq = a => [...new Set(a)], nm = r => `„${esc(r.pkgName || r.name)}“`;
+  const ask = L.filter(r => r.idleAsk);
+  if (ask.length) return `<section class="card"><p class="k" style="margin:0 0 4px">Kurze Frage</p>
+    <p style="margin:0 0 10px">Fährst du ${uniq(ask.map(nm)).join(", ")} noch? Ich prüfe ${ask.length === 1 ? "die Strecke" : "die Strecken"} jeden Tag für dich.</p>
+    <div class="row"><button class="btn small-btn" data-idle="ok">Ja, weiter</button><button class="btn sec small-btn" data-idle="pause">Pausieren</button></div></section>`;
+  let keep = ""; try { keep = localStorage.getItem("rb_idlekeep") || ""; } catch {}
+  const au = L.filter(r => r.auto && !keep.split(",").includes(r.id));
+  if (!au.length) return "";
+  return `<section class="card"><p class="k" style="margin:0 0 4px">Pausiert</p>
+    <p style="margin:0 0 10px">${uniq(au.map(nm)).join(", ")} habe ich pausiert, weil du länger nicht da warst. So spare ich Abfragen, die gerade niemand braucht.</p>
+    <div class="row"><button class="btn small-btn" data-idle="on">Wieder an</button><button class="btn sec small-btn" data-idle="keep">So lassen</button></div></section>`;
+}
 function demoCard() {
   if (demoGone()) return "";
   return `<section class="card demo-card" aria-label="Beispiel">

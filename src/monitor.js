@@ -815,6 +815,9 @@ async function runMonitor0(env, now) {
   for (const m of rMsgs) { const { acc, ...msg } = m; count("p_regel"); out.set(acc, [...(out.get(acc) || []), { ttl: 900, ...msg }]); }
   // Abends Bescheid für morgen (20 Uhr, einmal am Tag)
   for (const m of await eveningCheck(env, now).catch(e => (console.log("Abends:", e.message), []))) { const { acc, ...msg } = m; out.set(acc, [...(out.get(acc) || []), { ttl: 3 * 3600, ...msg }]); }
+  // Einmal pro Stunde: regelmäßige Fahrten ruhender Konten pausieren bzw. einmal nachfragen
+  if (new Date(now).getUTCMinutes() === 7) { const { idleRoutines } = await import("./routines.js");
+    for (const m of await idleRoutines(env, now).catch(e => (console.log("Ruhende Konten:", e.message), []))) { const { acc, ...msg } = m; out.set(acc, [...(out.get(acc) || []), { ttl: 24 * 3600, ...msg }]); } }
   let sent = 0;
   if (out.size) await essential(async () => {
     const devs = await db.devicesOf(env, [...out.keys()], "id,push,account_id,mobile,warn");

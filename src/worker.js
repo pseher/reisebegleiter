@@ -1165,7 +1165,8 @@ async function api(req, env, url) {
           if (added.length) patch.made = (r.made || []).filter(m => { const d = m.replace("!", ""); return !added.includes(isoDow(d))
             || trips0.some(t => t.state?.routine === r.id && berlinDate(Date.parse(t.legs[0].from.plan)) === d); }); }
         if (b.holidays != null) patch.holidays = b.holidays !== false;
-        if (b.paused != null) patch.paused = !!b.paused;
+        if (b.paused != null) Object.assign(patch, { paused: !!b.paused, auto_pause: null, idle_ask: null });
+        if (b.idleOk) patch.idle_ask = null;
         if (name) { patch.pkg_name = name; patch.name = r.name.replace(/^.*?( \((hin|zurück)\))?$/, `${name}$1`); }
         await db.update(env, "rb_routines", r.id, patch); out.push({ ...r, ...patch });
       }
@@ -1305,7 +1306,8 @@ async function api(req, env, url) {
         if (!ok(b.winFrom) || !ok(b.winTo) || b.winTo <= b.winFrom) return fail(400, "Bitte ein gültiges Zeitfenster wählen.");
         Object.assign(patch, { win_from: b.winFrom, win_to: b.winTo, dep: b.winFrom });
       }
-      if (b.paused != null) patch.paused = !!b.paused;
+      if (b.paused != null) Object.assign(patch, { paused: !!b.paused, auto_pause: null, idle_ask: null });   // selbst an/aus: Ruhe-Pause und Rückfrage vergessen
+      if (b.idleOk) patch.idle_ask = null;
       if (b.ticket && ["spar", "flex", "dticket", "bc100"].includes(b.ticket)) patch.ticket = b.ticket;
       await db.update(env, "rb_routines", r.id, patch);
       return json(routineView({ ...r, ...patch }));
