@@ -3869,7 +3869,7 @@ function renderWizard() {
     funnel("pick");
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
-      ${W.liveBad ? `<div class="banner warnbox small"><b>${esc(W.liveBad)}.</b> Besser eine andere Verbindung wählen.</div>` : ""}
+      ${W.fixNote ? `<div class="banner small">${esc(W.fixNote)}</div>` : W.liveBad ? `<div class="banner warnbox small"><b>${esc(W.liveBad)}.</b> Besser eine andere Verbindung wählen.</div>` : ""}
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Ich behalte ihn im Blick.</div>` : ""}
       <div class="card flat chain-card">${timeline(previewTrip(W.legs))}</div>
       ${W.legs.some(l => l.walkAlt) ? `<p class="small muted">${ic("walk", "i-in")} ${W.legs.filter(l => l.walkAlt).map(l => `${esc(nice(l))} bis ${esc(cleanStop(l.to.name))}: geht auch zu Fuß, ca. ${l.walkAlt} Min.`).join(" · ")}</p>` : ""}
@@ -4090,7 +4090,7 @@ function withDoors(legs, c, from, to) {
 async function pickConnection(c) {
   const lastArr = Date.parse(c.legs[c.legs.length - 1].to.rt || c.legs[c.legs.length - 1].to.plan);
   if (lastArr < Date.now()) return alert("Diese Verbindung ist schon vorbei\n\nBitte eine spätere wählen – oder oben einen anderen Tag.");
-  W.busy = "Verbindung wird vorbereitet …"; W.liveBad = c.liveBad || ""; render();
+  W.busy = "Verbindung wird vorbereitet …"; W.liveBad = c.liveBad || ""; W.fixNote = ""; render();
   let legs = null, err = "";
   try { legs = await api("/api/resolve", { method: "POST", body: { legs: c.legs } }); } catch (e) { err = e.message; }
   if (!W) return;
@@ -4100,8 +4100,28 @@ async function pickConnection(c) {
     const all = [...(W.preLegs || []), ...keptLegs(K), ...(W.postLegs || [])], key = x => String(x || "").replace(/\s/g, "").toUpperCase();
     W.legs = all.reduce((o, l) => { const p = o[o.length - 1]; if (p && key(p.label) === key(l.label)) o[o.length - 1] = { ...p, to: l.to, kept: p.kept && l.kept }; else o.push(l); return o; }, []);
     W.step = "leg"; }
-  else if (legs) { W.legs = withDoors(legs, c, W.rFrom, W.rTo); W.step = "leg"; } W.error = err;
+  else if (legs) { legs = await fixBrokenTransfer(legs, c); if (!W) return; W.legs = withDoors(legs, c, W.rFrom, W.rTo); W.step = "leg"; } W.error = err;
   W.busy = null; render();
+}
+// Ein Anschluss fährt (laut Plan oder Live) vor deiner Ankunft ab, der erste Zug ist aber gut (Thomas 17.12.: S 2 kommt in 4 Min., die S 41 in
+// Gesundbrunnen ist dann schon weg – „Das hat nicht geklappt“). Statt abzulehnen: ab dem Umstieg die nächste Verbindung nehmen und es sagen.
+async function fixBrokenTransfer(legs, c) {
+  const at = l => Date.parse(l.from?.rt || l.from?.plan), arr = l => Date.parse(l.to?.rt || l.to?.plan);
+  const i = legs.findIndex((l, k) => k > 0 && at(l) < arr(legs[k - 1]) + (l.walk || 0) * MIN);
+  if (i < 1) return legs;
+  const p = legs[i - 1].to, z = legs[legs.length - 1].to;
+  if (p?.lat == null || z?.lat == null) return legs;
+  try {
+    W.busy = `Anschluss in ${cleanStop(p.name)} ist zu knapp – suche den nächsten …`; render();
+    const cs = await api(`/api/connections?from=@${p.lat},${p.lon}&to=@${z.lat},${z.lon}&time=${encodeURIComponent(new Date(arr(legs[i - 1]) + MIN).toISOString())}`);
+    const n = (cs || []).find(x => x.legs?.length && Date.parse(x.legs[0].from.rt || x.legs[0].from.plan) - (x.walkStart || 0) * MIN >= arr(legs[i - 1]));
+    if (!n) return legs;
+    const more = await api("/api/resolve", { method: "POST", body: { legs: n.legs } });
+    const old = legs[i], nw = more[0];
+    W.liveBad = "";
+    W.fixNote = `${nice(old)} um ${hm(old.from.rt || old.from.plan)} fährt vor deiner Ankunft in ${cleanStop(p.name)} ab. Ich habe dort die nächste genommen: ${nice(nw)} um ${hm(nw.from.rt || nw.from.plan)}.`;
+    return [...legs.slice(0, i), ...more];
+  } catch { return legs; }
 }
 
 async function resolveLeg(stop, onRoute = true) {
