@@ -1278,20 +1278,42 @@ function caughtAsk(t) {
     <div class="an-ask"><button class="btn" data-caughtok="${t.id}">Ja</button>
       <button class="btn sec" data-missnext="${t.id}|${n.i}">${sw ? `Nein – ${fem ? "die" : "den"} um ${hm(sw.dep)} nehmen` : "Nein – nächste Verbindung nehmen"}</button></div></section>`;
 }
+// Anschluss klappt nicht (Mara-Test, 17.12.): statt der alten Ansicht mit zwei roten Kästen eine ruhige Ansage im selben Stil –
+// was jetzt zu tun ist (der beste neue Weg), warum, und EIN Knopf „So fahren“ (ohne zweite Rückfrage). Ohne Vorschlag: alte Ansicht.
+function lostAnsage(t) {
+  const r = recNow(t); if (!r) return null;
+  const a = r.a, tr = t.transfers[r.k], first = a.legs?.[0] || {}, cutL = t.legs[tr.i], nx = t.legs[tr.i + 1];
+  const gone = cutL?.dep.cancelled, cut = cutL && cutL.arr.cancelled && !gone;
+  const why = gone ? `${nice(cutL)} fällt aus.` : cut ? `${nice(cutL)} fährt nicht bis ${cleanStop(tr.at)}.` : nx ? `${femLineC(nx) ? "Die" : "Den"} ${nice(nx)} um ${hm(nx.dep.rt)} in ${cleanStop(tr.at)} schaffst du nicht.` : "Dein Anschluss klappt nicht.";
+  const from = cleanStop(first.from?.name || a.at || tr.at), pl = a.depPl || first.from?.track || "";
+  const leave = a.walkStart >= 1 ? new Date(Date.parse(a.dep) - a.walkStart * MIN).toISOString() : null;
+  const goal = t.legs[t.legs.length - 1], d = Math.round((Date.parse(a.arr || a.dep) - Date.parse(t.plan.arr)) / MIN);
+  return `<section class="ansage an-new" aria-live="polite" data-lostan="1">
+    <span class="an-pill">Neuer Weg</span>
+    <p class="an-do">${leave ? `Losgehen · ${a.walkStart} Min. zu Fuß, dann einsteigen` : "Einsteigen"}</p>
+    <p class="an-where">${trainTag(first, first.headsign || first.dir || "")}</p>
+    <p class="an-sub">${esc(from)}${pl ? ` · <b>${esc(platWord(first, pl))}</b>` : ""}</p>
+    <p class="an-t"><b>${anIn(leave || a.dep)}</b> <span>${hm(leave || a.dep)}</span></p>
+    <p class="an-then"><span class="an-k">Ziel</span> an ${hm(a.arr || a.dep)} ${esc(cleanStop(goal.walkTo?.name || goal.arr.name))}${d >= 2 ? ` · ${d} Min. später` : ""}${(a.legs?.length || 1) > 1 ? ` · ${a.legs.length - 1} Umstieg${a.legs.length > 2 ? "e" : ""}` : ""}</p>
+    <p class="an-note">${esc(why)}</p>
+    <div class="an-ask"><button class="btn" data-adopt="${t.id}|${r.k}|${r.ai}" data-zb="${a.zb ? "1" : ""}" data-quick="1" data-adopt-text="${esc(`${a.label}: ab ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">So fahren</button></div>
+    <div class="an-links"><button class="link small" data-optopen="${t.id}">Andere Wege</button></div></section>`;
+}
 function ansageCard(t) {
   const n = t.next;
   const cq = caughtAsk(t); if (cq) return cq;
   if (t.follow === true || t.phase === "done") return null;
   if (t.here?.off && t.status !== "OK") { const oc = offCard(t); if (oc) return oc; }   // läuft wieder alles: kein „Neuer Weg“ mehr
+  if (n?.kind === "lost" || (t.status === "LOST" && n && n.kind !== "ride-change" && !n.cancelled)) return lostAnsage(t);
   if (!n || !["board", "change", "ride-change", "ride-arrive"].includes(n.kind)) return null;
-  if (t.phase === "done" || n.cancelled || (t.status === "LOST" && n.kind !== "ride-change")) return null;
+  if (t.phase === "done" || n.cancelled) return null;
   // vor der Abfahrt erst kurz vorher (vorher ist der Überblick wichtiger als eine Ansage)
   if (t.phase === "before" && Date.parse(n.leave || n.at) - Date.now() > 90 * MIN) return null;
   const leg = t.legs[n.i], nl = t.legs[n.i + 1], tr = t.transfers?.[n.i];
   const sw = (n.kind === "ride-change" && tr && tr.status !== "OK") ? sameWayAlt(t, n.i) : null;
   const late = n.kind === "ride-change" && tr && tr.status !== "OK" && tr.status !== "LOST" && tr.gap >= 0, lostNow = n.kind === "ride-change" && (n.then?.lost || tr?.status === "LOST" || (tr && tr.gap < 0));
   // Anschluss weg und kein gleicher Weg: das ist eine echte Entscheidung – die bisherige Ansicht (Plan B) übernimmt
-  if (lostNow && !sw) return null;
+  if (lostNow && !sw) return lostAnsage(t);
   const vn = vehicleOf(nl).n, nextWord = `${["U-Bahn", "Tram", "Fähre"].includes(vn) ? "Nächste" : "Nächster"} ${vn}`;
   const tone = t.auto || lostNow ? "new" : planOnly(t) ? "plan" : late || t.status === "RISK" || t.status === "WATCH" ? "watch" : "ok";
   const pill = lostNow ? nextWord : { new: "Neuer Weg", plan: "Laut Fahrplan", watch: late ? "Knapp" : (t.finalDelay || 0) >= 3 ? `${t.finalDelay} Min. später` : "Knapp", ok: "Läuft" }[tone];
@@ -2040,7 +2062,7 @@ function renderTrip(t, many) {
   const hint = "";   // Hinweise zu App/Mitteilungen nur auf der Startseite – in der Fahrt stören sie
   const AN = SK || t.follow === true ? null : ansageCard(t);   // unterwegs: eine Ansage statt Status-Kasten + „Nächster Schritt“
   // Unterwegs: ein Vorschlag (bester Weg ab hier) statt Plan-B-Liste – von selbst nur bei einer echten Entscheidung (anderer Weg nötig)
-  const AN_REC = AN && PB_FULL !== t.id && (OPT_OPEN === t.id || hereBusy === t.id || (() => { const r = recNow(t); return r && !sameWayAlt(t, r.k) && REC_HIDE[t.id] !== recKey(t, r); })()) ? bestCard(t) : "";
+  const AN_REC = AN && PB_FULL !== t.id && (OPT_OPEN === t.id || hereBusy === t.id || !/data-lostan/.test(AN)) && (OPT_OPEN === t.id || hereBusy === t.id || (() => { const r = recNow(t); return r && !sameWayAlt(t, r.k) && REC_HIDE[t.id] !== recKey(t, r); })()) ? bestCard(t) : "";
   const pbBusy = t.missed != null || t.sos || sosBusy === t.id || PB_FULL === t.id;   // volle Liste nur auf Wunsch bzw. in den eigenen Abläufen
   $app.innerHTML = `${flashBox()}
     ${AN ? slimHead(t) : `<div class="trip-head"><h1 class="th-title">${t.rname ? `<span class="th-r">${ic("repeat", "i-in")} ${esc(t.rname)}</span>` : ""}${route(t)}</h1>
@@ -2532,7 +2554,8 @@ function bindCommon() {
       flash = "Alles klar – ich überwache diese Fahrt und melde mich, wenn etwas nicht klappt."; await loadTrips().catch(() => {}); render(); scrollTo(0, 0); return;
     }
     const zbWarn = t && t.ticket === "spar" && !t.zbLifted && b.dataset.zb ? "\n\nAchtung Sparpreis: Das ist ein anderer Fernzug. Er gilt erst, wenn die Zugbindung aufgehoben ist – sonst kann ein neues Ticket fällig werden." : "";
-    if (!(await ask(`Diese Verbindung nehmen?\n\n${b.dataset.adoptText}${zbWarn}\n\nEs wird nichts gebucht. Ich überwache dann diese Verbindung – du kannst jederzeit zurück zum alten Plan.`, { ok: "Nehmen" }))) return;
+    // Der Knopf selbst ist die Entscheidung (Mara-Test: doppelte Rückfrage verunsichert) – nachfragen nur noch beim Sparpreis; zurück geht immer
+    if (zbWarn && !(await ask(`Diese Verbindung nehmen?\n\n${b.dataset.adoptText}${zbWarn}\n\nEs wird nichts gebucht. Du kannst jederzeit zurück zum alten Plan.`, { ok: "Nehmen" }))) return;
     b.disabled = true; b.textContent = "Wird umgestellt …";
     const ok = await api(`/api/trips/${id}/adopt`, { method: "POST", body: { k: +k, idx: +idx, here: src === "here", sos: src === "sos" } }).then(() => true).catch(e => { alert(e.message); return false; });
     // gewählt: aufgeklappte Möglichkeiten schließen und oben die neue Verbindung zeigen

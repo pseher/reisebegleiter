@@ -657,7 +657,12 @@ async function api(req, env, url) {
     const sigOf = L => L.map(l => `${String(l.label).replace(/\s/g, "")}@${Date.parse(l.from.plan)}>${Date.parse(l.to.plan)}`).join("|");
     const twin = (await db.tripsOf(env, dev.account_id).catch(() => [])).find(t => t.active && !t.state?.follow && (sigOf(t.legs) === sigOf(clean) || tripSig(t.legs) === tripSig(clean)));
     if (twin) return json({ ...view(twin, Date.now()), existed: true }, 200);
-    const trip = await db.insert(env, "rb_trips", { device_id: dev.id, account_id: dev.account_id, ticket, legs: clean, obs: [], state: { ...(b.src === "import" ? { bought: true } : {}), ...notBeforeOf(b.notBefore, clean) }, active: true, ends_at: clean[clean.length - 1].to.plan });
+    // Verspätungen, die die Suche schon kannte, gleich übernehmen (Mara-Test: U 7 war +6, die Fahrt rechnete aber bis zur ersten
+    // Prüfung dieser Teilstrecke mit Fahrplan → falsches „knapp“, dieselbe U 7 als „sicherer“, „erwischt?“ zur falschen Zeit)
+    const seedT = Date.now(), okRt = (rt, plan) => { const a = Date.parse(rt), b0 = Date.parse(plan); return Number.isFinite(a) && Number.isFinite(b0) && a - b0 >= MIN && a - b0 <= 180 * MIN ? new Date(a).toISOString() : null; };
+    const seed = legs.map((l, i) => { const d = okRt(l.live?.dep?.rt || l.from?.rt, clean[i].from.plan), a = okRt(l.live?.arr?.rt || l.to?.rt, clean[i].to.plan);
+      return { ...(d ? { dep: { rt: d, t: seedT, src: "search" } } : {}), ...(a ? { arr: { rt: a, t: seedT, src: "search" } } : {}) }; });
+    const trip = await db.insert(env, "rb_trips", { device_id: dev.id, account_id: dev.account_id, ticket, legs: clean, obs: seed.some(o => o.dep || o.arr) ? seed : [], state: { ...(b.src === "import" ? { bought: true } : {}), ...notBeforeOf(b.notBefore, clean) }, active: true, ends_at: clean[clean.length - 1].to.plan });
     countTrip(clean, ["search", "board", "import", "quick", "fav", "share"].includes(b.src) ? b.src : "other");
     const now = Date.now(), cache = new Map();
     // Erste Prüfung darf das Anlegen nicht scheitern lassen – sonst ist die Reise da, die App meldet aber einen Fehler
