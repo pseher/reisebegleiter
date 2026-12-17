@@ -9,7 +9,7 @@ import { importTrip, onlyBahnLink } from "./importer.js";
 import { answer as helpAnswer, mailOwner } from "./help.js";
 import { healthCheck, importReport, opsState } from "./transit.js";
 import { board, findJourney, isoBerlin, rawBoard, normalize, WINDOW_MIN } from "./openboards.js";
-import { evaluate, changesFV, isFV, lineKind, sameWay } from "./engine.js";
+import { evaluate, changesFV, isFV, lineKind, sameWay, stopKey } from "./engine.js";
 import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, planFromHere, nextHalt, watchAlts, whereCheck, altStatus, getsWarn, warnAuto, stayKey } from "./monitor.js";
 import { budgetLeft } from "./budget.js";
 import { sos } from "./sos.js";
@@ -74,6 +74,22 @@ const cleanDays = d => [...new Set((Array.isArray(d) ? d : []).map(Number).filte
 const cleanName = s => String(s || "").replace(/[<>]/g, "").trim().slice(0, 40);   // Verbindungscode gilt 10 Minuten
 
 // Fehlende Koordinaten von DB-Bahnhöfen aus der Stationsliste ergänzen (auch für ältere Reisen)
+// Neue Fahrt zum selben Ziel, während eine ältere dorthin noch läuft (Thomas 17.12.: unterwegs neu angelegt, die alte rote Plan-B-Karte
+// blieb oben und wurde weiter geprüft) → die ältere beenden. Nur, wenn sie schon begonnen hat (oder gleich beginnt) und die neue bald losgeht.
+async function replaceOld(env, mine, trip, now) {
+  const L = trip.legs, goal = withCoords(L[L.length - 1].to), dep = Date.parse(L[0].from.plan);
+  if (dep > now + 2 * 3600e3) return 0;
+  const near = (a, b) => (a.lat != null && b.lat != null && Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 68) < 0.5) || stopKey(a.name) === stopKey(b.name);
+  let n = 0;
+  for (const o of mine) {
+    if (o.id === trip.id || !o.active || o.state?.follow || !o.legs?.length) continue;
+    const og = withCoords(o.legs[o.legs.length - 1].to);
+    if (!near(og, goal) || Date.parse(o.legs[0].from.plan) > now + 15 * MIN || Date.parse(o.ends_at) < now - 3 * 3600e3) continue;
+    await db.update(env, "rb_trips", o.id, { active: false, state: { ...(o.state || {}), replacedBy: trip.id }, updated_at: new Date().toISOString() });
+    count("trip_replaced"); n++;
+  }
+  return n;
+}
 const withCoords = s => { if (s.lat != null || !s.eva) return s; const b = byEva(s.eva); return b ? { ...s, lat: b.lat, lon: b.lon } : s; };
 // Suchergebnisse live prüfen, bevor man eine wählt: Die Verbindungssuche kennt Ausfälle oft nicht (15.12.: S 2 ab Buch
 // „fällt aus“ erst nach dem Anlegen). Was in den nächsten 2 Std. abfährt, wird mit denselben Live-Daten geprüft wie die Überwachung.
@@ -661,7 +677,8 @@ async function api(req, env, url) {
     const clean = legs.map(cleanLeg);
     // Dieselbe Reise schon da (z. B. doppelt getippt oder Antwort ging verloren)? Dann keine zweite anlegen
     const sigOf = L => L.map(l => `${String(l.label).replace(/\s/g, "")}@${Date.parse(l.from.plan)}>${Date.parse(l.to.plan)}`).join("|");
-    const twin = (await db.tripsOf(env, dev.account_id).catch(() => [])).find(t => t.active && !t.state?.follow && (sigOf(t.legs) === sigOf(clean) || tripSig(t.legs) === tripSig(clean)));
+    const mine = await db.tripsOf(env, dev.account_id).catch(() => []);
+    const twin = mine.find(t => t.active && !t.state?.follow && (sigOf(t.legs) === sigOf(clean) || tripSig(t.legs) === tripSig(clean)));
     if (twin) return json({ ...view(twin, Date.now()), existed: true }, 200);
     // Verspätungen, die die Suche schon kannte, gleich übernehmen (Mara-Test: U 7 war +6, die Fahrt rechnete aber bis zur ersten
     // Prüfung dieser Teilstrecke mit Fahrplan → falsches „knapp“, dieselbe U 7 als „sicherer“, „erwischt?“ zur falschen Zeit)
@@ -677,6 +694,7 @@ async function api(req, env, url) {
     // Meldungen beginnen mit dem ersten Cron-Lauf – auch für Gleiswechsel oder Zugbindung, die schon beim Anlegen bestehen
     trip.state = { ...trip.state, rem: {}, start: null, pl: {}, zb: false };
     await db.update(env, "rb_trips", trip.id, { obs: trip.obs, state: trip.state });
+    await replaceOld(env, mine, trip, now).catch(e => console.log("Alte Fahrt beenden:", e.message));
     return json(view(trip, now), 201);
   }
 

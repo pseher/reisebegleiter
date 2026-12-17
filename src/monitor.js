@@ -702,7 +702,8 @@ export async function assess(env, trip, now, cache, opts = {}) {
   const xf = opts.auto ? await xfLog(env, trip, v, prev, now).catch(e => (console.log("Umstiegszeit:", e.message), null)) : null;
   trip.state = { ...prev, ...state, alt, altAt, altSt, here, endAt, status: v.status, at: now, ...(xf ? { xf } : {}) };   // übrige Merker (z. B. undo, geo, bind…) behalten
   const last = v.legs[v.legs.length - 1];
-  if ((v.phase === "done" && now > last.arr.rt + 30 * MIN) || now > last.arr.rt + 4 * 3600e3) trip.active = false;
+  // Anschluss geplatzt und nichts übernommen: 30 Min. nach der Ankunft nicht mehr weiter prüfen (Thomas 17.12.: lief noch eine Stunde später)
+  if ((v.phase === "done" && now > last.arr.rt + 30 * MIN) || (v.status === "LOST" && now > last.arr.rt + 30 * MIN) || now > last.arr.rt + 4 * 3600e3) trip.active = false;
   trip.ends_at = new Date(last.arr.rt).toISOString();
   return { v, msgs };
 }
