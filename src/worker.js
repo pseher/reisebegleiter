@@ -94,17 +94,23 @@ async function liveCheck(env, list, now = Date.now()) {
 }
 
 // Anzeige-Daten einer Reise
-function view(trip, now = Date.now()) {
+export function view(trip, now = Date.now()) {
   trip = { ...trip, legs: trip.legs.map(l => ({ ...l, from: withCoords(l.from), to: withCoords(l.to) })) };
   const v = evaluate(trip, now), st = trip.state || {};
   const open = v.transfers.filter(t => t.status !== "DONE");
   const zv = v.legs[v.legs.length - 1], zw = zv.walkTo ? (zv.walkEnd || 0) * 60e3 : 0;   // Tür zu Tür: Ankunft an der Zieladresse
   const current = { dep: iso(v.legs[0].dep.rt), arr: iso(zv.arr.rt + zw), transfers: v.transfers.length,
     minGap: open.length ? Math.min(...open.map(t => t.gap)) : null, label: v.legs.map(l => l.label).join(" → ") };
-  const canUndo = !!st.undo?.legs?.length && now - (st.undo.at || 0) < 3 * 3600e3 && v.phase !== "done";
+  // Alter Plan noch erreichbar? Seine erste abweichende Fahrt darf nicht schon weg sein, und du sitzt noch nicht in einer neuen Fahrt ab dort
+  const reach = old => { const sig = l => `${String(l.label).replace(/\s/g, "")}@${Date.parse(l.from.plan)}`;
+    let k = 0; while (k < old.length && k < trip.legs.length && sig(old[k]) === sig(trip.legs[k])) k++;
+    if (k >= old.length) return true;
+    if (Date.parse(old[k].from.plan) < now - 2 * MIN) return false;
+    return !v.legs.some((l, i) => i >= k && l.dep.rt <= now); };
+  const canUndo = !!st.undo?.legs?.length && now - (st.undo.at || 0) < 3 * 3600e3 && v.phase !== "done" && reach(st.undo.legs);
   const undoZb = canUndo && changesFV(st.undo.legs, trip.legs);
   // mehrmals gewechselt: auch ganz zurück zum ursprünglichen Plan
-  const canFirst = !!st.first?.legs?.length && (canUndo ? st.first.at !== st.undo.at : true) && now - (st.first.at || 0) < 6 * 3600e3 && v.phase !== "done";   // auch nach „Einen Schritt zurück“       // nur dann betrifft die Änderung die Zugbindung
+  const canFirst = !!st.first?.legs?.length && (canUndo ? st.first.at !== st.undo.at : true) && now - (st.first.at || 0) < 6 * 3600e3 && v.phase !== "done" && reach(st.first.legs);   // auch nach „Einen Schritt zurück“       // nur dann betrifft die Änderung die Zugbindung
   // Zugbindung je Möglichkeit immer frisch bewerten (auch für früher gespeicherte Ergebnisse)
   const hasFV = trip.legs.some(isFV);
   const hereRaw = st.here && now - st.here.at < (st.here.off ? 10 * MIN : st.here.mode === "morning" ? 6 * 3600e3 : st.here.mode === "missed" || st.here.mode === "cancel" ? 3 * 3600e3 : 30 * MIN) ? st.here : null;   // „woanders“ nur kurz gültig          // Standort-Ergebnisse sind nur kurz gültig

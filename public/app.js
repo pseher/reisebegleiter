@@ -1359,17 +1359,17 @@ function ansageCard(t) {
     const alt2 = sw2 ? `${femLineC(nl2) ? "die" : "den"} ${esc(nice(nl2))} um ${hm(sw2.dep)}${pl2 ? `, ${esc(pl2)}` : ""}` : "";
     extra += `<p class="an-note">${lost ? `Anschluss in ${esc(cleanStop(x.at))} klappt wohl nicht${alt2 ? ` – dann nimmst du einfach ${alt2}` : ""}.` : `Umstieg in ${esc(cleanStop(x.at))} wird knapp (${Math.round(x.gap)} Min.).${alt2 ? ` Klappt's nicht: ${alt2}.` : ""}`}</p>`; }
   const since = n.depAt ? Date.now() - Date.parse(n.depAt) : -1;
-  const links = [
-    t.canUndo ? `<button class="link small" data-undo="${t.id}">${t.canFirst ? "Einen Schritt zurück" : "Zurück zum alten Plan"}</button>` : "",
-    t.canFirst ? `<button class="link small" data-undo="${t.id}" data-first="1">Zum ursprünglichen Plan</button>` : "",
-    (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN ? `<button class="link small" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen?</button>` : "",
-    tone === "watch" || tone === "new" ? `<button class="link small" data-optopen="${t.id}">Andere Wege</button>` : "",
-  ].filter(Boolean);
   // Ausstieg verpasst? Bis 6 Min. nach der Ankunft am Umstieg: Weg ab dem nächsten Halt dieses Zugs (ohne Standort)
   const pk = n.kind === "change" && n.i > 0 ? n.i - 1 : n.kind === "ride-change" ? n.i : -1, pv = pk >= 0 ? t.legs[pk] : null, sinceArr = pv ? Date.now() - Date.parse(pv.arr.rt) : -1;
-  if (pv && sinceArr >= 0 && sinceArr <= 6 * MIN) links.push(`<button class="link small" data-overshot="${t.id}|${pk}">Nicht ausgestiegen?</button>`);
-  // Immer erreichbar, aber still: falls du ganz woanders bist (falscher Zug, falsch ausgestiegen …) – nur wenn „Andere Wege“ nicht schon da ist
-  else if (!links.length && t.follow !== true) links.push(`<button class="link small" data-here="${t.id}" data-mode="now" data-woanders="1">Ich bin woanders</button>`);
+  // Höchstens zwei Links (Mara-Test: vier waren zu viel) – zeitkritische zuerst; „Zurück“ nur, wenn der alte Plan noch erreichbar ist (prüft der Server)
+  const links = [
+    (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN ? `<button class="link small" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen?</button>` : "",
+    pv && sinceArr >= 0 && sinceArr <= 6 * MIN ? `<button class="link small" data-overshot="${t.id}|${pk}">Nicht ausgestiegen?</button>` : "",
+    t.canUndo ? `<button class="link small" data-undo="${t.id}">Zurück zum alten Plan</button>` : t.canFirst ? `<button class="link small" data-undo="${t.id}" data-first="1">Zurück zum alten Plan</button>` : "",
+    tone === "watch" || tone === "new" ? `<button class="link small" data-optopen="${t.id}">Andere Wege</button>` : "",
+  ].filter(Boolean).slice(0, 2);
+  // Immer erreichbar, aber still: falls du ganz woanders bist (falscher Zug, falsch ausgestiegen …) – nur wenn sonst kein Link da ist
+  if (!links.length && t.follow !== true) links.push(`<button class="link small" data-here="${t.id}" data-mode="now" data-woanders="1">Ich bin woanders</button>`);
   const pulse = AN_PULSE && AN_PULSE.id === t.id && Date.now() - AN_PULSE.at < 4e3;
   return `<section class="ansage an-${tone}${pulse ? " an-pulse" : ""}" aria-live="polite">
     <span class="an-pill">${esc(pill)}</span>
