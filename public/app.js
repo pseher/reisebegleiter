@@ -3314,7 +3314,11 @@ function connList(list) {
   if (!list.length) return `<p class="muted">Keine Verbindung gefunden.</p><button class="btn sec" id="otherTime">Andere Zeit wählen</button>`;
   const own = W?.editId ? W.minT : MINT, R = W?.editId && W.ref, K = keepInfo(), ph = keepPhase();
   const same = (a, b) => String(a || "").replace(/\s/g, "").toUpperCase() === String(b || "").replace(/\s/g, "").toUpperCase();
-  return `${W?.connsCut ? `<p class="small muted" style="margin:4px 2px 8px">${W.connsCut === 1 ? "1 Verbindung fällt" : `${W.connsCut} Verbindungen fallen`} laut Live-Daten aus – nicht angezeigt.</p>` : ""}<ul class="list">${list.map((c, i) => {
+  // Ausgefallene nur auf Wunsch zeigen – durchgestrichen, nicht wählbar (Peter 17.12.: prüfen können, ob da wirklich etwas ausfällt)
+  const cutList = W?.connsCut ? `<p class="small muted" style="margin:4px 2px 8px">${W.connsCut === 1 ? "1 Verbindung fällt" : `${W.connsCut} Verbindungen fallen`} laut Live-Daten aus – ${W.showCut ? `<button class="link small" data-showcut>ausblenden</button>` : `nicht angezeigt. <button class="link small" data-showcut>Trotzdem zeigen</button>`}</p>
+    ${W.showCut ? `<ul class="list cut-list">${W.connsCutList.map(x => { const l0 = x.legs[0], z = x.legs[x.legs.length - 1], bad = x.legs.find(l => l.cancelled) || l0;
+      return `<li class="small muted"><s>${hm(l0.from.plan)} → ${hm(z.to.plan)} · ${x.legs.map(l => esc(nice(l))).join(" › ")}</s> – ${esc(nice(bad))} ab ${esc(cleanStop(bad.from?.name || ""))} fällt aus</li>`; }).join("")}</ul>` : ""}` : "";
+  return `${cutList}<ul class="list">${list.map((c, i) => {
     // Überall Fahrplanzeiten (wie bei „Passt das so?“ und in der Fahrt) – Verspätungen stehen extra darunter
     const L = c.legs, first = L[0], lastL = L[L.length - 1], dep = first.from.plan;
     const late = Math.round((Date.parse(first.from.rt || c.dep || first.from.plan) - Date.parse(first.from.plan)) / MIN), arrLate = Math.round((Date.parse(lastL.to.rt || lastL.to.plan) - Date.parse(lastL.to.plan)) / MIN);
@@ -3723,7 +3727,7 @@ function renderWizard() {
         else if (ph === "post") { const k = s => String(s || "").replace(/\s/g, "").toUpperCase(), sit = x => k(x.legs[0].label) === k(K.last.label);
           c = c.filter(x => sit(x) || Date.parse(x.legs[0].from.plan) >= K.earliest - MIN).sort((a, b) => (sit(b) - sit(a)) || (Date.parse(a.legs[0].from.plan) - Date.parse(b.legs[0].from.plan))); }   // im festen Zug sitzen bleiben zuerst, sonst erst nach Ankunft + Umstiegszeit
         // laut Live-Daten ausgefallen (Server hat geprüft): gar nicht erst anbieten – nur kurz sagen, dass es sie gab
-        W.connsCut = c.filter(x => x.cancelled).length; c = c.filter(x => !x.cancelled);
+        W.connsCutList = c.filter(x => x.cancelled); W.connsCut = W.connsCutList.length; W.showCut = false; c = c.filter(x => !x.cancelled);
         W.conns = W.fav ? [...c.filter(x => sameTrains(x, W.fav)), ...c.filter(x => !sameTrains(x, W.fav))] : c; W.error = ""; W.connErr = false; }).catch(e => { W.conns = []; W.connErr = true; W.error = e.message; }).then(render);
     const ec = document.getElementById("earlierC");
     if (ec && ph === "pre") ec.onclick = () => { const a = Math.min(...W.conns.map(c => Date.parse(c.legs[c.legs.length - 1].to.plan))), d = Math.min(...W.conns.map(c => Date.parse(c.legs[0].from.plan)));
@@ -3742,6 +3746,7 @@ function renderWizard() {
       W.arrAfter = a; W.when = a + 60 * MIN; W.conns = null; render(); };   // Ankunft bis: die nächsten, die später ankommen
     else if (lc) lc.onclick = () => { W.when = Date.parse(W.conns[W.conns.length - 1].legs[0].from.plan) + MIN; W.conns = null; render(); };
     $app.querySelectorAll("[data-c]").forEach(b => b.onclick = () => pickConnection(W.conns[+b.dataset.c]));
+    $app.querySelector("[data-showcut]")?.addEventListener("click", () => { W.showCut = !W.showCut; render(); });
     document.getElementById("otherTime")?.addEventListener("click", () => { W.step = "route"; W.conns = null; render(); });
     document.getElementById("chgRoute")?.addEventListener("click", () => { W.step = "route"; W.conns = null; W.legs = W.legs || []; render(); scrollTo(0, 0); });
     const reset = () => { W.arrBy = null; W.depMax = null; W.depMin = null; W.postWhen = null; W.preDone = false; W.preLegs = null; W.postLegs = null; W.conns = null; };

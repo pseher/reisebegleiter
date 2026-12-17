@@ -1135,3 +1135,6 @@ button.cm-row { cursor: pointer; }
 .btn.sticky-done { position: sticky; bottom: 12px; z-index: 5; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
 
 .check-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: -4px 4px 12px; }
+
+.cut-list { margin: 0 0 10px; padding: 0 4px; list-style: none; }
+.cut-list li { padding: 4px 0; }

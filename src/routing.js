@@ -42,9 +42,9 @@ async function motis(env, params) {
   motisPaused();
   for (const v of VER.plan ? [VER.plan] : ["v6", "v5", "v4"]) {
     count("motis"); count("mt_plan"); const r = await transitFetch(env, `/api/${v}/plan?${qs}`);
-    if (!r) { count("err_motis"); throw new Error("Verbindungssuche nicht erreichbar"); }
+    if (!r) { count("err_motis"); count("err_motis_net"); throw new Error("Verbindungssuche nicht erreichbar"); }
     if (r.status === 404 && !VER.plan) continue;
-    if (!r.ok) { count("err_motis"); motisBackoff(r.status); throw new Error(`Verbindungssuche: HTTP ${r.status}`); }
+    if (!r.ok) { count("err_motis"); count(r.status === 429 ? "err_motis_429" : r.status >= 500 ? "err_motis_5xx" : "err_motis_4xx"); motisBackoff(r.status); throw new Error(`Verbindungssuche: HTTP ${r.status}`); }
     VER.plan = v; return r.json();
   }
   throw new Error("Verbindungssuche nicht erreichbar");
@@ -139,7 +139,18 @@ export async function connections(env, from, to, timeMs, minT = 0, arriveBy = fa
     await bridgeWalks(env, l, mt).catch(e => console.log("Fußweg ersetzen:", e.message));
     return l;
   };
-  let list = await search(minT);
+  // Transitous antwortet nicht / Pause nach Fehlern (Peter 17.12.: „Da ist gerade etwas schiefgelaufen“): in Berlin/Brandenburg über den VBB suchen,
+  // sonst eine klare Meldung statt eines allgemeinen Fehlers
+  let list;
+  try { list = await search(minT); }
+  catch (e) {
+    const v = env.MOCK !== "1" && env.VBB_HAFAS_LIVE === "1" && !opts.noVbb
+      ? await hafasTrips(env, a, b, timeMs, minT, arriveBy).catch(x => (console.log("VBB-Ersatzsuche:", x.message), null)) : null;
+    const ok = (v || []).filter(c => !(opts.regional && isFVConn(c)) && !isFlixConn(c));
+    if (!ok.length) { count("search_down"); throw Object.assign(new Error("Die Verbindungssuche antwortet gerade nicht – in einer Minute bitte noch einmal."), { user: true }); }
+    count("vbb_fallback");
+    return ok.sort((x, y) => Date.parse(x.legs[0].from.plan) - Date.parse(y.legs[0].from.plan)).slice(0, 8);
+  }
   // Start direkt am Bahnhof, aber der Planer rechnet einen langen Umweg dorthin (z. B. 110 m Luftlinie → 766 m / 11 Min.):
   // Gehzeit über die Luftlinie schätzen und Züge nachsuchen, die damit noch zu schaffen sind
   if (!arriveBy) {
