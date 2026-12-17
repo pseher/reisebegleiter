@@ -611,6 +611,12 @@ async function api(req, env, url) {
     const list = await connections(env, from, to, t, +url.searchParams.get("min") || 0, url.searchParams.get("arrive") === "1", { regional, flix: true })   // Flixtrain markiert mitliefern – die App blendet sie aus und gibt nur einen Hinweis, wenn sie besser wären
       .catch(e => { if (!regional) throw e; return connections(env, from, to, t, +url.searchParams.get("min") || 0, url.searchParams.get("arrive") === "1", { regional: true, noModes: true, flix: true }); });
     await liveCheck(env, list);
+    // Suche „ab jetzt“: was laut Live-Stand schon weg ist, nicht anbieten (Thomas 17.12. ab Landsberger Allee: Verbindung „in der Vergangenheit“).
+    // Eine bewusst frühere Uhrzeit (z. B. nachträglich eintragen, du sitzt schon drin) bleibt ungefiltert.
+    if (url.searchParams.get("arrive") !== "1" && t >= Date.now() - 2 * MIN) {
+      const gone = c => Date.parse(c.legs[0].from.rt || c.legs[0].from.plan) - (c.walkStart || 0) * MIN < Date.now() - MIN;
+      for (let i = list.length - 1; i >= 0; i--) if (gone(list[i])) list.splice(i, 1);
+    }
     // fast alles fällt laut Live-Daten aus (z. B. Strecke gesperrt): gezielt ohne die betroffene Linie weitersuchen
     const okN = list.filter(c => !c.cancelled && !c.flix).length, cutL = list.flatMap(c => c.legs).find(l => l.cancelled);
     if (okN < 2 && cutL) {

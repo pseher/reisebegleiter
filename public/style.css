@@ -1130,3 +1130,6 @@ button.cm-row { cursor: pointer; }
 /* „Hier steige ich aus“: kommende Halte antippbar */
 .legstops li.ls-out { cursor: pointer; border-radius: 6px; }
 .legstops li.ls-out:hover, .legstops li.ls-out:focus-visible { background: var(--soft, rgba(0,0,0,.05)); outline: none; }
+
+/* „Passt das so?“: Anlegen-Knopf bleibt unten sichtbar, auch bei langen Fahrten (Thomas 17.12.) */
+.btn.sticky-done { position: sticky; bottom: 12px; z-index: 5; box-shadow: 0 6px 18px rgba(0,0,0,.18); }

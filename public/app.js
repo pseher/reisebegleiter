@@ -3071,14 +3071,18 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
     function near() {
       if (!navigator.geolocation) return alert("Dein Gerät gibt keinen Standort heraus.");
       body.innerHTML = `<div class="spinner"></div>`;
-      navigator.geolocation.getCurrentPosition(async pos => {
+      near.pos = async pos => {
         try {
           const arr = [{ eva: "", name: "Mein Standort", area: "genau hier", lat: pos.coords.latitude, lon: pos.coords.longitude, stop: true, dist: 0, here: true },
             ...await api(`/api/stations/near?lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`)];
           list(arr, st => (st.here ? "genau hier – mit Fußweg zur nächsten Haltestelle" : `ca. ${st.dist < 1000 ? `${Math.round(st.dist / 10) * 10} m` : `${(st.dist / 1000).toFixed(1).replace(".", ",")} km`} entfernt`));
         } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
-      }, err => { home(); alert(err.code === 1 ? "Ohne Erlaubnis für den Standort geht das nicht. Du kannst sie in den Browser-Einstellungen erteilen." : "Standort gerade nicht verfügbar."); },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+      };
+      navigator.geolocation.getCurrentPosition(near.pos, err => {
+        // Im fahrenden Zug klappt die genaue Ortung oft nicht rechtzeitig (Thomas 17.12.: „Mein Standort als Start geht noch nicht“) – dann grob noch einmal
+        if (err.code !== 1 && !near.retry) { near.retry = true; return navigator.geolocation.getCurrentPosition(p => { near.retry = false; near.pos(p); }, e2 => { near.retry = false; home(); alert("Standort gerade nicht verfügbar. Such die Haltestelle bitte über das Suchfeld."); }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60000 }); }
+        home(); alert(err.code === 1 ? "Ohne Erlaubnis für den Standort geht das nicht. Erlaube ihn für umstiegsheld.de in den Einstellungen deines Browsers (bei Brave: Schild-Symbol bzw. Website-Einstellungen)." : "Standort gerade nicht verfügbar. Such die Haltestelle bitte über das Suchfeld."); },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
     }
     let tm = null, seq = 0;
     if (q) q.oninput = () => { clearTimeout(tm); const v = q.value.trim(); if (v.length < 2) return home();
@@ -3799,7 +3803,7 @@ function renderWizard() {
       ${W.legs.some(l => l.walkAlt) ? `<p class="small muted">${ic("walk", "i-in")} ${W.legs.filter(l => l.walkAlt).map(l => `${esc(nice(l))} bis ${esc(cleanStop(l.to.name))}: geht auch zu Fuß, ca. ${l.walkAlt} Min.`).join(" · ")}</p>` : ""}
       ${W.legs.some(l => l.kept) ? `<p class="small muted">${W.legs.filter(l => l.kept).map(l => esc(nice(l))).join(", ")}: wie bisher</p>` : ""}
       ${repeatBlock()}${pushTick()}
-      <button class="btn" id="done">${W.editId ? "Fahrt so ändern" : W.multi || (W.legs.some(isFVc) && !W.quick) ? "Weiter" : W.reg ? "Regelmäßig anlegen" : "Fahrt anlegen"}</button>
+      <button class="btn sticky-done" id="done">${W.editId ? "Fahrt so ändern" : W.multi || (W.legs.some(isFVc) && !W.quick) ? "Weiter" : W.reg ? "Regelmäßig anlegen" : "Fahrt anlegen"}</button>
       ${W.mode !== "train" ? "" : `<button class="btn sec" id="more">Umstieg in ${esc(W.legs[n - 1].to.name)} hinzufügen</button>`}
       ${W.mode === "import" ? `<button class="btn quiet" id="undo">Nicht anlegen</button>` : W.mode === "route" ? `<button class="btn quiet" id="undo">Andere Verbindung wählen</button>` : `<button class="btn quiet" id="undo">Letzte Teilstrecke entfernen</button>`}${back}`;
     // Pendler: „einmal oder regelmäßig“ und Mitteilungen direkt hier – kein eigener Schritt mehr
