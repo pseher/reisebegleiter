@@ -1005,6 +1005,7 @@ div.ch-b { cursor: default; }
 .demo-tag { font-size: 0.75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--lost); }
 .demo-alert.ok .demo-tag { color: var(--ok); }
 .demo-pb { display: flex; gap: 6px; align-items: flex-start; }
+.demo-tap { margin: 8px 0 0; font-size: 0.9rem; color: var(--muted); font-style: italic; }
 .demo-btn { display: inline-block; margin-top: 6px; padding: 6px 14px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; font-size: 0.9rem; }
 .demo-push { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 0.95rem; }
 

@@ -207,7 +207,7 @@ async function loadTrips() {
 }
 function schedule() {
   clearTimeout(timer);
-  timer = setTimeout(async () => { if (document.visibilityState === "visible") syncFavs(true).catch(() => {}); if (view === "home" && document.visibilityState === "visible") { await loadTrips().catch(() => {}); render(); } schedule(); }, 60e3);
+  timer = setTimeout(async () => { if (document.visibilityState === "visible") syncFavs(true).catch(() => {}); if (view === "home" && document.visibilityState === "visible") { await loadTrips().catch(() => {}); render(); } schedule(); }, Math.max(5e3, 60e3 - (Date.now() % 60e3) + 300));   // zur vollen Minute – sonst hinkt „in N Min.“ bis zu einer Minute hinterher
 }
 document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState !== "visible") return;
@@ -439,11 +439,11 @@ function renderList(active) {
       <ol class="small" style="margin:0 0 10px;padding-left:20px"><li>Hier: Einstellungen → „Gerät hinzufügen“ → Code anzeigen.</li><li>umstiegsheld.de öffnen → Einstellungen → „Code eingeben“.</li><li>Dort Mitteilungen erlauben und die App neu zum Startbildschirm hinzufügen.</li></ol>
       <div class="row"><button class="btn sec small-btn" data-go="settings">Code anzeigen</button><a class="btn small-btn" href="https://umstiegsheld.de/" target="_blank" rel="noopener">umstiegsheld.de öffnen</a></div></section>` : "";
   $app.innerHTML = `${flashBox()}${moved}
-    ${fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>
-      <ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>${demoCard()}` : ""}
+    ${fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>` : ""}
     ${nowShown.map((t, i) => jetztCard(t, i > 0 || nowList.length > 1)).join("")}
     ${nowList.length > 3 ? `<button class="link small now-more" data-nowmore>${NOW_MORE ? "Weniger zeigen" : `+ ${nowList.length - 3} weitere jetzt`}</button>` : ""}
     ${tiles(cur, nowShown)}
+    ${fresh ? `<ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>${demoCard()}` : ""}
     ${justDone.length ? `<div class="sec-row"><span>Gerade angekommen</span></div><ul class="trips compact">${justDone.map(row).join("")}</ul>` : ""}
     ${justDone.map(x => fbTripCard(x.t)).find(Boolean) || ""}
     ${!nowList.length && !justDone.some(x => x.t.helped) ? fbTopCard() : ""}
@@ -1216,9 +1216,10 @@ function comingBox(t) {
   if (rows.length < 2) return "";
   // Läuft alles (grün): nur zeigen, wenn vor deiner Bahn eine passende fährt – und dann nur die passenden (kein „passt nicht“-Rauschen)
   if (t.status === "OK" && t.next?.kind !== "lost") {
-    const mi = rows.findIndex(r => r.mine);
-    if (!(mi > 0 && rows.slice(0, mi).some(r => r.ok))) return "";
-    rows = rows.filter(r => r.ok || r.mine);
+    // … und nur, wenn sie wirklich etwas bringt: mindestens 3 Min. früher am Ziel (Mara-Test: zwei ✓-Busse ohne Vorteil verwirrten)
+    const mi = rows.findIndex(r => r.mine), mineArr = Date.parse(rows[mi]?.arr), gain = r => r.ok && !r.mine && Date.parse(r.arr) <= mineArr - 3 * MIN;
+    if (!(mi > 0 && rows.slice(0, mi).some(gain))) return "";
+    rows = rows.filter(r => gain(r) || r.mine);
   }
   return `<div class="coming"><p class="cm-h">Was gerade kommt</p>${rows.map(r => {
     const right = r.mine ? `<span class="cm-ok">✓ dein Plan</span>` : r.ok ? `<span class="cm-ok">✓ ${r.via ? `${esc(cleanStop(r.via.name))} ${hm(r.via.at)}` : `an ${hm(r.arr)}`}${r.idx != null ? " ›" : ""}</span>` : r.tight ? `<span class="cm-no">knapp</span>` : `<span class="cm-no">passt nicht</span>`;
@@ -1245,6 +1246,8 @@ const anIn = iso => { const m = Math.round((Date.parse(iso) - Date.now()) / MIN)
 const anDelay = d => (d >= 2 ? ` <span class="${dCls(d)}">+${d}</span>` : "");
 // Woanders (Standort weit weg von der Strecke): Weg ab hier als Ansage, ein Tipp übernimmt ihn
 // Satzende ohne doppelten Punkt („Yorckstr..“)
+// „Nicht ausgestiegen?“ nicht fragen, wenn der Standort (falls erlaubt) zeigt, dass du am Umstieg bist (Mara-Test)
+function overOk(t, pk) { primePos(2 * MIN, () => { if (openId === t.id) render(); }); return nearPos(t.legs[pk].arr) || nearPos(t.legs[pk + 1]?.dep); }
 function dot(x) { return /[.!?]$/.test(String(x)) ? String(x) : `${x}.`; }
 function offCard(t) {
   const o = (t.here?.list || []).map((a, i) => ({ a, i })).find(x => x.a.kind !== "asplanned" && !infeasible(x.a) && x.a.legs?.length);
@@ -1361,12 +1364,12 @@ function ansageCard(t) {
     const alt2 = sw2 ? `${femLineC(nl2) ? "die" : "den"} ${esc(nice(nl2))} um ${hm(sw2.dep)}${pl2 ? `, ${esc(pl2)}` : ""}` : "";
     extra += `<p class="an-note">${lost ? `Anschluss in ${esc(cleanStop(x.at))} klappt wohl nicht${alt2 ? ` – dann nimmst du einfach ${alt2}` : ""}.` : `Umstieg in ${esc(cleanStop(x.at))} wird knapp (${Math.round(x.gap)} Min.).${alt2 ? ` Klappt's nicht: ${alt2}.` : ""}`}</p>`; }
   const since = n.depAt ? Date.now() - Date.parse(n.depAt) : -1;
-  // Ausstieg verpasst? Bis 6 Min. nach der Ankunft am Umstieg: Weg ab dem nächsten Halt dieses Zugs (ohne Standort)
+  // Ausstieg verpasst? Bis 4 Min. nach der Ankunft am Umstieg: Weg ab dem nächsten Halt dieses Zugs (ohne Standort)
   const pk = n.kind === "change" && n.i > 0 ? n.i - 1 : n.kind === "ride-change" ? n.i : -1, pv = pk >= 0 ? t.legs[pk] : null, sinceArr = pv ? Date.now() - Date.parse(pv.arr.rt) : -1;
   // Höchstens zwei Links (Mara-Test: vier waren zu viel) – zeitkritische zuerst; „Zurück“ nur, wenn der alte Plan noch erreichbar ist (prüft der Server)
   const links = [
     (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN ? `<button class="link small" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen?</button>` : "",
-    pv && sinceArr >= 0 && sinceArr <= 6 * MIN ? `<button class="link small" data-overshot="${t.id}|${pk}">Nicht ausgestiegen?</button>` : "",
+    pv && sinceArr >= 0 && sinceArr <= 4 * MIN && !overOk(t, pk) ? `<button class="link small" data-overshot="${t.id}|${pk}">Nicht ausgestiegen?</button>` : "",
     t.canUndo ? `<button class="link small" data-undo="${t.id}">Zurück zum alten Plan</button>` : t.canFirst ? `<button class="link small" data-undo="${t.id}" data-first="1">Zurück zum alten Plan</button>` : "",
     tone === "watch" || tone === "new" ? `<button class="link small" data-optopen="${t.id}">Andere Wege</button>` : "",
   ].filter(Boolean).slice(0, 2);
@@ -1942,7 +1945,7 @@ function previewTrip(legs) {
 const PAST_OPEN = new Set();
 function timeline(t) {
   // Fahrtverlauf als Kette: senkrechte Linie, Kreis je Halt, gepunktet beim Umsteigen; Planzeit + kleine Abweichung, Gleis rechts
-  const rows = [], pastRows = new Set(), pl = (l, p) => (p ? esc(platWord(l, p).replace(/^Gleis /, "Gl. ")) : "");
+  const rows = [], pastRows = new Set(), pl = (l, p) => (p ? esc(platWord(l, p)) : "");
   const tm = (x, c) => c ? `<span class="late">${x.endsAt ? "entfällt" : "fällt aus"}</span><s class="muted small">${hm(x.plan)}</s>` : `${hm(x.plan)}${x.delay ? `<small>${dTag(x.delay).trim()}</small>` : ""}`;
   const stop = (l, x, name, cls, c) => `<li class="ch-stop ${cls}"><span class="ch-t">${tm(x, c)}</span><span class="ch-r"><i></i></span><span class="ch-n">${esc(cleanStop(name)).replace(/\//g, "/<wbr>")}</span><span class="ch-p">${pl(l, x.platform)}</span></li>`;
   t.legs.forEach((l, i) => {
@@ -4093,7 +4096,7 @@ function demoCard() {
     <div class="demo-alert"><span class="demo-tag">Anschluss klappt nicht</span>
       <p><b>${DEMO.late}</b> – dein Bus 248 in ${DEMO.at} ist dann weg.</p>
       <p class="demo-pb">${ic("swap", "i-in")} <span><b>Plan B:</b> ${DEMO.nb} · an ${DEMO.nArr}</span></p>
-      <span class="demo-btn" aria-hidden="true">Die nehme ich</span></div>
+      <p class="demo-tap">Ein Tipp auf „Die nehme ich“ – und alle Anschlüsse danach passen wieder.</p></div>
     <p class="small muted" style="margin:8px 0 10px">Das schickt dir Umstiegsheld von selbst aufs Handy – du musst nicht nachschauen.</p>
     <button class="btn sec" data-demo>▶ Ausprobieren (30 Sek.)</button></section>`;
 }
