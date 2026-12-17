@@ -1253,6 +1253,26 @@ const isSameWay = (t, k, a) => { const rest = t.legs.slice(k + 1);
   return !!a && rest.length > 0 && a.from === k && !a.reach && a.until == null && a.kind !== "stay" && (a.legs || []).length === rest.length
     && a.legs.every((l, j) => lineK(l.label) === lineK(rest[j].label)) && sameStation(a.legs[0].from?.name || "", rest[0].dep.name)
     && !a.legs.some(l => l.cancelled) && a.watch?.ok !== false && !infeasible(a) && Date.parse(a.depPlan || a.dep) > Date.parse(rest[0].dep.plan); };
+// Der ruhigste Ausweg für einen knappen Umstieg: machbar, nicht wackelig, genug Zeit zum Umsteigen; derselbe Zug (nur anders umsteigen)
+// und derselbe Weg später kommen vor fremden Wegen, sonst zählt die Ankunft
+function calmAlt(t, k) {
+  const tr = t.transfers?.[k]; if (!tr) return null;
+  const need = Math.max(ownMin(), 3);
+  const ok = (tr.alt || []).filter(a => !infeasible(a) && a.kind !== "asplanned" && !shakyOf(a) && (gapOf(a) ?? 99) >= need && (a.legs?.length || 0) >= 1);
+  const v = a => Date.parse(a.arr || a.dep) - (sameTrainAlt(t, a) ? 3 * MIN : 0) - (isSameWay(t, k, a) ? 1 * MIN : 0);
+  return ok.sort((x, y) => v(x) - v(y))[0] || null;
+}
+// „Klappt's nicht: …“ – der ruhigste Ausweg in einem Satz
+function calmText(t, k) {
+  const a = calmAlt(t, k); if (!a) return "";
+  const nl = t.legs[k + 1], st = sameTrainAlt(t, a), d = Math.round((Date.parse(a.arr || a.dep) - Date.parse(t.plan.arr)) / MIN);
+  const later = d >= 2 ? ` – ${d} Min. später da` : "";
+  if (st) return `einfach ${femLineC(t.legs[st.i]) ? "in der" : "im"} ${esc(st.label)} bis ${esc(cleanStop(st.at))} bleiben, dort ${esc(nice(a.legs[1]))}${later}`;
+  if (isSameWay(t, k, a)) { const pl = a.depPl || a.legs?.[0]?.from?.track || "";
+    const same = pl && nl?.dep?.platform && String(pl).trim() === String(nl.dep.platform).trim();
+    return `${femLineC(nl) ? "die" : "den"} ${esc(nice(nl))} um ${hm(a.dep)}${pl ? `, ${same ? (isStreet(nl) ? "gleicher Steig" : "gleiches Gleis") : esc(platWord(nl, pl))}` : ""}${later}`; }
+  return `${esc(nice(a.legs[0]))} um ${hm(a.dep)} ab ${esc(cleanStop(a.legs[0].from?.name || a.at))}${later}`;
+}
 function sameWayAlt(t, k) {
   const tr = t.transfers?.[k];
   if (!tr) return null;
@@ -1369,18 +1389,13 @@ function ansageCard(t) {
       then = `${trainTag(nl, nl.dir)} · <b>${hm(th.at)}</b>${anDelay(th.delay || 0)}${th.platform ? ` · ${esc(platWord(nl, th.platform))}` : ""}${samePl ? " (gleiches Gleis)" : ""}${walkTo}`
         + ` · <span class="${late ? "warn-t" : ""}">${late ? "nur " : ""}${gap} Min. Zeit</span>`;
       if (t.auto && t.auto.k === n.i) extra = `<p class="an-note">statt ${esc(t.auto.was)}</p>`;
-      if (late && sw) {
-        const d = Math.round((Date.parse(sw.arr) - Date.parse(t.plan.arr)) / MIN), pl = sw.depPl || sw.legs[0].from?.track || "";
-        const samePl2 = pl && th.platform && String(pl).trim() === String(th.platform).trim();
-        extra = `<p class="an-note">Klappt's nicht: ${hm(sw.dep)}${pl ? `, ${samePl2 ? (isStreet(nl) ? "gleicher Steig" : "gleiches Gleis") : esc(platWord(nl, pl))}` : ""}${d >= 2 ? ` – ${d} Min. später da` : ""}.</p>`;
-      }
+      if (late) { const c = calmText(t, n.i); if (c) extra = `<p class="an-note">Klappt's nicht: ${c}.</p>`; }
     }
   }
   // Ein späterer Umstieg wird knapp: ein Satz, was dann passiert (statt nur „Knapp“ ohne Erklärung)
   const dsFrom = n.kind === "ride-change" ? n.i + 1 : n.i, dk = (t.transfers || []).findIndex((x, k) => k >= dsFrom && x.status !== "DONE" && x.status !== "OK");
-  if (dk >= 0 && n.kind !== "ride-arrive") { const x = t.transfers[dk], sw2 = sameWayAlt(t, dk), nl2 = t.legs[dk + 1], lost = x.status === "LOST" || x.gap < 0;
-    const pl2 = sw2?.depPl ? (x.depPl && String(sw2.depPl) === String(x.depPl) ? (isStreet(nl2) ? "gleicher Steig" : "gleiches Gleis") : platWord(nl2, sw2.depPl)) : "";
-    const alt2 = sw2 ? `${femLineC(nl2) ? "die" : "den"} ${esc(nice(nl2))} um ${hm(sw2.dep)}${pl2 ? `, ${esc(pl2)}` : ""}` : "";
+  if (dk >= 0 && n.kind !== "ride-arrive") { const x = t.transfers[dk], nl2 = t.legs[dk + 1], lost = x.status === "LOST" || x.gap < 0;
+    const alt2 = calmText(t, dk);
     extra += `<p class="an-note">${lost ? `Anschluss in ${esc(cleanStop(x.at))} klappt wohl nicht${alt2 ? ` – dann nimmst du einfach ${alt2}` : ""}.` : `Umstieg in ${esc(cleanStop(x.at))} wird knapp (${Math.round(x.gap)} Min.).${alt2 ? ` Klappt's nicht: ${alt2}.` : ""}`}</p>`; }
   const since = n.depAt ? Date.now() - Date.parse(n.depAt) : -1;
   // Ausstieg verpasst? Bis 4 Min. nach der Ankunft am Umstieg: Weg ab dem nächsten Halt dieses Zugs (ohne Standort)
@@ -1443,7 +1458,7 @@ function planBCard(t) {
   const firstPlan = Date.parse(t.legs[0].dep.plan);
   // Titel = was du tust; die Wirkung steht in der Zeile darunter
   const nextFirst = Math.min(...(tr.alt || []).filter(x => x.kind === "next").map(x => Date.parse(x.dep)));
-  const tag = a => a.from === "start" && Date.parse(a.depPlan || a.dep) < firstPlan - MIN && a.kind !== "later" ? "Früher losfahren" : a.kind === "stay" || (a.legs?.length === 1 && a.label === curLeg.label) ? (a.from === "start" || t.phase === "before" ? `Mit ${esc(a.legs?.[0]?.label || a.label || curLeg.label)} direkt ans Ziel` : `Im ${esc(a.legs?.[0]?.label || a.label || curLeg.label)} sitzen bleiben`) : ({ safer: "Mehr Zeit zum Umsteigen", faster: "Schneller da", later: (a.legs?.length || 1) > 1 ? "Spätere Verbindung" : "Später, direkt ans Ziel", must: "Rechtzeitig zum festen Zug", rejoin: `Anders zu deinem ${esc(String(a.joinLabel || "Zug").split(" ")[0])}`, next: Date.parse(a.dep) > nextFirst + MIN ? `Später: ab ${hm(a.dep)}` : a.transfers ? "Nächste Möglichkeit" : `Ab ${esc(cleanStop(a.firstStop || a.legs?.[0]?.from?.name || a.at || ""))}: ${esc(nice(a.legs?.[0] || { label: a.label }))} direkt ans Ziel`.replace(/^Ab : /, "") }[a.kind] || "Andere Verbindung");
+  const tag = a => sameTrainAlt(t, a) ? `Gleicher Zug, in ${esc(cleanStop(sameTrainAlt(t, a).at))} umsteigen` : a.from === "start" && Date.parse(a.depPlan || a.dep) < firstPlan - MIN && a.kind !== "later" ? "Früher losfahren" : a.kind === "stay" || (a.legs?.length === 1 && a.label === curLeg.label) ? (a.from === "start" || t.phase === "before" ? `Mit ${esc(a.legs?.[0]?.label || a.label || curLeg.label)} direkt ans Ziel` : `Im ${esc(a.legs?.[0]?.label || a.label || curLeg.label)} sitzen bleiben`) : ({ safer: "Mehr Zeit zum Umsteigen", faster: "Schneller da", later: Date.parse(a.dep) <= firstPlan + MIN ? "Anders umsteigen" : (a.legs?.length || 1) > 1 ? "Spätere Verbindung" : "Später, direkt ans Ziel", must: "Rechtzeitig zum festen Zug", rejoin: `Anders zu deinem ${esc(String(a.joinLabel || "Zug").split(" ")[0])}`, next: Date.parse(a.dep) > nextFirst + MIN ? `Später: ab ${hm(a.dep)}` : a.transfers ? "Nächste Möglichkeit" : `Ab ${esc(cleanStop(a.firstStop || a.legs?.[0]?.from?.name || a.at || ""))}: ${esc(nice(a.legs?.[0] || { label: a.label }))} direkt ans Ziel`.replace(/^Ab : /, "") }[a.kind] || "Andere Verbindung");
   const rec = bestIdx(tr.alt, t.plan.dep);
   // Dein Plan: der knappste offene Umstieg mit Echtzeit
   const cur = t.transfers.filter(x => x.status !== "DONE").sort((a, b) => a.gap - b.gap)[0];
@@ -1454,10 +1469,13 @@ function planBCard(t) {
   const hide = dupAlts(tr.alt, rec);
   // Kandidaten: machbar, keine Doppelten; die empfohlene zuerst, dann früh am Ziel mit genug Zeit zum Umsteigen
   const better = a => betterAlt(a, tr, t);
-  const cand = tr.alt.map((a, ai) => ({ a, ai })).filter(x => !hide.has(x.ai) && !infeasible(x.a) && x.a.kind !== "asplanned" && better(x.a));
+  const cand0 = tr.alt.map((a, ai) => ({ a, ai })).filter(x => !hide.has(x.ai) && !infeasible(x.a) && x.a.kind !== "asplanned" && better(x.a));
+  // Gleicher erster Zug, nur später am Ziel: bringt nichts (Peter 17.12.: zweimal „S 2 → S 41“, einmal 10 Min. später)
+  const first = a => { const l = (a.legs || []).find(isRide); return l ? `${String(l.label).replace(/\s/g, "")}@${Date.parse(l.from?.plan)}` : ""; };
+  const cand = cand0.filter(x => x.ai === rec || !cand0.some(y => y !== x && first(y.a) && first(y.a) === first(x.a) && Date.parse(y.a.arr || y.a.dep) < Date.parse(x.a.arr || x.a.dep) - MIN && (y.a.legs?.length || 1) <= (x.a.legs?.length || 1)));
   const score = x => (x.ai === rec ? -1e15 : 0) + Date.parse(x.a.arr || x.a.dep) - Math.min(gapOf(x.a) ?? 15, 15) * MIN;
   cand.sort((x, y) => score(x) - score(y));
-  const all = PB_ALL === t.id, top = all ? cand : cand.slice(0, 3);
+  const all = PB_ALL === t.id, top = all ? cand : cand.slice(0, 2);   // höchstens zwei – die beste zuerst
   const pg = tr.gap != null ? Math.round(tr.gap) : null;
   // Warum diese Möglichkeit eher klappt als dein Plan – höchstens drei kurze Gründe
   const whyOf = a => { const out = [], n = Math.max(0, (a.legs?.length || 1) - 1), g = gapOf(a), w = a.watch;
@@ -1465,25 +1483,25 @@ function planBCard(t) {
     if (!n && !a.reach) out.push({ ok: 1, t: a.walkEnd ? `Ohne Umstieg – danach ${a.walkEnd} Min. zu Fuß` : lost ? "Ohne Umstieg – direkt ans Ziel" : "Ohne Umstieg – kein Anschluss, der platzen kann" });
     else if (g != null) out.push(g < Math.max(need, 3) ? { bad: 1, t: `Umstieg auch knapp: ${g} Min.` }
       : { ok: 1, t: `${g} Min. zum Umsteigen${!lost && pg != null && g > pg ? ` statt ${pg < 0 ? "zu spät" : `nur ${pg} Min.`}` : ""}` });
-    if (w?.cancelled) out.push({ bad: 1, t: "Fällt aus" });
-    else if (w?.live && w.ok && !w.legs?.some(l => l.delay >= 1)) out.push({ ok: 1, t: "Live geprüft: pünktlich" });
-    // gleiche Regel wie überall: bis +3 Min. neutral, ab +4 Min. Warnung
-    else if (w?.live && w.ok) { const dl = Math.max(0, ...(w.legs || []).map(l => l.delay || 0)); out.push({ [dl >= 4 ? "bad" : "muted"]: 1, t: n ? `Live: +${dl} Min., Umstieg passt trotzdem` : `Live: +${dl} Min.` }); }
-    else out.push({ muted: 1, t: "Nur Fahrplan – noch ohne Live-Daten" });
-    if (zbOn && a.zb) out.push({ bad: 1, t: "Sparpreis gilt hier evtl. nicht" });
-    return out.slice(0, 3); };
+    // Nur was zählt (Peter 17.12.): eine Zeile – ein Problem geht vor dem Grund; keine Füllzeilen zu Live-Daten
+    const sh = shakyOf(a);
+    if (w?.cancelled) out.unshift({ bad: 1, t: "Fällt aus" });
+    else if (sh) out.unshift({ bad: 1, t: `${esc(sh.label)} ist ${sh.d} Min. zu spät – kann sich ändern` });
+    const one = [out.find(o => o.bad) || out[0]].filter(Boolean);
+    if (zbOn && a.zb) one.push({ bad: 1, t: "Sparpreis gilt hier evtl. nicht" });
+    return one; };
   const ref = Date.parse(lost ? t.planArr || t.plan.arr : t.plan.arr);
   const arrNote = a => { const d = Math.round((Date.parse(a.arr || a.dep) - ref) / MIN);
     return Math.abs(d) < 2 ? "gleich am Ziel" : d < 0 ? `<b class="ok-t">${fmtSpan(-d)} früher am Ziel</b>` : `${fmtSpan(d)} später${lost ? " als geplant" : ""}`; };
   const rows = top.map(({ a, ai }) => { const id = `${t.id}:${k}:${ai}`, isOpen = openCmp === id, r = ai === rec;
-    return `<div class="pb-alt${r ? " is-rec" : ""}"><div class="pa-h"><b>${tag(a)}</b>${recTag(r)}</div>
+    return `<div class="pb-alt${r ? " is-rec" : ""}"><div class="pa-h"><b>${tag(a)}</b>${recTag(r, a)}</div>
       <div class="pa-lines">${altLines(a)}</div>
       <div class="pa-t">ab <b>${hm(a.dep)}</b>${a.from === "start" ? "" : ` ${esc(cleanStop(a.at))}`}${a.depPl ? ` <span class="muted">(${esc(platWord(a.legs?.[0] || {}, a.depPl))})</span>` : ""} → an <b>${esc(dayPre(a.arr || a.dep))}${hm(a.arr || a.dep)}</b> <span class="muted">· ${arrNote(a)}</span></div>
       <ul class="pa-why">${whyOf(a).map(w => `<li class="${w.bad ? "bad" : w.muted ? "mut" : "ok"}">${w.t}</li>`).join("")}</ul>
       <div class="pa-act"><button class="btn ${r ? "small-btn" : "sec mini"}" data-adopt="${t.id}|${k}|${ai}" data-zb="${a.zb !== false && a.zb ? "1" : ""}" data-adopt-text="${esc(`${tag(a)}: ab ${hm(a.dep)}, an ${hm(a.arr || a.dep)}\n${a.label}`)}">Diese nehmen</button>
         <button class="link small" data-cmp="${id}" aria-expanded="${isOpen}">${isOpen ? "Details ausblenden" : "Details zeigen"}</button></div>
       ${isOpen ? stepsHtml(altSteps(a)) : ""}</div>`; }).join("")
-    + (cand.length > 3 ? `<button class="link small pb-more" data-pball="${t.id}">${all ? "Weniger zeigen" : `${cand.length - 3} weitere Möglichkeit${cand.length - 3 > 1 ? "en" : ""}`}</button>` : "")
+    + (cand.length > 2 ? `<button class="link small pb-more" data-pball="${t.id}">${all ? "Weniger zeigen" : `${cand.length - 2} weitere Möglichkeit${cand.length - 2 > 1 ? "en" : ""}`}</button>` : "")
     || (calm ? `<p class="small" style="margin:0">Gerade ist keine davon besser als dein Plan. Ich prüfe weiter und melde mich, wenn es nicht mehr reicht.</p>`
       : `<p class="small" style="margin:0">Dein Plan ist gerade die beste Möglichkeit – keine andere Verbindung gibt dir mehr Zeit zum Umsteigen. Ich prüfe weiter und melde mich, wenn es nicht mehr reicht.</p>`);
   const zb = zbOn && tr.alt.some(a => a.zb !== false) ? `<p class="small zb-warn tile-note"><b>Sparpreis:</b> Wo „Sparpreis gilt hier evtl. nicht“ steht, fährst du mit einem anderen Fernzug. Das ist erst erlaubt, wenn die Zugbindung aufgehoben ist. Bus, S-/U-Bahn und Regionalzüge darfst du immer frei wählen.</p>` : "";
@@ -1569,19 +1587,37 @@ const infeasible = a => gone(a) || !!(a.watch && (a.watch.cancelled || !a.watch.
 const gapOf = a => a.watch?.minGap ?? a.minGap;
 // Sitzenbleiben/Durchfahren bekommt 5 Min. Vorsprung (kein Umsteigen, kein Rennen); viel früher losfahren zählt als Nachteil.
 // Gilt der Sparpreis bei keiner Möglichkeit, wird keine empfohlen.
+// Hängt eine Möglichkeit an einem Zug mit 10 Min. Verspätung oder mehr? Dann ist sie wackelig – holt er auf, ist der Anschluss weg (Peter 17.12.: S 41 +16)
+const SHAKY = 10;
+const isRide = l => !!l?.label && !/WALK|FOOT/i.test(l.mode || "");
+function shakyOf(a) {
+  const w = a?.watch?.legs || [];
+  let worst = null;
+  (a?.legs || []).forEach((l, i) => { if (!isRide(l)) return;
+    const d = w[i]?.live ? Math.max(w[i].delay || 0, w[i].arrDelay || 0) : Math.round((Date.parse(l.from?.rt || l.from?.plan) - Date.parse(l.from?.plan)) / MIN) || 0;
+    if (d >= SHAKY && (!worst || d > worst.d)) worst = { d, label: nice(l) }; });
+  return worst;
+}
+// Gleicher Zug wie in deinem Plan, nur woanders umsteigen (z. B. „in der S 2 bis Gesundbrunnen bleiben“)
+function sameTrainAlt(t, a) {
+  const f = a?.legs?.[0]; if (!f || (a.legs.length || 0) < 2) return null;
+  const i = t.legs.findIndex(l => String(l.label).replace(/\s/g, "") === String(f.label).replace(/\s/g, "") && Math.abs(Date.parse(l.dep.plan) - Date.parse(f.from?.plan)) <= MIN);
+  return i >= 0 && stKey(f.to?.name || "") !== stKey(t.legs[i].arr.name) ? { i, at: f.to.name, label: nice(t.legs[i]) } : null;
+}
 const bestIdx = (list, refDep) => {
   const ref = refDep ? Date.parse(refDep) : NaN;
   const pick = strict => { let b = -1, best = Infinity; (list || []).forEach((a, i) => { if (infeasible(a) || a.kind === "asplanned") return;
     const g = gapOf(a); if (CUR_ZB && a.zb) return; if (strict && g != null && g < Math.max(ownMin(), 3)) return;   // nicht empfehlen: Sparpreis gilt evtl. nicht / zu knapp
+    if (strict && shakyOf(a)) return;   // hängt an einem stark verspäteten Zug: nie „empfohlen“
     const early = Number.isFinite(ref) ? Math.max(0, (ref - Date.parse(a.dep)) / MIN - 10) : 0;
-    const v = Date.parse(a.arr || a.dep) - ((a.kind === "stay" || a.stayOn || a.stay) ? 5 * MIN : 0) + early * MIN;
+    const v = Date.parse(a.arr || a.dep) - ((a.kind === "stay" || a.stayOn || a.stay) ? 5 * MIN : 0) + early * MIN + (shakyOf(a) ? 15 * MIN : 0);
     if (v < best) { best = v; b = i; } }); return b; };
   const s = pick(true); return s >= 0 ? s : pick(false); };
 function takeBtn(data, a, rec, text) {
   if (infeasible(a)) return `<div class="small late" style="margin-top:6px">${gone(a) ? "Schon abgefahren" : "Geht so nicht mehr"} – nicht wählbar</div>`;
   return `<div class="row cmp-act"><button class="btn ${rec ? "" : "sec"} small-btn" data-adopt="${data}" data-zb="${a.zb ? "1" : ""}" data-adopt-text="${esc(text)}">Diese Verbindung nehmen</button></div>`;
 }
-const recTag = rec => (rec ? ` <span class="rec">empfohlen</span>` : "");
+const recTag = (rec, a) => (rec && !shakyOf(a) ? ` <span class="rec">empfohlen</span>` : "");
 const zbBadge = `<span class="badge warn">Sparpreis gilt hier evtl. nicht</span>`;
 // „Ab nächstem Halt“: wartest du gerade am Umstieg, ist es dieser Bahnhof, sonst der Ausstieg des aktuellen Zugs
 function nextStop(t) {
@@ -1674,8 +1710,11 @@ function optionsBlock(t) {
   if (!busy && OPT_OPEN !== t.id) return `<button class="planb-btn ${tone}" data-optopen="${t.id}"><span class="pb-ic">${ic("alt")}</span><span class="pb-tx"><b>Plan B</b><span>${nAlt && tone !== "calm" && st !== "LOST" ? `${sub.replace(" – Möglichkeiten ansehen", "")} · ${nAlt} ${nAlt > 1 ? "Möglichkeiten" : "Möglichkeit"} ansehen` : sub}</span></span><span class="chev">›</span></button>`;
   const body = t.missed != null ? hereCard(t) : t.sos || sosBusy === t.id ? sosCard(t) : t.here || hereBusy === t.id ? hereCard(t) : planBCard(t) + hereCard(t);
   // Frühestens los: Plan B schlägt nichts vor, das vorher abfährt (z. B. weil du bis dahin arbeitest)
-  const nb = t.phase === "before" && t.missed == null && !t.sos ? `<div class="pb-nb">${ic("clock")}<label for="nb-${t.id}">Frühestens los</label><input type="time" id="nb-${t.id}" data-nb="${t.id}" value="${t.notBefore ? hm(t.notBefore) : ""}">${t.notBefore ? `<button class="link" data-nb0="${t.id}">egal</button>` : `<span class="muted small">egal</span>`}</div>` : "";
-  return `<section class="planb-box ${tone}"><div class="pb-head"><b>Plan B</b><button class="card-x" data-pbclose="${t.id}" aria-label="Plan B schließen">✕</button></div>${nb}${body}</section>`;
+  const nb = t.phase === "before" && t.missed == null && !t.sos && (SELF_OPEN === t.id || t.notBefore) ? `<div class="pb-nb">${ic("clock")}<label for="nb-${t.id}">Frühestens los</label><input type="time" id="nb-${t.id}" data-nb="${t.id}" value="${t.notBefore ? hm(t.notBefore) : ""}">${t.notBefore ? `<button class="link" data-nb0="${t.id}">egal</button>` : `<span class="muted small">egal</span>`}</div>` : "";
+  // „Frühestens los“ gehört zum Selbst-Suchen (Peter 17.12.) – oben nur, wenn schon eine Zeit gesetzt ist
+  const selfAt = body.indexOf('<div class="k">Selbst suchen</div>');
+  const body2 = nb && selfAt >= 0 && !t.notBefore ? body.replace('<div class="k">Selbst suchen</div>', `<div class="k">Selbst suchen</div>${nb}`) : body;
+  return `<section class="planb-box ${tone}"><div class="pb-head"><b>Plan B</b><button class="card-x" data-pbclose="${t.id}" aria-label="Plan B schließen">✕</button></div>${body2 === body ? nb : ""}${body2}</section>`;
 }
 function sosButton(t) {
   if (!sosAvailable(t) || t.sos || sosBusy === t.id || t.missed != null) return "";
@@ -2113,10 +2152,12 @@ function renderTrip(t, many) {
   const noLive = t.legs.every(l => !l.dep.live && !l.arr.live);
   const sheet = sheetId === t.id;
   if (BLK?.id === t.id) return renderBlocks(t);   // Fahrt ändern als Bausteine
-  if (SCREEN_SIG.split("|")[3] !== String(t.id)) { OPT_OPEN = PB_WANT === t.id ? t.id : null; PB_WANT = null; PB_FULL = null; }   // neu in die Fahrt gekommen: Plan B zu – außer aus einer Meldung
+  let fromMsg = false;
+  if (SCREEN_SIG.split("|")[3] !== String(t.id)) { fromMsg = PB_WANT === t.id; OPT_OPEN = fromMsg ? t.id : null; PB_WANT = null; PB_FULL = null; }   // neu in die Fahrt gekommen: Plan B zu – außer aus einer Meldung
   const SK = stuckOf(t);     // „Heute nicht mehr“: ruhiger Bildschirm statt Alarm
   const hint = "";   // Hinweise zu App/Mitteilungen nur auf der Startseite – in der Fahrt stören sie
   const AN = SK || t.follow === true ? null : ansageCard(t);   // unterwegs: eine Ansage statt Status-Kasten + „Nächster Schritt“
+  if (fromMsg && AN) OPT_OPEN = null;   // aus einer Mitteilung: die Ansage nennt schon den Ausweg – Plan B bleibt zu (Peter 17.12.: „viel zu viele Informationen“)
   // Unterwegs: ein Vorschlag (bester Weg ab hier) statt Plan-B-Liste – von selbst nur bei einer echten Entscheidung (anderer Weg nötig)
   const AN_REC = AN && PB_FULL !== t.id && (OPT_OPEN === t.id || hereBusy === t.id || !/data-lostan/.test(AN)) && (OPT_OPEN === t.id || hereBusy === t.id || (() => { const r = recNow(t); return r && !sameWayAlt(t, r.k) && REC_HIDE[t.id] !== recKey(t, r); })()) ? bestCard(t) : "";
   const pbBusy = t.missed != null || t.sos || sosBusy === t.id || PB_FULL === t.id;   // volle Liste nur auf Wunsch bzw. in den eigenen Abläufen
