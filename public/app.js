@@ -661,6 +661,7 @@ function heroRec(t, SK = false) {
   if (t.status !== "LOST" || t.phase === "done") return "";
   const { a, data, list } = bestRec(t);
   const bc = bahnCheck(t);
+  if (bc?.cut) resolveForeign(t.legs).then(ok => ok && render());
   const bahnBtn = bc ? `<a class="btn sec small-btn bahn-check" href="${esc(bc.url)}" target="_blank" rel="noopener" data-bahncheck>Bei der Bahn gegenprüfen <span>ab ${esc(bc.from)} ${hm(bc.at)}${bc.cut ? ` · bis ${esc(bc.to)} (Ausland fehlt)` : ""}</span></a>` : "";
   if (!a) return bahnBtn ? `<div class="hero-rec"><div class="small">Ich finde gerade keine passende Möglichkeit und suche weiter.</div>${bahnBtn}</div>` : "";
   const zb = t.ticket === "spar" && !t.zbLifted && a.zb;
@@ -719,6 +720,7 @@ function stuckView(t, sk) {
   if (h) tiles.push(tile("🏠", `Fahrt abbrechen, zurück nach ${home}`, `ab ${hm(h.dep)} → ${home} an ${hm(h.arr)}`, `data-gohome="${t.id}"`));
   const none = ml && !tiles.length;
   const bc = bahnCheck(t);
+  if (bc?.cut) resolveForeign(t.legs).then(ok => ok && render());
   return `<section class="stuck">
     <h2>Heute kommst du nicht mehr nach ${dest}.</h2>
     <p>${k >= 0 ? `Dein Anschluss in ${at} klappt nicht, und heute fährt nichts Brauchbares mehr dorthin.` : "Heute fährt nichts Brauchbares mehr dorthin."}</p>
@@ -2228,6 +2230,7 @@ function renderTrip(t, many) {
       if (a === true) return window.open("https://www.flixtrain.de/", "_blank", "noopener");
       if (a !== "alt") return;
     }
+    await resolveForeign(t.legs);   // Ziel im Ausland: Bahnhofsnummer holen, damit bis dorthin übergeben wird
     const url = bahnUrl(t), x = bahnUrl.last;
     const show = n => cleanStop(n.replace(/, Berlin$/, ""));
     const ok = await ask(`Weiter zu bahn.de?\n\nDas wird übergeben:\nStart: ${show(x.from)}\nZiel: ${show(x.to)}\nAbfahrt: ${day(x.at)}, ${hm(x.at)}\n1 Person, 2. Klasse${t.legs.filter(isTrainLeg).length > 1 ? `\n\nWähle dort diese Züge: ${t.legs.filter(isTrainLeg).map(l => `${l.label} (${hm(l.dep.plan)})`).join(" → ")}` : ""}${x.cut ? `\n\nIns Ausland kann ich die Fahrt nur bis zum letzten deutschen Bahnhof übergeben. Die Strecke ${show(x.to)} → ${x.cut} ergänzt du bitte bei bahn.de oder buchst sie beim Bahnunternehmen im Ausland.` : ""}\n\nPrüfe bei der Bahn Reisende, Ermäßigung und Verbindung. Gebucht und bezahlt wird nur dort.`, { ok: "Zu bahn.de", alt: "Hab ich schon", cancel: "Abbrechen" });
@@ -4372,9 +4375,20 @@ const showBahn = t => t.phase === "before" && !t.follow && (t.legs.some(isFlixL)
 // Ziel für die Bahn-Übergabe: Ankunft des letzten Zugs an einem deutschen Bahnhof (Bahnhofsnummer 80…).
 // Ins Ausland findet die Bahn-Suche mit unseren Daten oft keine Verbindung – dann bis zum letzten deutschen Bahnhof übergeben.
 const deStop = s => /^80\d{5}$/.test(String(s?.eva || ""));
+// Bahnhof im Ausland ohne Nummer: einmal nachschlagen (Bahnhofsnummer über den VBB), dann geht die Übergabe bis dorthin (z. B. Wien Hbf)
+const FOREIGN = new Map();
+const foreignEva = s => (s && !s.eva ? FOREIGN.get(s.name) || "" : "");
+async function resolveForeign(legs) {
+  const trains = legs.filter(isTrainLeg), last = trains[trains.length - 1]; const s = last?.arr;
+  if (!s || s.eva || FOREIGN.has(s.name)) return false;
+  FOREIGN.set(s.name, "");
+  try { const r = await api(`/api/ibnr?name=${encodeURIComponent(cleanStop(s.name))}${s.lat != null ? `&lat=${s.lat}&lon=${s.lon}` : ""}`); if (r?.eva) { FOREIGN.set(s.name, r.eva); return true; } } catch {}
+  return false;
+}
 function bahnDest(legs) {
   const trains = legs.filter(isTrainLeg), last = trains[trains.length - 1] || legs[legs.length - 1];
   if (deStop(last.arr)) return { stop: last.arr };
+  const fe = foreignEva(last.arr); if (fe) return { stop: { ...last.arr, eva: fe } };
   const de = [...trains].reverse().find(l => deStop(l.arr)) || [...trains].reverse().find(l => deStop(l.dep));
   if (!de) return { stop: last.arr };
   const stop = deStop(de.arr) ? de.arr : de.dep;

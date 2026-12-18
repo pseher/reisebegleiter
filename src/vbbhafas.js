@@ -109,6 +109,17 @@ export async function nearbyStops(env, lat, lon) {
   return arr(d?.stopLocationOrCoordLocation).map(x => x.StopLocation).filter(Boolean).map(s => ({ id: s.extId || s.id, mm: mmOf(s), name: s.name, lat: s.lat, lon: s.lon, dist: s.dist }));
 }
 
+// Bahnhofsnummer (IBNR, 7 Stellen) eines Bahnhofs im Ausland – für die Übergabe an bahn.de (18.12.: Magdeburg → Wien wurde nur bis Dresden übergeben,
+// weil Wien Hbf aus den Fahrplandaten keine Nummer hat). Nur ein Bahnhof nahe der bekannten Lage zählt.
+export async function stationIbnr(env, name, lat, lon) {
+  if (!env.VBB_ACCESS_ID || env.VBB_HAFAS_LIVE !== "1" || !name || Date.now() < PAUSE) return null;
+  const d = await hafasGet(env, "location.name", { input: String(name).slice(0, 60), type: "S", maxNo: "6" }).catch(() => null);
+  const near = arr(d?.stopLocationOrCoordLocation).map(x => x.StopLocation).filter(s => s && /^\d{7}$/.test(String(s.extId || "")) && !/^9\d{6}$/.test(String(s.extId)))
+    .map(s => ({ eva: String(s.extId), name: s.name, d: km({ lat: +lat, lon: +lon }, { lat: +s.lat, lon: +s.lon }) }))
+    .filter(s => lat == null || s.d < 2).sort((a, b) => a.d - b.d);
+  return near[0] ? { eva: near[0].eva, name: near[0].name } : null;
+}
+
 export async function board(env, id, kind, fromMs, minutes = 20) {
   const { date, time } = berlinParts(fromMs);
   const d = await hafasGet(env, kind === "dep" ? "departureBoard" : "arrivalBoard", { id, date, time, duration: minutes, maxJourneys: 80 });

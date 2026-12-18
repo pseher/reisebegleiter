@@ -527,6 +527,16 @@ async function api(req, env, url) {
     return json({ ok: true, mailed });
   }
 
+  // Bahnhofsnummer für einen Bahnhof im Ausland (Übergabe an bahn.de)
+  if (p === "/api/ibnr") {
+    const nm = (url.searchParams.get("name") || "").slice(0, 80), la = +url.searchParams.get("lat"), lo = +url.searchParams.get("lon");
+    const known = { "wien hbf": "8103000", "wien hauptbahnhof": "8103000", "salzburg hbf": "8100002" }[nm.toLowerCase().trim()];
+    if (known) return json({ eva: known });
+    const { stationIbnr } = await import("./vbbhafas.js");
+    const r = await stationIbnr(env, nm, Number.isFinite(la) && la ? la : null, Number.isFinite(lo) && lo ? lo : null).catch(() => null);
+    count(r ? "ibnr_hit" : "ibnr_miss");
+    return json({ eva: r?.eva || null });
+  }
   if (p === "/api/stations") {
     const q = url.searchParams.get("q") || "", st = await searchStations(env, q);
     if (url.searchParams.get("stops") !== "1") return json(st);
