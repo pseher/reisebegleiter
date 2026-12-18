@@ -603,7 +603,6 @@ span.blk-a { border: 0; background: none; cursor: default; }
 .trip-head .th-act .act { flex: 1 1 auto; min-width: 0; padding: 6px 4px; white-space: nowrap; font-size: 0.7812rem; }
 @media (max-width: 370px) { .trip-head .th-act { gap: 4px; } .trip-head .th-act .act { font-size: 0.7188rem; padding: 6px 2px; } }
 /* Startseite ohne Fahrten: „Neue Fahrt“ über die ganze Breite */
-.tiles4 .tile.wide { grid-column: 1 / -1; }
 .planb-btn.risk { background: var(--risk-bg); border-color: var(--risk); } .planb-btn.risk .pb-ic { background: var(--risk); color: #fff; } .planb-btn.risk .pb-tx span { color: var(--risk); font-weight: 700; }
 .planb-box.risk { border-color: var(--risk); }
 /* Plan B: Dein Plan in einer Zeile, darunter 1–3 Möglichkeiten mit Begründung */

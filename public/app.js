@@ -600,10 +600,9 @@ function tiles(cur, shown = []) {
   // Knapp, aber der nächste fährt denselben Weg: kein Alarm (keine rote SOS-Kachel) – die Karte sagt schon, was dann passiert
   const sosTrip = trips.find(t => t.active !== false && sosAvailable(t) && !(() => { const r = recNow(t); return r && sameWayAlt(t, r.k); })());
   const redTop = sosTrip && shown.some(x => x.id === sosTrip.id);   // rote Karte steht schon oben -> Kachel nicht auch noch rot
-  const empty = !trips.length && !ROUTINES.length;
   const tile = (attr, icon, title, sub, cls = "") => `<button class="tile ${cls}" ${attr}><span class="ti-ic" aria-hidden="true">${icon}</span><b>${title}</b><span>${sub}</span></button>`;
   return `<div class="tiles4">
-    ${tile('data-go="add"', ic("plus"), "Neue Fahrt", "Von – nach", empty ? "wide" : "")}
+    ${tile('data-go="add"', ic("plus"), "Neue Fahrt", "Von – nach")}
     ${(() => { const cnt = L => { const np = new Set(L.filter(r => r.pkg).map(r => r.pkg)).size, ns = L.filter(r => !r.pkg).length; return { np, ns, n: np + ns }; };   // Paket zählt einmal
       const all = cnt(ROUTINES), on = cnt(ROUTINES.filter(r => !r.paused)), txt = c => [c.ns ? `${c.ns} ${c.ns === 1 ? "Fahrt" : "Fahrten"}` : "", c.np ? `${c.np} ${c.np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ");
       return tile('data-go="routines"', `${ic("repeat")}${all.n ? `<em class="cnt">${all.n}</em>` : ""}`, "Regelmäßige Fahrten", !all.n ? "Schulweg, Arbeitsweg, Dienste …" : on.n ? `${txt(on)} überwacht` : `${txt(all)} pausiert`); })()}
