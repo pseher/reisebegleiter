@@ -3381,7 +3381,11 @@ function pushTick() {
   return `<label class="small chk" style="margin:12px 2px 0"><input type="checkbox" id="pushTick" ${W.pushNo ? "" : "checked"}> <span>Mir aufs Handy Bescheid geben, wenn etwas nicht klappt</span></label>`;
 }
 // Verbindungen, die laut Live-Daten nicht klappen (Umstieg geplatzt), ans Ende – nicht mitten zwischen die guten (Peter 18.12.)
-const connBad = c => !!c?.liveBad || (c?.legs || []).slice(1).some((l, k) => Date.parse(l.from.rt || l.from.plan) < Date.parse(c.legs[k].to.rt || c.legs[k].to.plan));
+// Gleiche Rechnung wie die Umstiegs-Ampel in der Liste: Ankunft mindestens Plan + Abfahrtsverspätung (sonst stand „geht nicht“ weiter oben – Peter 18.12., Schnell weg)
+const connBad = c => { if (!c) return false; if (c.liveBad) return true; const L = c.legs || [], ms = x => Date.parse(x.rt || x.plan);
+  const arrLive = l => Math.max(ms(l.to), Date.parse(l.to.plan) + Math.max(0, ms(l.from) - Date.parse(l.from.plan)));
+  const same = (a, b) => String(a || "").replace(/\s/g, "").toUpperCase() === String(b || "").replace(/\s/g, "").toUpperCase();
+  return L.slice(1).some((l, k) => !same(l.label, L[k].label) && Math.round(Math.min(Date.parse(l.from.plan) - Date.parse(L[k].to.plan), ms(l.from) - arrLive(L[k])) / MIN) < 0); };
 function connList(list) {
   if (!list.length) return `<p class="muted">Keine Verbindung gefunden.</p><button class="btn sec" id="otherTime">Andere Zeit wählen</button>`;
   const own = W?.editId ? W.minT : MINT, R = W?.editId && W.ref, K = keepInfo(), ph = keepPhase();
