@@ -1152,3 +1152,18 @@ button.cm-row { cursor: pointer; }
 .late-hint { display: flex; gap: 8px; align-items: flex-start; width: 100%; text-align: left; background: var(--card); border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px; color: var(--ink); cursor: pointer; }
 .late-note { margin: -2px 4px 8px; }
 li[data-late] { border-left: 4px solid #d98a00; }
+
+/* Entwurf neue Startseite (neue Besucher) */
+.btn.cta-big { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 16px 18px; font-size: 1.1rem; font-weight: 700; margin: 14px 0 4px; }
+.cta-sub { text-align: center; margin: 0 0 12px; }
+.inapp-line { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 0 0 10px; }
+.demo-mini { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: color-mix(in srgb, var(--accent) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 12px; padding: 10px 12px; margin: 0 0 14px; color: var(--ink); cursor: pointer; }
+.demo-mini > span:last-child { display: flex; flex-direction: column; gap: 2px; }
+.dm-play { flex: 0 0 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: .9rem; }
+.tiles4.tiles-sm .tile { padding: 10px 12px; min-height: 0; }
+.tiles4.tiles-sm .tile b { font-size: .95rem; }
+.inst-line { margin: 12px 2px 4px; }
+.trust-line { margin: 4px 2px 10px; }
+.inst-line .link, .inapp-line .link { display: inline; padding: 0; min-height: 0; vertical-align: baseline; line-height: inherit; }
+.inst-line, .inapp-line { line-height: 1.45; }
+.btn.quiet.join-sm { font-size: .85rem; color: var(--muted); font-weight: 500; }

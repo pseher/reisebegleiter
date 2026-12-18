@@ -446,13 +446,13 @@ function renderList(active) {
       <ol class="small" style="margin:0 0 10px;padding-left:20px"><li>Hier: Einstellungen → „Gerät hinzufügen“ → Code anzeigen.</li><li>umstiegsheld.de öffnen → Einstellungen → „Code eingeben“.</li><li>Dort Mitteilungen erlauben und die App neu zum Startbildschirm hinzufügen.</li></ol>
       <div class="row"><button class="btn sec small-btn" data-go="settings">Code anzeigen</button><a class="btn small-btn" href="https://umstiegsheld.de/" target="_blank" rel="noopener">umstiegsheld.de öffnen</a></div></section>` : "";
   $app.innerHTML = `${flashBox()}${moved}
-    ${fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>` : ""}
+    ${fresh && NEWHOME ? freshTop() : fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>` : ""}
     ${nowShown.map((t, i) => jetztCard(t, i > 0 || nowList.length > 1)).join("")}
     ${nowList.length > 3 ? `<button class="link small now-more" data-nowmore>${NOW_MORE ? "Weniger zeigen" : `+ ${nowList.length - 3} weitere jetzt`}</button>` : ""}
-    ${inAppCard()}
+    ${fresh && NEWHOME ? "" : inAppCard()}
     ${idleCard()}
-    ${tiles(cur, nowShown)}
-    ${fresh ? `<ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>${demoCard()}` : ""}
+    ${fresh && NEWHOME ? freshTiles() : tiles(cur, nowShown)}
+    ${fresh && NEWHOME ? freshFoot() : fresh ? `<ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>${demoCard()}` : ""}
     ${justDone.length ? `<div class="sec-row"><span>Gerade angekommen</span></div><ul class="trips compact">${justDone.map(row).join("")}</ul>` : ""}
     ${justDone.map(x => fbTripCard(x.t)).find(Boolean) || ""}
     ${!nowList.length && !justDone.some(x => x.t.helped) ? fbTopCard() : ""}
@@ -465,7 +465,7 @@ function renderList(active) {
     ${fresh && isIOS ? "" : hintCard()}
     ${doneL.length ? `<div class="sec-row"><span>Erledigt · ${doneL.length}</span><button class="link" data-doneopen>${DONE_OPEN ? "Weniger" : "Zeigen ›"}</button></div>
       ${DONE_OPEN ? `<ul class="trips compact">${doneL.map(row).join("")}</ul>` : ""}` : ""}
-    ${fresh && !(DEV.list && DEV.list.length > 1) ? `<button class="btn quiet" data-linkjoin>${isIOS && standalone ? "Fahrten schon in Safari angelegt? Code eingeben" : "Schon auf einem anderen Gerät oder Code gesichert? Hier eingeben"}</button>` : ""}`;
+    ${fresh && !(DEV.list && DEV.list.length > 1) ? `<button class="btn quiet${NEWHOME ? " join-sm" : ""}" data-linkjoin>${isIOS && standalone ? "Fahrten schon in Safari angelegt? Code eingeben" : "Schon auf einem anderen Gerät oder Code gesichert? Hier eingeben"}</button>` : ""}`;
   if (fresh && !DEV.list && !DEV.asked) { DEV.asked = true; api("/api/devices").then(l => { DEV.list = l; if (view === "home" && !openId && l.length > 1) render(); }).catch(() => {}); }
   $app.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { openId = b.dataset.open; openLeg = null; render(); scrollTo(0, 0); });
   $app.querySelector("[data-later]")?.addEventListener("click", () => { LATER_OPEN = !LATER_OPEN; render(); });
@@ -599,6 +599,32 @@ const leadMs = r => (r.lead || 180) * MIN, leadTxt = r => ((r.lead || 180) >= 12
 const pendAt = r => Date.parse(r.next.at) - leadMs(r);
 const pendText = r => (pendAt(r) > Date.now() ? `Überwachung ab ${hm(new Date(pendAt(r)).toISOString())}` : "Überwachung startet gleich");
 // Vier Kacheln: alles, was man starten kann
+// ---------- Entwurf neue Startseite für neue Besucher (Testrunde 19.12.): erst aktiv mit ?neu=1 ----------
+// Ein Hauptweg statt vier gleich lauter Kacheln, das stärkste Argument (Plan B) über der Falz, Installieren mit Nutzen, Instagram-Hinweis klein.
+const NEWHOME = (() => { try { if (/[?&]neu=1\b/.test(location.search)) localStorage.setItem("rb_newhome", "1"); if (/[?&]neu=0\b/.test(location.search)) localStorage.removeItem("rb_newhome"); return localStorage.getItem("rb_newhome") === "1"; } catch { return false; } })();
+function freshTop() {
+  const inapp = INAPP && !standalone ? `<p class="inapp-line small">${ic("info", "i-in")} Im ${esc(INAPP)}-Browser kann ich dich später nicht warnen. <button class="link small" data-inappcopy>Link kopieren</button> und in ${isIOS ? "Safari" : "Chrome"} öffnen – oder erst hier ausprobieren.</p>` : "";
+  return `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1>
+    <p class="lead">Fahrplan-Apps zeigen dir alles – wenn du nachschaust. <b>Ich schau für dich</b> und sag Bescheid, wenn's knapp wird. Mit Plan B.</p>
+    <button class="btn cta-big" data-quick>${ic("locate", "i-in")} Wohin? – ich pass auf</button>
+    <p class="small muted cta-sub">Start ist dein Standort – änderbar.</p>
+    ${inapp}
+    <button class="demo-mini" data-demo><span class="dm-play" aria-hidden="true">▶</span><span><b>So hilft es, wenn der Anschluss platzt</b><span class="small muted">Beispiel ansehen · 30 Sek.</span></span></button>`;
+}
+function freshTiles() {
+  const tile = (attr, icon, title, sub) => `<button class="tile" ${attr}><span class="ti-ic" aria-hidden="true">${icon}</span><b>${title}</b><span>${sub}</span></button>`;
+  return `<div class="tiles4 tiles-sm">
+    ${tile('data-go="routines"', ic("repeat"), "Arbeitsweg überwachen", "Mo–Fr, hin und zurück")}
+    ${tile('data-go="add"', ic("plus"), "Fahrt planen", "Später, anderer Start")}
+    ${tile("data-tnear", ic("board"), "Abfahrten in der Nähe", "Was fährt gleich?")}
+    ${tile("data-ftrain", ic("train"), "Ich sitze schon drin", "Ab meinem Zug weiter")}
+  </div>`;
+}
+function freshFoot() {
+  const can = !standalone && (INSTALL || isIOS || isAndroid);
+  return `${can ? `<p class="inst-line small">📲 <button class="link small" data-finstall>Als App installieren</button> – dann warne ich dich auch bei gesperrtem Handy.</p>` : ""}
+    <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
+}
 function tiles(cur, shown = []) {
   // Knapp, aber der nächste fährt denselben Weg: kein Alarm (keine rote SOS-Kachel) – die Karte sagt schon, was dann passiert
   const sosTrip = trips.find(t => t.active !== false && sosAvailable(t) && !(() => { const r = recNow(t); return r && sameWayAlt(t, r.k); })());
@@ -626,6 +652,12 @@ function bindTiles() {
   $app.querySelectorAll("[data-tnear]").forEach(b => b.onclick = () => { startWizard(); W.mode = "train"; W.step = "station"; W.nearAuto = true; W.nearTile = true; go("add"); });
   $app.querySelectorAll("[data-sosopen]").forEach(b => b.addEventListener("click", () => { openId = b.dataset.sos; }, true));
   $app.querySelectorAll("[data-quick]").forEach(b => b.onclick = quickAway);
+  $app.querySelector("[data-ftrain]")?.addEventListener("click", () => { startWizard(); go("add"); useTrain(); });
+  $app.querySelector("[data-inappcopy]")?.addEventListener("click", async e => { try { await navigator.clipboard.writeText("https://umstiegsheld.de/"); e.currentTarget.textContent = "Kopiert ✓"; } catch { alert("Adresse: umstiegsheld.de"); } });
+  $app.querySelector("[data-finstall]")?.addEventListener("click", async () => {
+    if (INSTALL) { const e = INSTALL; INSTALL = null; e.prompt(); try { const r = await e.userChoice; if (r.outcome === "accepted") localStorage.setItem("rb_installed", "1"); } catch {} return render(); }
+    if (isIOS) return iosGuide();
+    alert(`Als App installieren\n\n${installHow().replace(/<[^>]+>/g, "")}`); });
 }
 // „Schnell weg von hier“: Start = Standort, ab jetzt, Ziel aus deinen Wegen/Favoriten oder eintippen
 function quickAway() {
