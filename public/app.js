@@ -1377,7 +1377,7 @@ function ansageCard(t) {
   const leaveFirst = n.kind === "board" && n.leave && Date.now() < leaveAt(n.at, n.walkFrom.min);
   if (leaveFirst) {
     doW = "Losgehen"; where = esc(cleanStop(n.station)); at = new Date(leaveAt(n.at, n.walkFrom.min)).toISOString();
-    sub = `${n.walkFrom.min} Min. zu Fuß zur Haltestelle`;
+    sub = `${n.walkFrom.min} Min. zu Fuß ${toStopWord(leg)}`;
     then = `${trainTag(leg, leg.dir)} · ${hm(n.at)}${n.platform ? ` · ${esc(platWord(leg, n.platform))}` : ""}`;
   } else if (n.kind === "board" || n.kind === "change") {
     doW = "Einsteigen"; where = trainTag(leg, leg.dir); at = n.at; delay = n.delay || 0;
@@ -1689,13 +1689,15 @@ function cutAnsage(t, i) {
     <div class="an-ask"><button class="btn sec" data-stay="${t.id}|${i}">Ich bleibe drin</button>${sosAvailable(t) ? `<button class="btn sec" data-sos="${t.id}">Woanders aussteigen</button>` : ""}</div></section>`;
 }
 // Oben in der Fahrt: was du JETZT tun solltest – statt des geplatzten Plans
+// „zur Haltestelle“ nur bei Bus/Tram – zum Zug geht man zum Bahnhof (Peter 18.12.: „Magdeburg Hbf · 1 Min. zu Fuß zur Haltestelle“)
+const toStopWord = l => !l || isStreet(l) ? "zur Haltestelle" : /SUBWAY|METRO/.test(l.mode || "") || /^U\s?\d/.test(String(l.label || "")) ? "zum U-Bahnhof" : "zum Bahnhof";
 function recCard(t, r) {
   const a = r.a, tr = t.transfers[r.k], first = a.legs?.[0] || {};
   const cutL = t.legs[tr.i], cut = cutL && cutL.arr.cancelled && !cutL.dep.cancelled;   // Teilausfall: der Zug kommt am Umstieg gar nicht an
   const gone = cutL && cutL.dep.cancelled;   // ganz ausgefallen
   return `<section class="card rec-now s-${t.status}"><div class="k">${gone ? `${esc(cutL.label)} fällt aus – so geht es weiter` : cut ? `${esc(cutL.label)} kommt nicht bis ${esc(cleanStop(tr.at))} – so geht es weiter` : t.status === "LOST" ? "Dein Anschluss klappt nicht – jetzt besser" : "Sicherer: anderer Weg"}</div>
     <div class="rn-t"><b>${hm(a.dep)}</b> <span>ab ${esc(cleanStop(a.legs?.[0]?.from?.name || (a.from === "start" ? t.legs[0].dep.name : a.at)))}${a.depPl ? ` · ${esc(platWord(first, a.depPl))}` : ""}</span></div>
-    ${a.walkStart >= 1 ? `<div class="small"><b>Los um ${hm(new Date(Date.parse(a.dep) - a.walkStart * MIN).toISOString())}</b> · ${a.walkStart} Min. zu Fuß zur Haltestelle</div>` : ""}
+    ${a.walkStart >= 1 ? `<div class="small"><b>Los um ${hm(new Date(Date.parse(a.dep) - a.walkStart * MIN).toISOString())}</b> · ${a.walkStart} Min. zu Fuß ${toStopWord(first)}</div>` : ""}
     <div class="pa-lines">${altLines(a)}</div>
     <div class="small">Ankunft <b>${hm(a.arr || a.dep)}</b> ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}${a.reach ? ` · ${esc(a.reach)}` : ""}</div>
     <div class="row cmp-act"><button class="btn" data-adopt="${t.id}|${r.k}|${r.ai}" data-zb="${a.zb ? "1" : ""}" data-adopt-text="${esc(`${a.label}: ab ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">Die nehme ich</button>
