@@ -1,4 +1,4 @@
-import { hafasSelfTest, legStops } from "./vbbhafas.js";
+import { hafasSelfTest, legStops, hafasLeg } from "./vbbhafas.js";
 import { himCheck } from "./vbbhim.js";
 import { flush, count } from "./stats.js";
 // Reisebegleiter – Worker: Schnittstelle für die App (/api/*) und Überwachung per Cron
@@ -600,10 +600,22 @@ async function api(req, env, url) {
     const leg = t?.legs?.[i];
     if (!leg || !Number.isInteger(i)) return fail(404, "Fahrt nicht gefunden");
     let stops = await legStops(env, leg, t.obs?.[i] || {}).catch(() => null), src = "vbb";
+    // Noch keine VBB-Fahrt zur Hand (Teilstrecke kommt erst später dran): in Berlin/Brandenburg frisch beim VBB holen – eine Abfrage, ganze Fahrt mit Zeiten
+    if (!stops && env.MOCK !== "1") { const h = await hafasLeg(env, { ...leg, from: withCoords(leg.from), to: withCoords(leg.to) }, {}, Date.now()).catch(() => null);
+      if (h?.ref) stops = await legStops(env, leg, { ...h, refPlan: leg.from.plan }).catch(() => null); }
+    // Transitous (S 46, 18.12.: gedrosselt → leere Liste, die App zeigte gar nichts) – Fehler zählt als „nichts bekommen“, nicht als „keine Halte“
     if (!stops && (leg.tid || env.MOCK === "1")) {
       src = "transitous";
       const a = Date.parse(leg.to.plan);
-      stops = (await tripStops(env, leg.tid || "mock", Date.parse(leg.from.plan)).catch(() => [])).filter(x => Date.parse(x.plan) < a - 30e3).map(x => ({ name: x.name, plan: x.plan, rt: x.rt || x.plan, live: false, ...(x.cancelled ? { cancelled: true } : {}) }));
+      stops = (await tripStops(env, leg.tid || "mock", Date.parse(leg.from.plan)).catch(() => null))?.filter(x => Date.parse(x.plan) < a - 30e3).map(x => ({ name: x.name, plan: x.plan, rt: x.rt || x.plan, live: false, ...(x.cancelled ? { cancelled: true } : {}) }));
+      if (stops && !stops.length && a - Date.parse(leg.from.plan) > 6 * MIN) stops = null;   // lange Fahrt ohne einen Halt: Antwort war leer, nicht die Strecke
+    }
+    // Notlösung: Reihenfolge der Halte aus der DB-Abfahrtstafel – eine Abfrage, nur Namen (Zeiten je Halt würden eine Abfrage pro Bahnhof kosten)
+    if (!stops && leg.from.eva && env.MOCK !== "1") {
+      const pl = Date.parse(leg.from.plan), k = n => String(n || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-zäöüß0-9]/g, "");
+      const hit = await findJourney(env, "dep", leg.from.eva, leg.jid || "", pl, { windows: 1, maxVia: 40, label: leg.label, after: pl - MIN, expect: pl, near: 2 * MIN }).catch(() => null);
+      const via = (hit?.via || []).filter(x => x.name), e = via.findIndex(x => (leg.to.eva && x.eva === leg.to.eva) || k(x.name) === k(leg.to.name));
+      if (e > 0) { stops = via.slice(0, e).map(x => ({ name: x.name, plan: null, rt: null, noTime: true, ...(x.cancelled ? { cancelled: true } : {}) })); src = "db"; }
     }
     return json({ stops: (stops || []).slice(0, 60), src: stops ? src : "" });
   }

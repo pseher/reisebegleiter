@@ -1989,8 +1989,10 @@ function nextStopTag(t, i) {
 }
 function legStopsHtml(t, i) {
   const k = `${t.id}:${i}`, d = LEGSTOPS.get(k);
-  if (!d) { LEGSTOPS.set(k, "…"); api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.stops || []); if (openLeg === k) render(); }).catch(() => LEGSTOPS.set(k, [])); return `<div class="muted">Halte werden geladen …</div>`; }
+  if (!d) { LEGSTOPS.set(k, "…"); api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.src ? r.stops || [] : "fail"); if (openLeg === k) render(); }).catch(() => { LEGSTOPS.set(k, "fail"); if (openLeg === k) render(); }); return `<div class="muted">Halte werden geladen …</div>`; }
   if (d === "…") return `<div class="muted">Halte werden geladen …</div>`;
+  // Nichts bekommen (Quelle gedrosselt o. Ä.): sagen statt schweigen – und beim nächsten Tipp neu fragen
+  if (d === "fail") return `<div class="muted small">Halte gerade nicht abrufbar. <button class="link small" data-lsretry="${k}">Noch einmal versuchen</button></div>`;
   if (!d.length) return "";
   // Wo ist das Fahrzeug? Live-Position geht vor; sonst Fahrplan um die aktuelle Verspätung verschoben (im Stau liefen die Zeiten sonst „davon“)
   const now = Date.now(), l = t.legs[i], p = l.pos, cur = curLeg(t, i);
@@ -1999,12 +2001,13 @@ function legStopsHtml(t, i) {
   const key = n => cleanStop(n || "").toLowerCase().replace(/[^a-zäöüß0-9]/g, "");
   let nx = -1;
   if (cur && p && !p.est && p.toGo > 0) nx = p.toGo === 1 || !p.nxt ? d.length : d.findIndex(x => key(x.name) === key(p.nxt));
-  if (cur && nx < 0) nx = d.findIndex(x => !x.cancelled && when(x) > now - 30e3);
-  if (cur && nx < 0) nx = d.length;   // alle Zwischenhalte vorbei: als Nächstes der Ausstieg
+  const noTime = d.some(x => x.noTime);   // nur Namen (Notlösung DB-Tafel): ohne Zeiten wissen wir nicht, wo der Zug ist
+  if (cur && nx < 0 && !noTime) nx = d.findIndex(x => !x.cancelled && when(x) > now - 30e3);
+  if (cur && nx < 0 && !noTime) nx = d.length;   // alle Zwischenhalte vorbei: als Nächstes der Ausstieg
   // Du sitzt drin und steigst danach noch um: jeder kommende Halt lässt sich antippen – „Hier steige ich aus“
   const out = cur && sosAvailable(t) && ridingLeg(t) === i;
-  return `<details class="legstops" open><summary>${d.length === 1 ? "1 Halt" : `${d.length} Halte`} unterwegs${out ? ` <span class="muted small">· Halt antippen, um dort auszusteigen</span>` : ""}</summary><ol>${d.map((x, j) => x.cancelled ? `<li class="ls-x"><span class="ls-t">${hm(x.plan)}</span><span>${esc(cleanStop(x.name))} · <b>Halt fällt aus</b></span></li>`
-    : `<li class="${j === nx ? "ls-next" : cur && j < nx ? "ls-past" : ""}${out && j >= nx ? " ls-out" : ""}"${out && j >= nx ? ` data-exitat="${t.id}|${esc(x.name)}" role="button" tabindex="0"` : ""}><span class="ls-t">${hm(x.rt || x.plan)}</span><span>${esc(cleanStop(x.name))}${j === nx ? ` <b class="ls-tag">nächster Halt</b>` : ""}</span></li>`).join("")}</ol></details>`;
+  return `<details class="legstops" open><summary>${d.length === 1 ? "1 Halt" : `${d.length} Halte`} unterwegs${noTime ? ` <span class="muted small">· Zeiten gerade nicht abrufbar</span>` : out ? ` <span class="muted small">· Halt antippen, um dort auszusteigen</span>` : ""}</summary><ol>${d.map((x, j) => x.cancelled ? `<li class="ls-x"><span class="ls-t">${x.noTime ? "" : hm(x.plan)}</span><span>${esc(cleanStop(x.name))} · <b>Halt fällt aus</b></span></li>`
+    : `<li class="${j === nx ? "ls-next" : cur && j < nx ? "ls-past" : ""}${out && !noTime && j >= nx ? " ls-out" : ""}"${out && !noTime && j >= nx ? ` data-exitat="${t.id}|${esc(x.name)}" role="button" tabindex="0"` : ""}><span class="ls-t">${x.noTime ? "" : hm(x.rt || x.plan)}</span><span>${esc(cleanStop(x.name))}${j === nx ? ` <b class="ls-tag">nächster Halt</b>` : ""}</span></li>`).join("")}</ol></details>`;
 }
 const stopBtn = (st, l) => st && st.lat != null && st.lon != null && isStreet(l) ? `<a class="walk" href="${walkUrl(null, st)}" target="_blank" rel="noopener">${ic("pin", "i-in")} Genaue Haltestelle zeigen</a>` : "";
 const walkBtn = (a, b, mode) => `<a class="walk" href="${walkUrl(a, b, mode)}" target="_blank" rel="noopener">Weg zeigen ${ic("out", "i-in")}</a>`;
@@ -2739,6 +2742,7 @@ function bindCommon() {
     render();
   });
   // SOS: Standort versuchen (höchstens 8 Sek.), sonst ohne – Suche läuft so oder so
+  $app.querySelectorAll("[data-lsretry]").forEach(b => b.onclick = e => { e.preventDefault(); LEGSTOPS.delete(b.dataset.lsretry); render(); });
   $app.querySelectorAll("[data-exitat]").forEach(b => b.onclick = async () => {
     const [id, ...rest] = b.dataset.exitat.split("|"), at = rest.join("|");
     if (!(await ask(`In ${cleanStop(at)} aussteigen?\n\nIch suche dir den Weg ab dort.`, { ok: "Ja, suchen" }))) return;
