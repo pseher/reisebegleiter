@@ -994,7 +994,7 @@ async function api(req, env, url) {
     if (t.state?.here?.off && now - t.state.here.at < 3 * MIN) return json({ off: true, ...view(t, now) });   // gerade erst gesucht
     // Läuft alles (grün): nicht prüfen. Wieder auf der Strecke: ein altes „woanders“ gleich wegnehmen
     const w = v.status === "OK" ? { off: false } : await whereCheck(env, tc, v, { lat, lon, acc }, now).catch(e => (console.log("Woanders:", e.message), { off: false }));
-    count(w.off ? "where_off" : "where_on");
+    count(w.far ? "where_far" : w.off ? "where_off" : "where_on");
     if (!w.off) { if (t.state?.here?.off) { t.state = { ...t.state, here: null }; await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() }); return json({ off: false, cleared: true }); } return json({ off: false }); }
     const here = { lat: +lat.toFixed(4), lon: +lon.toFixed(4) };
     const near = (await stopsNear(env, lat, lon).catch(() => [])).sort((x, y) => (x.dist ?? 1e9) - (y.dist ?? 1e9))[0];

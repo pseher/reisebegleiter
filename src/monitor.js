@@ -526,8 +526,19 @@ function distKm(p, a, b = a) {
   const u = L ? Math.max(0, Math.min(1, -(A.x * dx + A.y * dy) / L)) : 0;
   return Math.hypot(A.x + u * dx, A.y + u * dy);
 }
+// Begleiter aus der Ferne: Standort weit weg von der ganzen Strecke (z. B. du verfolgst die Fahrt deiner Freundin von zu Hause) –
+// dann ist dein Standort für diese Fahrt bedeutungslos: kein „woanders“, keine Wege ab deinem Standort. Wer mitfährt, ist nie so weit weg.
+export const FAR_KM = 50;
+export function farFrom(trip, pos) {
+  const P = s => (s && s.lat != null && s.lon != null ? { lat: +s.lat, lon: +s.lon } : null);
+  let d = Infinity, any = false;
+  for (const l of trip.legs || []) { const a = P(l.from), b = P(l.to); if (a || b) { any = true; d = Math.min(d, distKm(pos, a || b, b || a)); }
+    const w = P(l.walkTo); if (w) d = Math.min(d, distKm(pos, w)); }
+  return any && d > FAR_KM;
+}
 export async function whereCheck(env, trip, v, pos, now) {
   if (v.phase !== "enroute") return { off: false };
+  if (farFrom(trip, pos)) return { off: false, far: true };
   const ci = Math.max(0, v.current), leg = trip.legs[ci], lv = v.legs[ci];
   const P = s => (s && s.lat != null && s.lon != null ? { lat: +s.lat, lon: +s.lon } : null);
   // Orte, an denen man gerade sein darf: Umstiegs- und Zielhalte immer (wer früher dort ist, ist nicht falsch)

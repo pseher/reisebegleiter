@@ -1335,7 +1335,7 @@ function lostAnsage(t, stayI = -1) {
   // Schon weiter? (Thomas 18.12.: saß längst in der Ringbahn, die Karte schickte ihn zurück nach Treptower Park) – Standort nur, wenn schon erlaubt
   primePos(2 * MIN, () => { if (openId === t.id) render(); });
   const st0 = first.from?.lat != null ? first.from : cutL?.arr, P = HERE_POS && Date.now() - HERE_POS.at < 3 * MIN ? HERE_POS : null;
-  const away = !!(P && st0?.lat != null && Math.hypot((P.lat - st0.lat) * 111, (P.lon - st0.lon) * 68) > 0.6);
+  const far = farAway(t), away = !far && !!(P && st0?.lat != null && Math.hypot((P.lat - st0.lat) * 111, (P.lon - st0.lon) * 68) > 0.6);
   uiev(away ? "away" : "lost", `${away ? "a" : "l"}|${t.id}|${tr.i}`);
   if (away) return `<section class="ansage an-new" aria-live="polite" data-lostan="1">
     <span class="an-pill">Neuer Weg</span>
@@ -1352,7 +1352,7 @@ function lostAnsage(t, stayI = -1) {
     <p class="an-then"><span class="an-k">Ziel</span> an ${hm(a.arr || a.dep)} ${esc(cleanStop(goal.walkTo?.name || goal.arr.name))}${d >= 2 ? ` · ${d} Min. später` : ""}${(a.legs?.length || 1) > 1 ? ` · ${a.legs.length - 1} Umstieg${a.legs.length > 2 ? "e" : ""}` : ""}</p>
     <p class="an-note">${esc(stayI >= 0 && cut ? `Laut Daten ${cutL.arr.endsAt && !cutL.arr.endsAt.guess ? `endet ${nice(cutL)} in ${dot(cleanStop(cutL.arr.endsAt.name))}` : `fährt ${nice(cutL)} nicht bis ${dot(cleanStop(tr.at))}`} Ohne Durchsage? Dann bleib drin.` : why)}</p>
     <div class="an-ask"><button class="btn" data-adopt="${t.id}|${r.k}|${r.ai}" data-zb="${a.zb ? "1" : ""}" data-quick="1" data-adopt-text="${esc(`${a.label}: ab ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">So fahren</button></div>
-    <div class="an-links">${stayI >= 0 ? `<button class="link small" data-stay="${t.id}|${stayI}">Ich bleibe drin</button>` : `<button class="link small" data-othertrain="${t.id}">Ich bin schon in einer anderen Bahn</button>`}<button class="link small" data-optopen="${t.id}">Andere Wege</button></div></section>`;
+    <div class="an-links">${stayI >= 0 ? `<button class="link small" data-stay="${t.id}|${stayI}">Ich bleibe drin</button>` : far ? "" : `<button class="link small" data-othertrain="${t.id}">Ich bin schon in einer anderen Bahn</button>`}<button class="link small" data-optopen="${t.id}">Andere Wege</button></div></section>`;
 }
 function ansageCard(t) {
   const n = t.next;
@@ -1420,7 +1420,7 @@ function ansageCard(t) {
     tone === "watch" || tone === "new" ? `<button class="link small" data-optopen="${t.id}">Andere Wege</button>` : "",
   ].filter(Boolean).slice(0, 2);
   // Immer erreichbar, aber still: falls du ganz woanders bist (falscher Zug, falsch ausgestiegen …) – nur wenn sonst kein Link da ist
-  if (!links.length && t.follow !== true) links.push(`<button class="link small" data-here="${t.id}" data-mode="now" data-woanders="1">Ich bin woanders</button>`);
+  if (!links.length && t.follow !== true && !farAway(t)) links.push(`<button class="link small" data-here="${t.id}" data-mode="now" data-woanders="1">Ich bin woanders</button>`);
   const pulse = AN_PULSE && AN_PULSE.id === t.id && Date.now() - AN_PULSE.at < 4e3;
   return `<section class="ansage an-${tone}${pulse ? " an-pulse" : ""}" aria-live="polite">
     <span class="an-pill">${esc(pill)}</span>
@@ -1517,7 +1517,7 @@ function planBCard(t) {
     || (calm ? `<p class="small" style="margin:0">Gerade ist keine davon besser als dein Plan. Ich prüfe weiter und melde mich, wenn es nicht mehr reicht.</p>`
       : `<p class="small" style="margin:0">Dein Plan ist gerade die beste Möglichkeit – keine andere Verbindung gibt dir mehr Zeit zum Umsteigen. Ich prüfe weiter und melde mich, wenn es nicht mehr reicht.</p>`);
   const zb = zbOn && tr.alt.some(a => a.zb !== false) ? `<p class="small zb-warn tile-note"><b>Sparpreis:</b> Wo „Sparpreis gilt hier evtl. nicht“ steht, fährst du mit einem anderen Fernzug. Das ist erst erlaubt, wenn die Zugbindung aufgehoben ist. Bus, S-/U-Bahn und Regionalzüge darfst du immer frei wählen.</p>` : "";
-  const here = `<button class="chip here-chip" data-here="${t.id}">${PIN} Ab meinem Standort suchen</button>`;
+  const here = farAway(t) ? "" : `<button class="chip here-chip" data-here="${t.id}">${PIN} Ab meinem Standort suchen</button>`;
   if (calm) {
     // Plan ist knapp, aber gerade in Ordnung: ruhig zeigen, dass es Ausweichmöglichkeiten gibt
     const n = tr.alt.length, good = tr.alt.filter(a => a.watch?.ok && a.watch.live && !a.watch.legs.some(l => l.delay >= 3)).length, liveN = tr.alt.filter(a => a.watch?.live).length, open = openCmp === `calm:${t.id}`;
@@ -1779,6 +1779,7 @@ function searchSeg(t, cur) {
   const opts = enroute ? [...sos, waitHere ? ["next", `Ab ${cleanStop(ns.name)}`, "jetzt"] : ["next", "Ab nächstem Halt", "dort aussteigen"], ["now", "Mein Standort", "jetzt"]]
     : Date.parse(t.legs[0].dep.rt) - Date.now() < 30 * MIN ? [["start", `Ab ${cleanStop(t.legs[0].dep.name).replace(/\//g, "/\u200b")}`, "jetzt"], ["now", "Mein Standort", "jetzt"]]   // gleich geht's los: „zur Reisezeit“ = jetzt
     : [["start", `Ab ${cleanStop(t.legs[0].dep.name).replace(/\//g, "/\u200b")}`, "zur Reisezeit"], ["trip", "Mein Standort", "zur Reisezeit"], ["now", "Mein Standort", "jetzt"]];
+  if (farAway(t)) { const k = opts.filter(o => o[0] !== "now" && o[0] !== "trip"); opts.length = 0; opts.push(...k); }   // aus der Ferne: dein Standort zählt nicht
   return `<div class="seg" role="group" aria-label="Selbst suchen" style="grid-template-columns:repeat(${opts.length},1fr)">${opts.map(([m, a, b]) =>
     m === "sos" ? `<button data-sos="${t.id}"><b>${esc(a)}</b><span>${esc(b)}</span></button>`
     : `<button data-here="${t.id}" data-mode="${m}" aria-pressed="${m === cur}"><b>${m === "trip" || m === "now" ? PIN : ""}${esc(a)}</b><span>${esc(b)}</span></button>`).join("")}</div>`;
@@ -2115,7 +2116,9 @@ let CHECK_BUSY = null;
 function checkRow(t, fresh) {
   if (t.phase === "done" || t.follow === true || planOnly(t)) return "";
   const m = fresh ? Math.max(0, Math.round((Date.now() - fresh) / MIN)) : null;
-  return `<div class="check-row small muted"><span>${m == null ? "Noch ohne Live-Daten" : `Live · ${m < 1 ? "gerade eben" : `vor ${m} Min.`}`}</span>
+  primePos(5 * MIN, () => { if (openId === t.id) render(); });   // nur mit bestehender Erlaubnis – für „aus der Ferne“
+  const far = farAway(t) ? ` · <span title="Du bist weit weg von dieser Strecke. Neue Wege rechne ich ab dem Zug bzw. dem Umsteigebahnhof, nicht ab deinem Standort.">aus der Ferne</span>` : "";
+  return `<div class="check-row small muted"><span>${m == null ? "Noch ohne Live-Daten" : `Live · ${m < 1 ? "gerade eben" : `vor ${m} Min.`}`}${far}</span>
     <button class="link small" data-check="${t.id}" ${CHECK_BUSY === t.id ? "disabled" : ""}>${ic("refresh", "i-in")} ${CHECK_BUSY === t.id ? "Prüfe …" : "Jetzt prüfen"}</button></div>`;
 }
 function liveStamp(fresh, noLive, t) {
@@ -2138,6 +2141,7 @@ const WHERE_AT = {}, WHERE_OK = {};
 async function maybeWhere(t) {
   // Nur wenn etwas nicht rund läuft (gelb/rot) – bei „Läuft“ kein Standort, keine Rückfrage (Peter, 16.12.)
   if (!t || t.phase !== "enroute" || t.status === "OK" || t.follow === true || !navigator.geolocation || !navigator.permissions?.query) return;
+  if (farAway(t)) return;
   if (Date.now() - (WHERE_AT[t.id] || 0) < 3 * MIN || Date.now() - (WHERE_OK[t.id] || 0) < 10 * MIN) return;
   WHERE_AT[t.id] = Date.now();
   const st = await navigator.permissions.query({ name: "geolocation" }).then(r => r.state).catch(() => "");
@@ -3042,6 +3046,17 @@ function primePos(maxAge = 10 * MIN, done) {
   navigator.permissions?.query?.({ name: "geolocation" }).then(r => { if (r.state !== "granted") return end();
     navigator.geolocation.getCurrentPosition(p => { HERE_POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() }; end(); done?.(); }, end, { enableHighAccuracy: false, timeout: 8000, maximumAge: maxAge }); }).catch(end);
   if (!navigator.permissions?.query) end();
+}
+// Begleiter aus der Ferne (Peter verfolgt Inas Fahrt Magdeburg → Wien von Berlin aus): Standort über 50 km von der ganzen Strecke –
+// dann zählt dein Standort für diese Fahrt nicht: kein „woanders“, keine Wege ab deinem Standort. Mitfahrer sind nie so weit weg.
+function farAway(t) {
+  const p = HERE_POS && Date.now() - HERE_POS.at < 30 * MIN ? HERE_POS : null; if (!p || !t?.legs?.length) return false;
+  const xy = s => ({ x: (s.lon - p.lon) * 111 * Math.cos(p.lat * Math.PI / 180), y: (s.lat - p.lat) * 111 });
+  const seg = (a, b) => { const A = xy(a), B = xy(b), dx = B.x - A.x, dy = B.y - A.y, L = dx * dx + dy * dy, u = L ? Math.max(0, Math.min(1, -(A.x * dx + A.y * dy) / L)) : 0; return Math.hypot(A.x + u * dx, A.y + u * dy); };
+  let d = Infinity, any = false;
+  for (const l of t.legs) { const a = l.dep?.lat != null ? l.dep : null, b = l.arr?.lat != null ? l.arr : null; if (a || b) { any = true; d = Math.min(d, seg(a || b, b || a)); }
+    if (l.walkTo?.lat != null) d = Math.min(d, seg(l.walkTo, l.walkTo)); }
+  return any && d > 50;
 }
 const nearQ = () => { const pos = HERE_POS && Date.now() - HERE_POS.at < 30 * MIN ? HERE_POS : null;
   const p = (W?.rFrom?.lat != null && !W.rFrom.here && W.rFrom) || pos || (W?.rFrom?.lat != null && W.rFrom) || PLACES.find(x => x.place?.lat != null)?.place || trips.find(t => t.legs?.[0]?.dep?.lat != null)?.legs[0].dep;

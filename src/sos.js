@@ -7,7 +7,7 @@ import { evaluate, HUBS, changesFV } from "./engine.js";
 import { findJourney } from "./openboards.js";
 import { connections, tripStops } from "./routing.js";
 import { byEva, search as searchStationsSync } from "./stations.js";
-import { watchAlts } from "./monitor.js";
+import { watchAlts, farFrom } from "./monitor.js";
 
 const MIN = 60e3;
 const km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(a.lat * Math.PI / 180));
@@ -17,6 +17,7 @@ const minGapOf = legs => legs.slice(1).reduce((m, l, i) => Math.min(m, Math.roun
 const rtOf = s => Math.max(Date.parse(s.rt || s.plan) || 0, Date.parse(s.plan) || 0);
 
 export async function sos(env, trip, here, now = Date.now(), opt = {}) {
+  if (here && farFrom(trip, here)) here = null;   // Begleiter aus der Ferne: dein Standort hat mit dieser Fahrt nichts zu tun
   const v = evaluate(trip, now), cache = new Map(), own = +trip.legs[0]?.minT || 0;
   const last = trip.legs[trip.legs.length - 1];
   const to = placeOf(last.to) || (searchStationsSync(last.to.name)?.[0]?.eva ? { eva: searchStationsSync(last.to.name)[0].eva } : null);
@@ -49,6 +50,13 @@ export async function sos(env, trip, here, now = Date.now(), opt = {}) {
     const d = route.map(x => { const b = byEva(x.eva); return b ? km(here, b) : Infinity; });
     const i = d.indexOf(Math.min(...d));
     if (d[i] < 40) { info.near = clean(route[i].name); info.dist = Math.round(d[i] * 10) / 10; from = i; }
+  }
+  // Ohne (passenden) Standort: wo der Zug laut Live-/Planzeit gerade ist – die Halte vor dir zählen, nicht die schon passierten
+  if (!info.near && route.length > 1 && leg.tid && now > lv.dep.rt) {
+    const st = await tripStops(env, leg.tid, Date.parse(leg.from.plan)).catch(() => []), dl = Math.max(0, lv.dep.delay || 0);
+    const nx = st.find(s => !s.cancelled && Math.max(Date.parse(s.rt || s.plan), Date.parse(s.plan) + dl * MIN) > now + MIN);
+    if (nx) { const i = route.findIndex(r => (nx.eva && r.eva === nx.eva) || k0(r.name) === k0(nx.name) || (nx.lat != null && byEva(r.eva) && km(byEva(r.eva), nx) < 0.5));
+      if (i > 0) from = i; }
   }
   // Kandidaten zum Aussteigen: die nächsten zwei Halte, große Knoten, dein geplanter Umstieg – höchstens vier
   const ahead = route.slice(from);
