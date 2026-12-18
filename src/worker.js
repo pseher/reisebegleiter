@@ -100,6 +100,7 @@ async function liveCheck(env, list, now = Date.now()) {
   const alts = near.map(c => ({ c, legs: c.legs, depPlan: c.legs[0].from.plan, dep: c.legs[0].from.rt || c.legs[0].from.plan, arr: c.legs[c.legs.length - 1].to.rt || c.legs[c.legs.length - 1].to.plan }));
   await watchAlts(env, alts, now, 0).catch(e => console.log("Suche live:", e.message));
   for (const a of alts) { const w = a.watch; if (!w) continue;
+    if (w.live && w.legs?.[0]) { a.c.liveDep = new Date(w.legs[0].dep).toISOString(); a.c.liveDelay = w.legs[0].delay || 0; a.c.liveArr = new Date(w.legs[w.legs.length - 1].arr).toISOString(); }
     w.legs?.forEach((x, i) => { if (x.c && a.c.legs[i]) a.c.legs[i].cancelled = true; });
     if (w.cancelled) { a.c.cancelled = true; count("conn_cut"); }
     // geplatzter Umstieg nur, wenn beide Züge am Umstieg echte Prognosen haben (sonst wäre es geraten) – mit den Zeiten, damit man es nachprüfen kann
@@ -664,6 +665,19 @@ async function api(req, env, url) {
     if (url.searchParams.get("arrive") !== "1" && t >= Date.now() - 2 * MIN) {
       const gone = c => Date.parse(c.legs[0].from.rt || c.legs[0].from.plan) - (c.walkStart || 0) * MIN < Date.now() - MIN;
       for (let i = list.length - 1; i >= 0; i--) if (gone(list[i])) list.splice(i, 1);
+      // Verspätete Züge, die laut Fahrplan schon weg wären, laut Live-Daten aber noch kommen (Peter 18.12.: ICE 941 planmäßig 18:01, fährt 18:43 –
+      // die Suche ab jetzt kannte ihn nicht). Eine Suche eine Stunde früher; nur Bahn/S-Bahn-Starts, höchstens zwei, als Hinweis markiert.
+      const railMode = l => /RAIL|SUBURBAN|LONG_DISTANCE|NIGHT/.test(l?.mode || "");
+      if (!regional && list.some(c => railMode(c.legs[0]))) {   // nur, wo es um Züge geht – reine Bus-Suchen kosten keine zweite Abfrage
+        const early = await connections(env, from, to, Date.now() - 60 * MIN, +url.searchParams.get("min") || 0, false, { flix: false }).catch(() => []);
+        await liveCheck(env, early);
+        const sig = c => c.legs.map(x => `${x.label}@${x.from.plan}`).join("|"), have = new Set(list.map(sig)), now = Date.now();
+        const late = early.filter(c => !c.cancelled && !c.liveBad && c.liveDep && c.liveDelay >= 5 && railMode(c.legs[0]) && !have.has(sig(c))
+          && Date.parse(c.legs[0].from.plan) - (c.walkStart || 0) * MIN < now - MIN && Date.parse(c.liveDep) - (c.walkStart || 0) * MIN >= now + MIN).slice(0, 2);
+        for (const c of late) { const l0 = c.legs[0]; l0.from = { ...l0.from, rt: c.liveDep };
+          c.lateTrain = { label: l0.label, plan: l0.from.plan, rt: c.liveDep, delay: c.liveDelay }; list.unshift(c); }
+        if (late.length) count("late_offer", late.length);
+      }
     }
     // fast alles fällt laut Live-Daten aus (z. B. Strecke gesperrt): gezielt ohne die betroffene Linie weitersuchen
     const okN = list.filter(c => !c.cancelled && !c.flix).length, cutL = list.flatMap(c => c.legs).find(l => l.cancelled);

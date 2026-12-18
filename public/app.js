@@ -3380,6 +3380,14 @@ function pushTick() {
   if (Notification.permission !== "default") return "";
   return `<label class="small chk" style="margin:12px 2px 0"><input type="checkbox" id="pushTick" ${W.pushNo ? "" : "checked"}> <span>Mir aufs Handy Bescheid geben, wenn etwas nicht klappt</span></label>`;
 }
+// Verspäteter Zug, der laut Fahrplan schon weg wäre, laut Live-Daten aber noch kommt (Peter 18.12., ICE 941 18:01 → 18:43):
+// nur als Hinweis über der Liste – erst auf Tipp erscheint die Verbindung (oben), mit klarer Kennzeichnung
+function lateHint(list) {
+  const L = list.filter(c => c.lateTrain); if (!L.length) return "";
+  const x = L[0].lateTrain, more = L.length > 1 ? ` (+${L.length - 1})` : "";
+  return `<button class="late-hint small" data-showlate aria-expanded="${!!W?.showLate}">${ic("clock", "i-in")} <span><b>Verspäteter Zug noch erreichbar:</b> ${esc(x.label)} fährt erst ${hm(x.rt)} statt ${hm(x.plan)}${more}${W?.showLate ? "" : " ›"}</span></button>
+    ${W?.showLate ? `<p class="small muted late-note">Der Zug ist schon ${x.delay} Min. zu spät. Holt er Zeit auf, fährt er früher – also lieber rechtzeitig am Gleis sein. ${x.reason ? `Grund laut Bahn: ${esc(x.reason)}. ` : ""}Nach dem Anlegen überwache ich ihn wie jeden anderen Zug.</p>` : ""}`;
+}
 // Verbindungen, die laut Live-Daten nicht klappen (Umstieg geplatzt), ans Ende – nicht mitten zwischen die guten (Peter 18.12.)
 // Gleiche Rechnung wie die Umstiegs-Ampel in der Liste: Ankunft mindestens Plan + Abfahrtsverspätung (sonst stand „geht nicht“ weiter oben – Peter 18.12., Schnell weg)
 const connBad = c => { if (!c) return false; if (c.liveBad) return true; const L = c.legs || [], ms = x => Date.parse(x.rt || x.plan);
@@ -3394,7 +3402,7 @@ function connList(list) {
   const cutList = W?.connsCut ? `<p class="small muted" style="margin:4px 2px 8px">${W.connsCut === 1 ? "1 Verbindung fällt" : `${W.connsCut} Verbindungen fallen`} laut Live-Daten aus – ${W.showCut ? `<button class="link small" data-showcut>ausblenden</button>` : `nicht angezeigt. <button class="link small" data-showcut>Trotzdem zeigen</button>`}</p>
     ${W.showCut ? `<ul class="list cut-list">${W.connsCutList.map(x => { const l0 = x.legs[0], z = x.legs[x.legs.length - 1], bad = x.legs.find(l => l.cancelled) || l0;
       return `<li class="small muted"><s>${hm(l0.from.plan)} → ${hm(z.to.plan)} · ${x.legs.map(l => esc(nice(l))).join(" › ")}</s> – ${esc(nice(bad))} ab ${esc(cleanStop(bad.from?.name || ""))} fällt aus</li>`; }).join("")}</ul>` : ""}` : "";
-  return `${cutList}<ul class="list">${list.map((c, i) => {
+  return `${cutList}${lateHint(list)}<ul class="list">${list.map((c, i) => {
     // Überall Fahrplanzeiten (wie bei „Passt das so?“ und in der Fahrt) – Verspätungen stehen extra darunter
     const L = c.legs, first = L[0], lastL = L[L.length - 1], dep = first.from.plan;
     const late = Math.round((Date.parse(first.from.rt || c.dep || first.from.plan) - Date.parse(first.from.plan)) / MIN), arrLate = Math.round((Date.parse(lastL.to.rt || lastL.to.plan) - Date.parse(lastL.to.plan)) / MIN);
@@ -3442,7 +3450,7 @@ function connList(list) {
       ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
       ${c.liveBad ? "" : sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight && gapLv !== "ok" ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
-    </div></button></li>`; }).map((h, i) => ({ h, bad: connBad(list[i]) })).sort((a, b) => a.bad - b.bad).map(x => x.h).join("")}</ul>`;
+    </div></button></li>`; }).map((h, i) => ({ h, bad: connBad(list[i]), late: !!list[i].lateTrain })).filter(x => !x.late || W?.showLate).sort((a, b) => (b.late - a.late) || (a.bad - b.bad)).map(x => x.late ? x.h.replace('<li', '<li data-late="1"') : x.h).join("")}</ul>`;
 }
 
 function renderWizard() {
@@ -3827,6 +3835,7 @@ function renderWizard() {
     else if (lc) lc.onclick = () => { W.when = Date.parse(W.conns[W.conns.length - 1].legs[0].from.plan) + MIN; W.conns = null; render(); };
     $app.querySelectorAll("[data-c]").forEach(b => b.onclick = () => pickConnection(W.conns[+b.dataset.c]));
     $app.querySelector("[data-showcut]")?.addEventListener("click", () => { W.showCut = !W.showCut; render(); });
+    $app.querySelector("[data-showlate]")?.addEventListener("click", () => { W.showLate = !W.showLate; render(); });
     document.getElementById("otherTime")?.addEventListener("click", () => { W.step = "route"; W.conns = null; render(); });
     document.getElementById("chgRoute")?.addEventListener("click", () => { W.step = "route"; W.conns = null; W.legs = W.legs || []; render(); scrollTo(0, 0); });
     const reset = () => { W.arrBy = null; W.depMax = null; W.depMin = null; W.postWhen = null; W.preDone = false; W.preLegs = null; W.postLegs = null; W.conns = null; };

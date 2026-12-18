@@ -1145,3 +1145,7 @@ button.cm-row { cursor: pointer; }
 .an-tix { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; align-items: center; gap: 1px; background: none; border: 0; padding: 4px 6px; color: var(--accent); font-size: 11px; font-weight: 600; cursor: pointer; border-radius: 10px; }
 .an-tix svg { width: 22px; height: 22px; }
 .an-tix:active { background: rgba(0,0,0,.06); }
+/* Hinweis: verspäteter Zug noch erreichbar */
+.late-hint { display: flex; gap: 8px; align-items: flex-start; width: 100%; text-align: left; background: var(--card); border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px; color: var(--ink); cursor: pointer; }
+.late-note { margin: -2px 4px 8px; }
+li[data-late] { border-left: 4px solid #d98a00; }
