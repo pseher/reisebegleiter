@@ -1337,6 +1337,7 @@ function lostAnsage(t, stayI = -1) {
   primePos(2 * MIN, () => { if (openId === t.id) render(); });
   const st0 = first.from?.lat != null ? first.from : cutL?.arr, P = HERE_POS && Date.now() - HERE_POS.at < 3 * MIN ? HERE_POS : null;
   const away = !!(P && st0?.lat != null && Math.hypot((P.lat - st0.lat) * 111, (P.lon - st0.lon) * 68) > 0.6);
+  uiev(away ? "away" : "lost", `${away ? "a" : "l"}|${t.id}|${tr.i}`);
   if (away) return `<section class="ansage an-new" aria-live="polite" data-lostan="1">
     <span class="an-pill">Neuer Weg</span>
     <p class="an-do">Bist du schon weiter?</p>
@@ -2703,7 +2704,8 @@ function bindCommon() {
     catch (e) { flash = e.message; }
     CHECK_BUSY = null; render();
   });
-  $app.querySelectorAll("[data-othertrain]").forEach(b => b.onclick = () => { const t = trips.find(x => x.id === b.dataset.othertrain); if (t) otherTrain(t); });
+  $app.querySelectorAll("[data-othertrain]").forEach(b => b.onclick = () => { const t = trips.find(x => x.id === b.dataset.othertrain); if (!t) return;
+    uiev(b.classList.contains("btn") ? "ot_away" : b.closest("[data-lostan]") ? "ot_link" : "ot_off"); otherTrain(t); });
   $app.querySelectorAll("[data-stay]").forEach(b => b.onclick = async () => {
     const [id, i] = b.dataset.stay.split("|"); b.disabled = true;
     try { const v = await api(`/api/trips/${id}/stay`, { method: "POST", body: { i: +i } }); trips = trips.map(x => (x.id === id ? v : x));
@@ -2941,6 +2943,7 @@ async function pickTrain() {
   if (pos.err) { alert(pos.err.code === 1 ? "Dafür brauche ich deinen Standort. Erlaube ihn in den Einstellungen deines Browsers." : "Standort gerade nicht verfügbar. Such bitte ab der nächsten Haltestelle."); return null; }
   let list;
   try { list = await api(`/api/trainsnear?lat=${pos.coords.latitude.toFixed(5)}&lon=${pos.coords.longitude.toFixed(5)}`); } catch (e) { alert(e.message); return null; }
+  if (!list?.length) uiev("tr_none");
   if (!list?.length) { alert("Ich finde gerade keine Bahn bei dir. Such bitte ab der nächsten Haltestelle."); return null; }
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "picker"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "In welcher Bahn sitzt du?");
@@ -2950,7 +2953,7 @@ async function pickTrain() {
     const prev = document.body.style.overflow; document.body.style.overflow = "hidden"; document.body.appendChild(ov);
     const close = v => { ov.remove(); document.body.style.overflow = prev; done(v); };
     ov.querySelector("[data-tclose]").onclick = () => close(null);
-    ov.querySelectorAll("[data-tpick]").forEach(b => b.onclick = () => close(list[+b.dataset.tpick]));
+    ov.querySelectorAll("[data-tpick]").forEach(b => b.onclick = () => { uiev("tr_pick"); close(list[+b.dataset.tpick]); });
   });
 }
 async function useTrain() {
@@ -3372,6 +3375,7 @@ function connList(list) {
     const mine = sameTrains(c, W?.fav), cur = R && isRef(c, R);
     // „Ich sitze in einer Bahn“: die Verbindung, die mit genau dieser Bahn weiterfährt = sitzen bleiben
     const stay = W?.inTrain && same(first.label, W.inTrain.label) && Math.abs(Date.parse(first.from.plan) - Date.parse(W.inTrain.next.plan)) <= 3 * MIN;
+    if (stay) uiev("tr_stay", `s|${W.inTrain.tid}`);
     // Umstiegszeit wie in der Fahrt selbst: mit bekannter Verspätung (Abfahrtsverspätung zählt auch für die Ankunft) – sonst grün in der Liste, gelb nach dem Wählen
     const ms = x => Date.parse(x.rt || x.plan), arrLive = l => Math.max(ms(l.to), Date.parse(l.to.plan) + Math.max(0, ms(l.from) - Date.parse(l.from.plan)));
     const gaps = L.slice(1).map((l, k) => ({ at: L[k].to.name, g: Math.round(Math.min(Date.parse(l.from.plan) - Date.parse(L[k].to.plan), ms(l.from) - arrLive(L[k])) / MIN), w: L[k].walk || 0, sit: same(l.label, L[k].label), loc: localSame(L[k], l) }));
@@ -3682,7 +3686,7 @@ function renderWizard() {
     $app.querySelectorAll("[data-pickclear]").forEach(b => b.onclick = () => { W[b.dataset.pickclear === "rf" ? "rFrom" : "rTo"] = null; if (b.dataset.pickclear === "rf") W.inTrain = null; render(); });
     $app.querySelectorAll("[data-qpl]").forEach(b => b.onclick = () => { const [key, i] = b.dataset.qpl.split("|"); countPlace(PLACES[+i]); setEnd(key, placeObj(PLACES[+i])); });
     $app.querySelector("[data-qhere]")?.addEventListener("click", async () => { const r = await openPicker({ title: "Von", here: true, startNear: true }); if (r && r !== "new") setEnd("rf", r.st); });
-    $app.querySelector("[data-qtrain]")?.addEventListener("click", () => useTrain());
+    $app.querySelector("[data-qtrain]")?.addEventListener("click", () => { uiev("ot_new"); useTrain(); });
     $app.querySelectorAll("[data-plf]").forEach(b => b.onclick = () => { const [f, i] = b.dataset.plf.split("|"); W[f === "rf" ? "rFrom" : "rTo"] = placeObj(PLACES[+i]); if (W.typed) delete W.typed[f]; render(); });
     $app.querySelector("[data-pladd]")?.addEventListener("click", () => startPlace());
     $app.querySelector("[data-pledit]")?.addEventListener("click", () => { W.plEdit = !W.plEdit; render(); });
@@ -4224,6 +4228,7 @@ async function saveTrip(ticket) {
     let twin = false;
     for (const legs of W.multi || [W.legs]) { const r = await api("/api/trips", { method: "POST", body: { legs: legs.map(l => ({ ...l, minT: MINT })), ticket, src: W.mode === "import" ? "import" : W.mode === "train" ? "board" : W.quick ? "quick" : W.fav ? "fav" : "search", ...(W.mode !== "import" && !W.byArr && Number.isFinite(W.when) && W.when > Date.now() + 5 * MIN ? { notBefore: new Date(W.when).toISOString() } : {}) } }); newId = r.id || newId; if (r.existed) twin = true; }
     funnel("trip");
+    if (W.inTrain) uiev("tr_trip");
     if (W.reg && newId && !W.multi) {
       // gleich regelmäßig: genaue Abfahrt (aus dieser Reise) oder Zeitfenster (Start/Ziel dieser Reise)
       const R = W.reg, f = W.legs[0].from, t = W.legs[W.legs.length - 1].to;
@@ -4291,6 +4296,9 @@ async function askPush() {
 const DEMO = { plan: "Bus 115 15:20 → U 7 → Bus 248", arr: "15:56", at: "Mehringdamm", late: "U 7 kommt 6 Min. später an", nb: "Bus 248 um 16:00", nArr: "16:06" };
 const demoGone = () => { try { return localStorage.getItem("rb_demo") === "1"; } catch { return false; } };
 // Weg zur ersten Fahrt: jeder Schritt je Gerät nur einmal gemeldet, ohne Konto oder Kennung (nur der Schrittname)
+// Zähler ohne Personenbezug (Betriebsseite). once: je Schlüssel nur einmal pro Sitzung (z. B. Karte gezeigt)
+const UI_SEEN = new Set();
+function uiev(k, once) { try { if (once) { if (UI_SEEN.has(once)) return; UI_SEEN.add(once); } navigator.sendBeacon("/api/hit", "#u:" + k); } catch {} }
 function funnel(step) { try { const k = "rb_f_" + step; if (localStorage.getItem(k)) return; localStorage.setItem(k, "1"); navigator.sendBeacon("/api/hit", "#f:" + step); } catch {} }
 const demoHide = () => { try { localStorage.setItem("rb_demo", "1"); } catch {} };
 // Ruhende regelmäßige Fahrten (Peter, 17.12.): einmal fragen, ob sie noch gebraucht werden – oder zeigen, dass sie pausiert sind

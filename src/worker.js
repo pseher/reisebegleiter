@@ -425,6 +425,9 @@ async function api(req, env, url) {
     // Schritte auf dem Weg zur ersten Fahrt (je Gerät nur einmal, vom Gerät selbst gemerkt) – feste Liste, sonst nichts
     const f = /^#f:([a-z_]{2,12})$/.exec(path)?.[1];
     if (f) { if (FUNNEL.has(f)) count(`f_${f}`); return new Response(null, { status: 204 }); }
+    // „Ich sitze in einer Bahn“ und verpasste Anschlüsse: wie oft gezeigt/genutzt – feste Liste, nur Summen
+    const u = /^#u:([a-z_]{2,12})$/.exec(path)?.[1];
+    if (u) { if (UIEV.has(u)) count(`u_${u}`); return new Response(null, { status: 204 }); }
     count("pv"); count(`pv_${hitKey(path)}`);
     return new Response(null, { status: 204 });
   }
@@ -1600,6 +1603,7 @@ async function adminStats(req, env) {
 // „Frühestens los“: die bei der Suche gewählte Abfahrtszeit – Plan B schlägt nichts vor, das früher losfährt
 // (höchstens 12 Std. vor und nicht nach der ersten Abfahrt; sonst ignoriert)
 // Seiten für die Zählung: feste Namen, Ratgeber zusammengefasst – nichts Freies speichern
+const UIEV = new Set(["lost", "away", "ot_away", "ot_link", "ot_off", "ot_new", "tr_none", "tr_pick", "tr_stay", "tr_trip"]);
 const FUNNEL = new Set(["open", "demo", "demo_end", "search", "pick", "trip", "push", "install", "push_ask", "push_no", "push_quiet", "push_skip", "ios_guide"]);
 function hitKey(path) {
   const p = String(path || "").toLowerCase().replace(/\.html$/, "").replace(/\/+$/, "") || "/";
