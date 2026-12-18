@@ -4191,7 +4191,8 @@ async function pickConnection(c) {
 // Ein Anschluss fährt (laut Plan oder Live) vor deiner Ankunft ab, der erste Zug ist aber gut (Thomas 17.12.: S 2 kommt in 4 Min., die S 41 in
 // Gesundbrunnen ist dann schon weg – „Das hat nicht geklappt“). Statt abzulehnen: ab dem Umstieg die nächste Verbindung nehmen und es sagen.
 async function fixBrokenTransfer(legs, c) {
-  const at = l => Date.parse(l.from?.rt || l.from?.plan), arr = l => Date.parse(l.to?.rt || l.to?.plan);
+  // Ankunft wie in der Liste: mindestens Plan + Abfahrtsverspätung (18.12.: S 42 +9 kommt 18:50 an – „nächste“ war dieselbe RE 2 um 18:43)
+  const at = l => Date.parse(l.from?.rt || l.from?.plan), arr = l => Math.max(Date.parse(l.to?.rt || l.to?.plan), Date.parse(l.to?.plan) + Math.max(0, at(l) - Date.parse(l.from?.plan)));
   const i = legs.findIndex((l, k) => k > 0 && at(l) < arr(legs[k - 1]) + (l.walk || 0) * MIN);
   if (i < 1) return legs;
   const p = legs[i - 1].to, z = legs[legs.length - 1].to;
@@ -4199,7 +4200,9 @@ async function fixBrokenTransfer(legs, c) {
   try {
     W.busy = `Anschluss in ${cleanStop(p.name)} ist zu knapp – suche den nächsten …`; render();
     const cs = await api(`/api/connections?from=@${p.lat},${p.lon}&to=@${z.lat},${z.lon}&time=${encodeURIComponent(new Date(arr(legs[i - 1]) + MIN).toISOString())}`);
-    const n = (cs || []).find(x => x.legs?.length && Date.parse(x.legs[0].from.rt || x.legs[0].from.plan) - (x.walkStart || 0) * MIN >= arr(legs[i - 1]));
+    const old0 = legs[i], key = x => String(x || "").replace(/\s/g, "").toUpperCase();
+    const n = (cs || []).find(x => x.legs?.length && Date.parse(x.legs[0].from.rt || x.legs[0].from.plan) - (x.walkStart || 0) * MIN >= arr(legs[i - 1]) + 2 * MIN
+      && !(key(x.legs[0].label) === key(old0.label) && x.legs[0].from.plan === old0.from.plan));   // nie derselbe Zug, den man gerade verpasst
     if (!n) return legs;
     const more = await api("/api/resolve", { method: "POST", body: { legs: n.legs } });
     const old = legs[i], nw = more[0];
