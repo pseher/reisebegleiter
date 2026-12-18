@@ -3378,6 +3378,8 @@ function pushTick() {
   if (Notification.permission !== "default") return "";
   return `<label class="small chk" style="margin:12px 2px 0"><input type="checkbox" id="pushTick" ${W.pushNo ? "" : "checked"}> <span>Mir aufs Handy Bescheid geben, wenn etwas nicht klappt</span></label>`;
 }
+// Verbindungen, die laut Live-Daten nicht klappen (Umstieg geplatzt), ans Ende – nicht mitten zwischen die guten (Peter 18.12.)
+const connBad = c => !!c?.liveBad || (c?.legs || []).slice(1).some((l, k) => Date.parse(l.from.rt || l.from.plan) < Date.parse(c.legs[k].to.rt || c.legs[k].to.plan));
 function connList(list) {
   if (!list.length) return `<p class="muted">Keine Verbindung gefunden.</p><button class="btn sec" id="otherTime">Andere Zeit wählen</button>`;
   const own = W?.editId ? W.minT : MINT, R = W?.editId && W.ref, K = keepInfo(), ph = keepPhase();
@@ -3434,7 +3436,7 @@ function connList(list) {
       ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
       ${c.liveBad ? "" : sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight && gapLv !== "ok" ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
-    </div></button></li>`; }).join("")}</ul>`;
+    </div></button></li>`; }).map((h, i) => ({ h, bad: connBad(list[i]) })).sort((a, b) => a.bad - b.bad).map(x => x.h).join("")}</ul>`;
 }
 
 function renderWizard() {

@@ -199,7 +199,9 @@ export function simplifyTrips(d) {
   return arr(d?.Trip).map(t => {
     const legs = []; let walk = 0, lead = 0;
     for (const l of arr(t.LegList?.Leg)) {
-      if (l.type !== "JNY") { const m = l.dist ? Math.max(1, Math.round(l.dist * 1.1 / 75)) : durMin(l.duration); if (legs.length) walk += m; else lead += durMin(l.duration) || m; continue; }
+      // Umstiegs-Fußweg: die VBB-Gehzeit zählt (kennt die echten Wege im Bahnhof); nur ohne sie aus der Entfernung schätzen.
+      // Vorher immer aus der Entfernung (+10 %, 4,5 km/h) – damit fiel z. B. X10 → S 46 in Halensee als „zu knapp“ raus, die BVG-App zeigt ihn (Peter 18.12.)
+      if (l.type !== "JNY") { const m = durMin(l.duration) || (l.dist ? Math.max(1, Math.round(l.dist * 1.1 / 75)) : 0); if (legs.length) walk += m; else lead += durMin(l.duration) || m; continue; }
       if (legs.length && walk) legs[legs.length - 1].walk = walk;
       walk = 0; legs.push(legOf(l));
     }
@@ -218,8 +220,10 @@ export async function hafasTrips(env, a, b, timeMs, minT = 0, arriveBy = false) 
   // Eigene Umstiegszeit selbst prüfen (der VBB-Parameter minChangeTime liefert im Test unsinnige Umwege):
   // Umstieg mindestens minT Minuten, nach Abzug des Fußwegs noch mindestens 2 Min. (bzw. minT, wenn kleiner)
   const m = Math.max(0, minT | 0);
-  return simplifyTrips(d).filter(c => c.legs.slice(1).every((x, i) => { const g = Math.round((Date.parse(x.from.rt) - Date.parse(c.legs[i].to.rt)) / MIN);
+  const all = simplifyTrips(d), ok = all.filter(c => c.legs.slice(1).every((x, i) => { const g = Math.round((Date.parse(x.from.rt) - Date.parse(c.legs[i].to.rt)) / MIN);
     return g >= m && g - (c.legs[i].walk || 0) >= Math.min(m, 2); }));
+  if (ok.length < all.length) count("vbbh_gapdrop", all.length - ok.length);   // wie oft wir VBB-Treffer selbst aussortieren
+  return ok;
 }
 
 // Fahrtverlauf einer Fahrt: alle Halte mit Plan- und Echtzeit
