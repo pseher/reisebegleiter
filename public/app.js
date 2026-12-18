@@ -2186,7 +2186,7 @@ function renderTrip(t, many) {
       ${showBahn(t) && t.follow !== true ? `<div class="buy-row">${ic("ticket")}<span>${bahnNeed(t) ? "Noch kein Ticket?" : "Für den Flixtrain brauchst du ein eigenes Ticket."}</span><button class="btn sec mini" data-bahn="${t.id}">Ticket kaufen</button></div>` : ""}</div>`}
     ${t.follow === true ? `<p class="small explain">${ic("eye", "i-in")} <b>Mitverfolgt.</b> Diese Fahrt hat dir jemand geteilt. Nimmt die reisende Person unterwegs eine andere Verbindung, ziehe ich hier automatisch nach. Die Hinweise sind aus ihrer Sicht geschrieben.</p>`
       : t.follow === "gone" ? `<p class="small explain">${ic("eye", "i-in")} Die geteilte Fahrt wurde beim Absender gelöscht – ich überwache diese Verbindung hier einfach weiter.</p>` : ""}
-    ${AN ? AN + checkRow(t, fresh) : SK ? stuckView(t, SK) : t.follow === true ? followHero(t) : `<section class="hero s-${planOnly(t) ? `PLAN compact${planTight(t) ? " tight" : ""}` : t.status}"><div class="hk-row"><div class="k">${heroKicker(t)}</div>${liveStamp(fresh, noLive, t)}</div><h2>${planOnly(t) ? "Geplant – laut Fahrplan passt alles" : esc(t.title)}</h2>
+    ${AN ? AN + checkRow(t, fresh) + (showBahn(t) && t.follow !== true ? `<div class="buy-row">${ic("ticket")}<span>${bahnNeed(t) ? "Noch kein Ticket?" : "Für den Flixtrain brauchst du ein eigenes Ticket."}</span><button class="btn sec mini" data-bahn="${t.id}">Ticket kaufen</button></div>` : "") : SK ? stuckView(t, SK) : t.follow === true ? followHero(t) : `<section class="hero s-${planOnly(t) ? `PLAN compact${planTight(t) ? " tight" : ""}` : t.status}"><div class="hk-row"><div class="k">${heroKicker(t)}</div>${liveStamp(fresh, noLive, t)}</div><h2>${planOnly(t) ? "Geplant – laut Fahrplan passt alles" : esc(t.title)}</h2>
       ${!planOnly(t) && t.status === "OK" && t.transfers?.some(x => x.status !== "DONE") && !(t.next?.then && !t.next.then.lost) ? `<p>${t.transfers.filter(x => x.status !== "DONE").length > 1 ? "Alle Umstiege klappen" : "Dein Umstieg klappt"}: ${t.transfers.filter(x => x.status !== "DONE").map(x => `${esc(cleanStop(x.at || ""))} ${Math.round(x.gap)} Min.`).join(" · ")}</p>` : ""}
       ${planOnly(t) ? (() => { const own = +t.minT || 0, tight = (t.transfers || []).filter(x => Math.round(x.gap) < Math.max(own, 5));
         return `<p>${Date.parse(t.legs[0].dep.plan) - Date.now() > 45 * MIN ? "Live-Daten gibt es meist erst kurz vor der Abfahrt. " : ""}Ich melde mich, wenn etwas nicht passt.</p>${tight.length ? `<p class="small warn-t">Umstieg in ${tight.map(x => `${esc(cleanStop(x.at || ""))} (${Math.round(x.gap)} Min.)`).join(", ")} ist schon laut Fahrplan knapp – über „⋯“ → „Ändern“ kannst du mehr Puffer wählen.</p>` : ""}`; })() : t.status === "OK" || t.status === "DONE" ? "" : `<p>${esc(t.sub.replace(/ (Plan B|Vorschlag):.*$/, "").replace(" Ich behalte das im Blick.", ""))}</p>`}${heroRec(t, SK)}</section>`}
@@ -2240,7 +2240,7 @@ function renderTrip(t, many) {
   // Regelmäßige Fahrt: gilt die Änderung nur heute oder für alle Fahrten?
   $app.querySelectorAll("[data-share]").forEach(b => b.onclick = () => shareTrip(t, b));
   $app.querySelectorAll("[data-bahn]").forEach(b => b.onclick = async () => {
-    const fl = t.legs.filter(isFlixL);
+    const fl = restLegs(t).filter(isFlixL);
     if (fl.length) {
       const dbNeed = bahnNeed(t);
       const a = await ask(`Flixtrain-Ticket nötig\n\n${fl.map(l => `${l.label} (${hm(l.dep.plan)} ${cleanStop(l.dep.name)} → ${cleanStop(l.arr.name)})`).join("\n")}\n\nDas ist Flixtrain – das Ticket dafür gibt es nur bei Flixtrain, nicht bei der Bahn.${dbNeed ? "\n\nFür die übrigen Züge brauchst du zusätzlich ein Bahn-Ticket." : ""}`, { ok: "Zu flixtrain.de", alt: dbNeed ? "Bahn-Ticket" : null });
@@ -4444,8 +4444,11 @@ const tripLines = legs => { const a = legs[0], z = legs[legs.length - 1], f = l 
 const isTrainLeg = l => !/^(SUBURBAN|SUBWAY|METRO|TRAM|BUS|COACH|FERRY)$/.test(l.mode || "") && !/^(S|U|STR|Tram|Bus|Fähre)\s?\d*\b/i.test(String(l.label || ""))
   && (/RAIL|HIGHSPEED|LONG_DISTANCE|NIGHT/.test(l.mode || "") || /^(ICE|IC|EC|ECE|ICD|IRE|RE|RB|MEX|RJX?|NJ|EN|D|TGV|EST|FEX)\s?\d/i.test(String(l.label || "")));
 // „Ticket kaufen“ auch bei Sparpreis/Flexpreis – aus, wenn das Ticket schon da ist (Deutschlandticket, BahnCard 100, aus Ticket übernommen oder „Schon gekauft“ getippt)
-const bahnNeed = t => !["dticket", "bc100"].includes(t.ticket) && !t.bought && t.legs.some(l => isTrainLeg(l) && !isFlixL(l));
-const showBahn = t => t.phase === "before" && !t.follow && (t.legs.some(isFlixL) || bahnNeed(t));   // Flixtrain-Ticket gibt es nie über die Bahn   // Sparpreis/BahnCard 100: Ticket ist schon da
+// Unterwegs: was noch vor einem liegt – die Teilstrecke, in der man sitzt (Ticket im Zug kaufen), oder die nächste (am Umstieg wartend)
+const restLegs = t => { if (t.phase !== "enroute") return t.legs; const now = Date.now(), k = t.legs.findIndex(l => Date.parse(l.arr.rt || l.arr.plan) > now); return k < 0 ? [] : t.legs.slice(k); };
+const bahnNeed = t => !["dticket", "bc100"].includes(t.ticket) && !t.bought && restLegs(t).some(l => isTrainLeg(l) && !isFlixL(l));
+// „Ticket kaufen“ vor der Abfahrt und unterwegs (Peter 18.12.: auch im Zug oder als Begleiter für jemand anderen) – die App wählt selbst, ab wo
+const showBahn = t => (t.phase === "before" || t.phase === "enroute") && !t.follow && (restLegs(t).some(isFlixL) || bahnNeed(t));   // Flixtrain-Ticket gibt es nie über die Bahn   // Sparpreis/BahnCard 100: Ticket ist schon da
 // Suche auf bahn.de vorbelegt (Start, Ziel, Abfahrt) – auf dem Handy öffnet sich ggf. der DB Navigator
 // Ziel für die Bahn-Übergabe: Ankunft des letzten Zugs an einem deutschen Bahnhof (Bahnhofsnummer 80…).
 // Ins Ausland findet die Bahn-Suche mit unseren Daten oft keine Verbindung – dann bis zum letzten deutschen Bahnhof übergeben.
@@ -4470,7 +4473,7 @@ function bahnDest(legs) {
   return { stop, cut: cleanStop(last.arr.name) };
 }
 function bahnUrl(t) {
-  const L = t.legs, d = bahnDest(L);
+  const L = restLegs(t).length ? restLegs(t) : t.legs, d = bahnDest(L);
   // Start = deine erste Haltestelle (auch Bus/Tram), Ziel = Ankunft des letzten Zugs (in Deutschland); Abfahrt = Abfahrt an der ersten Haltestelle
   const url = bahnLink(L[0].dep, d.stop, L[0].dep.plan);
   bahnUrl.last.cut = d.cut || "";
