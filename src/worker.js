@@ -668,7 +668,9 @@ async function api(req, env, url) {
       // Verspätete Züge, die laut Fahrplan schon weg wären, laut Live-Daten aber noch kommen (Peter 18.12.: ICE 941 planmäßig 18:01, fährt 18:43 –
       // die Suche ab jetzt kannte ihn nicht). Eine Suche eine Stunde früher; nur Bahn/S-Bahn-Starts, höchstens zwei, als Hinweis markiert.
       const railMode = l => /RAIL|SUBURBAN|LONG_DISTANCE|NIGHT/.test(l?.mode || "");
-      if (!regional && list.some(c => railMode(c.legs[0]))) {   // nur, wo es um Züge geht – reine Bus-Suchen kosten keine zweite Abfrage
+      // … und nur, wenn die Liste eine Lücke lässt (erste Abfahrt erst in 15 Min. oder später) – sonst bringt ein verspäteter Zug nichts und kostet eine Abfrage
+      const firstDep = list.length ? Math.min(...list.map(c => Date.parse(c.legs[0].from.rt || c.legs[0].from.plan))) : Infinity;
+      if (!regional && list.some(c => railMode(c.legs[0])) && firstDep - Date.now() >= 15 * MIN) {   // nur, wo es um Züge geht – reine Bus-Suchen kosten keine zweite Abfrage
         const early = await connections(env, from, to, Date.now() - 60 * MIN, +url.searchParams.get("min") || 0, false, { flix: false }).catch(() => []);
         await liveCheck(env, early);
         const sig = c => c.legs.map(x => `${x.label}@${x.from.plan}`).join("|"), have = new Set(list.map(sig)), now = Date.now();

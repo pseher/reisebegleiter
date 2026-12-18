@@ -16,9 +16,11 @@ const spaced = s => String(s || "").replace(/^([A-Za-z]+)(\d.*)$/, "$1 $2");
 
 // Transitous meldet „zu viele Anfragen“ (429) oder einen Serverfehler (5xx): eine Minute lang nicht weiter anklopfen.
 // Die Suche läuft in Berlin/Brandenburg ohnehin zuerst über die VBB; sonst kommt „gerade nicht erreichbar“ statt weiterer Fehlversuche.
-let MOTIS_PAUSE = 0;
-function motisBackoff(status) { if (status === 429 || status >= 500) { MOTIS_PAUSE = Date.now() + 60e3; count("motis_pause"); } }
-function motisPaused() { if (Date.now() < MOTIS_PAUSE) { count("motis_skip"); throw new Error("Verbindungssuche gerade überlastet – gleich noch einmal"); } }
+// Vorrang für die Suche, die jemand gerade auslöst (18.12.: 54 × „antwortet gerade nicht“, weil eine 429 aus der Hintergrund-Überwachung
+// alle Suchen eine Minute sperrte): Hintergrund-Abrufe pausieren 60 s, Verbindungssuchen nur 15 s – und versuchen es bei 429 einmal kurz erneut.
+let MOTIS_PAUSE = 0, PLAN_PAUSE = 0;
+function motisBackoff(status) { if (status === 429 || status >= 500) { MOTIS_PAUSE = Date.now() + 60e3; PLAN_PAUSE = Date.now() + 15e3; count("motis_pause"); } }
+function motisPaused(plan = false) { if (Date.now() < (plan ? PLAN_PAUSE : MOTIS_PAUSE)) { count(plan ? "motis_skip_plan" : "motis_skip"); throw new Error("Verbindungssuche gerade überlastet – gleich noch einmal"); } }
 async function motis(env, params) {
   if (env.MOCK === "1") {
     if (isBerlinTest()) {   // Berliner Testnetz (RB_MOCK_BERLIN=1 oder RB_MOCK_DELAY gesetzt)
@@ -39,9 +41,10 @@ async function motis(env, params) {
 
   const { fromEva, toEva, _avoid, ...rest } = params;
   const qs = new URLSearchParams(rest).toString();
-  motisPaused();
+  motisPaused(true);
   for (const v of VER.plan ? [VER.plan] : ["v6", "v5", "v4"]) {
-    count("motis"); count("mt_plan"); const r = await transitFetch(env, `/api/${v}/plan?${qs}`);
+    count("motis"); count("mt_plan"); let r = await transitFetch(env, `/api/${v}/plan?${qs}`);
+    if (r?.status === 429) { count("motis_retry"); await new Promise(x => setTimeout(x, 1500)); r = await transitFetch(env, `/api/${v}/plan?${qs}`); }
     if (!r) { count("err_motis"); count("err_motis_net"); throw new Error("Verbindungssuche nicht erreichbar"); }
     if (r.status === 404 && !VER.plan) continue;
     if (!r.ok) { count("err_motis"); count(r.status === 429 ? "err_motis_429" : r.status >= 500 ? "err_motis_5xx" : "err_motis_4xx"); motisBackoff(r.status); throw new Error(`Verbindungssuche: HTTP ${r.status}`); }
