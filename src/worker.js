@@ -67,7 +67,7 @@ async function device(env, req) {
 // Reise gehört zum Konto dieses Geräts (alle verbundenen Geräte dürfen sie sehen und ändern)
 const ownTrip = async (env, dev, id) => { const t = await db.get(env, "rb_trips", id); return t && (t.account_id || t.device_id) === dev.account_id ? t : null; };
 const LABEL = s => String(s || "").replace(/[^\p{L}\p{N} .\-]/gu, "").slice(0, 30) || null;
-const CODE_MIN = 10;
+const CODE_MIN = 30;   // 30 statt 10 Min.: Safari öffnen, auf den Home-Bildschirm legen, App öffnen, Code eingeben (Ina/Leon 19.12.)
 // Tage um n verschieben (Rückweg am nächsten Tag: Mo → Di, So → Mo)
 const shiftDays = (days, n) => (n ? [...new Set(days.map(d => ((d - 1 + n) % 7) + 1))].sort() : days);
 const cleanDays = d => [...new Set((Array.isArray(d) ? d : []).map(Number).filter(x => Number.isInteger(x) && x >= 1 && x <= 7))].sort();

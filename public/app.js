@@ -29,6 +29,8 @@ const ICONS = {
 const ic = (n, cls = "") => `<svg class="ic${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
 // Verspätung ruhig zeigen: bis +3 grau, ab +4 orange; Rot bleibt für Ausfall und gefährdete Anschlüsse
 const dCls = d => (d >= 4 ? "dly" : "dly0");
+// Trefferliste: „+22 Min.“ statt „+22“ (Ina 19.12.: „ohne Einheit – Verspätung?“)
+const dTagMin = d => dTag(d).replace(/>([+−]\d+)</, ">$1 Min.<");
 const dTag = d => (d >= 1 ? ` <span class="${dCls(d)}" title="${d} Min. später">+${d}</span>` : d <= -2 ? ` <span class="dly0" title="${-d} Min. früher">−${-d}</span>` : "");
 const MIN = 60e3;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -335,7 +337,8 @@ document.getElementById("hdrBack")?.addEventListener("click", () => { if (guard)
 const flashBox = () => offlineBox() + flashBox0();
 let SHARE_AFTER = null;   // Fahrt gerade geändert: neue Ankunft gleich teilen können
 const flashBox0 = () => pushBox() + (() => { if (!flash) return ""; const f = flash, sh = SHARE_AFTER && openId === SHARE_AFTER ? SHARE_AFTER : null; flash = ""; SHARE_AFTER = null;
-  return `<div class="banner ok small" role="status">${esc(f)}${sh ? ` <button class="btn sec small-btn share-after" data-share="${esc(sh)}">${ic("share", "i-in")} Neue Ankunft teilen</button>` : ""}</div>`; })();
+  const bad = /ließen sich nicht|nicht einschalten|geht gerade nicht|fehlgeschlagen|hat nicht geklappt/i.test(f);   // Fehler nicht im grünen Erfolgs-Kasten (Jule 19.12.)
+  return `<div class="banner ${bad ? "warnbox" : "ok"} small" role="status">${esc(f)}${sh ? ` <button class="btn sec small-btn share-after" data-share="${esc(sh)}">${ic("share", "i-in")} Neue Ankunft teilen</button>` : ""}</div>`; })();
 // Meldung, während die App offen ist: hier oben statt als Benachrichtigung (bleibt 2 Min. oder bis ✕)
 let PUSH_NOTE = null, AN_PULSE = null;
 const pushBox = () => { const n = PUSH_NOTE; if (!n || Date.now() - n.at > 120e3) return "";
@@ -2576,10 +2579,12 @@ function hintCard() {
     <p class="small muted" style="margin:8px 0 6px">Für Mitteilungen aufs Handy Umstiegsheld in einem dieser Browser öffnen:</p>${browserGrid()}
     <p class="small muted" style="margin:10px 0 4px">Dort startet Umstiegsheld leer – deine Fahrten nimmst du mit einem Code mit:</p>
     <button class="btn sec small-btn" data-showcode>Code zum Mitnehmen anzeigen</button>${foot("weak")}</section>`;
-  // im Browser: zuerst als App installieren (danach dort die Mitteilungen)
+  // Android & Co.: Mitteilungen gehen auch ohne Installation – also zuerst die, das ist der eigentliche Nutzen (Gerd 19.12.)
+  if (!isIOS && pushState() === "off" && !later("push")) { const push = pushCard(); if (push) return push.replace(/<\/div>$/, `${foot("push")}</div>`); }
+  // im Browser: danach als App installieren – mit einem Grund statt nur „liegt dann auf dem Startbildschirm“
   const installed = (() => { try { return localStorage.getItem("rb_installed") === "1"; } catch { return false; } })();
   if (!standalone && !installed && !later("install") && (INSTALL || isIOS || isAndroid)) return `<section class="card hint-card"><div class="k">Als App installieren</div>
-    <p>Dann liegt Umstiegsheld auf dem Startbildschirm${isIOS ? " – und nur so bekommst du auf dem iPhone Mitteilungen" : ""}. Danach dort die Mitteilungen einschalten.</p>
+    <p>${isIOS ? "Nur so warne ich dich auf dem iPhone, wenn ein Anschluss wackelt – auch bei gesperrtem Handy. Danach dort die Mitteilungen einschalten." : "Ein Tipp aufs Symbol, und du bist sofort in deiner Fahrt – ohne Browser, ohne Suchen."}</p>
     ${INSTALL ? `<button class="btn small-btn" id="installApp">Installieren</button>` : `<p class="small muted" style="margin:6px 0 0">${installHow()}</p>`}${foot("install")}</section>`;
   const push = pushCard();
   return push && !later("push") ? push.replace(/<\/div>$/, `${foot("push")}</div>`) : recOr();
@@ -3431,7 +3436,7 @@ function connList(list) {
     // Tür zu Tür: große Zahlen ab/bis Adresse, Haltestellenzeiten darunter
     const wS = (!ph || ph === "none") && c.walkStart >= 1 ? Math.round(c.walkStart) : 0, wE = (!ph || ph === "none") && c.walkEnd >= 1 ? Math.round(c.walkEnd) : 0;
     const shw = (iso, m) => new Date(Date.parse(iso) + m * MIN).toISOString(), bigDep = wS ? shw(tripDep, -wS) : tripDep, bigArr = wE ? shw(arr, wE) : arr, bigMins = mins + wS + wE;
-    const nextDay = !sameDay(Date.parse(bigArr), Date.parse(bigDep)) ? ` <span class="small muted">(${new Date(arr).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})</span>` : "";
+    const nextDay = !sameDay(Date.parse(bigArr), Date.parse(bigDep)) ? ` <span class="small muted">(${new Date(bigArr).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})</span>` : "";
     // Reiseband: jede Teilstrecke als Balken in ihrer Länge – Umstiege und Wartezeiten auf einen Blick
     const band = (!ph || ph === "none") && L.length && mins > 0 ? (() => { const t0 = Date.parse(L[0].from.plan), span = Date.parse(lastL.to.plan) - t0 || 1;
       return `<span class="band" style="grid-column:1/3" aria-hidden="true">${L.map(l => { const a = (Date.parse(l.from.plan) - t0) / span * 100, w = Math.max(2, (Date.parse(l.to.plan) - Date.parse(l.from.plan)) / span * 100);
@@ -3442,7 +3447,7 @@ function connList(list) {
     const fromRow = plain ? `<span class="small muted" style="grid-column:1/3">ab ${esc(cleanStop(first.from.name))} ${hm(dep)}${wS ? ` · ${wS} Min. zu Fuß${mTag(c.walkStartM)}` : ""}</span>` : "";
     const gapLv = tight ? gapLevel(tight.g, own, tight.w, tight.loc) : "ok";
     return `<li><button data-c="${i}" class="${mine || cur || stay ? "fav-hit" : ""}">${stay ? `<span class="small fav-tag">${ic("check", "i-in")} Sitzen bleiben in der ${esc(W.inTrain.label)}</span>` : cur ? `<span class="small fav-tag">● Deine bisherige Fahrt</span>` : mine ? `<span class="small fav-tag">${ic("star", "i-in")} Deine übliche Verbindung</span>` : ""}<div class="train" style="grid-template-columns:1fr auto">
-      <span class="t">${hm(bigDep)}${!ph || ph === "none" ? dTag(late) : ""} → ${hm(bigArr)}${!ph || ph === "none" ? dTag(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
+      <span class="t">${hm(bigDep)}${!ph || ph === "none" ? dTagMin(late) : ""} → ${hm(bigArr)}${!ph || ph === "none" ? dTagMin(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
       <span class="pl">${dur(bigMins)}</span>
       ${band}
       ${lines}
@@ -3795,7 +3800,7 @@ function renderWizard() {
       ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `${ic("check", "i-in")} Mehr Puffer (mind. ${searchMin()} Min.)` : `${ic("clock", "i-in")} Mehr Puffer beim Umsteigen`}</button>
         ${W.buf ? `<p class="small muted" style="margin:4px 2px 10px">Oft dieselbe Ankunft, nur früher los. Deine eingestellte Umstiegszeit für die Überwachung bleibt.</p>` : ""}` : ""}
       ${ph === "none" ? "" : flixNote()}<div>${!W.conns ? `<div class="spinner"></div>` : ph === "pre" && !W.conns.length ? `<p class="muted">${W.depMin ? `Später erreichst du den ${esc(K.first.label)} um ${hm(K.first.dep)} nicht mehr.` : "Keine passende Verbindung gefunden."}</p>` : !W.conns.length && W.connErr ? `<button class="btn sec" data-retry>Erneut suchen</button>` : !W.conns.length ? `<p class="muted">Keine passende Verbindung gefunden.${REGIONAL ? " „Nur Nahverkehr“ ist an – vielleicht fährt hier nur ein Fernzug." : W.byArr ? " Probier eine spätere Ankunftszeit." : ""}</p>` : connList(W.conns)}</div>
-      ${W.conns && (W.conns.length || K) ? `${ph === "pre" && (!W.conns.length || W.conns.length < 4) && W.depMin ? "" : ph === "pre" && !W.conns.length ? "" : `<button class="btn sec mini" id="laterC">↓ Spätere Verbindungen</button>`}` : ""}`}
+      ${W.conns && (W.conns.length || K || (!W.connErr && !W.byArr)) ? `${ph === "pre" && (!W.conns.length || W.conns.length < 4) && W.depMin ? "" : ph === "pre" && !W.conns.length ? "" : `<button class="btn sec mini" id="laterC">${W.conns.length ? "↓ Spätere Verbindungen" : "Eine Stunde später suchen"}</button>`}` : ""}`}
       ${ph === "post" && K.pre ? `<button class="btn quiet" id="backPre">Zurück zu Teil 1</button>` : ""}
       ${W.conns || ph === "none" ? (W.editId ? `<button class="btn quiet" id="otherRoute">Anderer Tag, Start oder Ziel …</button>` : SPECIAL) : ""}${back}`;
     $app.querySelector("[data-retry]")?.addEventListener("click", () => { W.conns = null; W.connErr = false; W.error = ""; render(); });
@@ -3832,7 +3837,7 @@ function renderWizard() {
     else if (lc && ph === "post") lc.onclick = () => { W.postWhen = Date.parse(W.conns[W.conns.length - 1].legs[0].from.plan) + MIN; W.conns = null; render(); };
     else if (lc && W.byArr && !K) lc.onclick = () => { const a = Math.max(...W.conns.map(c => Date.parse(c.legs[c.legs.length - 1].to.plan)));
       W.arrAfter = a; W.when = a + 60 * MIN; W.conns = null; render(); };   // Ankunft bis: die nächsten, die später ankommen
-    else if (lc) lc.onclick = () => { W.when = Date.parse(W.conns[W.conns.length - 1].legs[0].from.plan) + MIN; W.conns = null; render(); };
+    else if (lc) lc.onclick = () => { const z = W.conns[W.conns.length - 1]; W.when = z ? Date.parse(z.legs[0].from.plan) + MIN : (W.when || Date.now()) + 60 * MIN; W.conns = null; render(); };   // leer: eine Stunde später weitersuchen
     $app.querySelectorAll("[data-c]").forEach(b => b.onclick = () => pickConnection(W.conns[+b.dataset.c]));
     $app.querySelector("[data-showcut]")?.addEventListener("click", () => { W.showCut = !W.showCut; render(); });
     $app.querySelector("[data-showlate]")?.addEventListener("click", () => { W.showLate = !W.showLate; render(); });
@@ -3882,7 +3887,9 @@ function renderWizard() {
           // Kachel „Abfahrten hier“: gleich die Tafel der nächsten Haltestelle, die anderen zum Umschalten
           if (auto && list.length && W?.step === "station") { W.nearList = list.slice(0, 6); choose(list[0]); }
         } catch (e) { ul.innerHTML = `<li class="err">${esc(e.message)}</li>`; }
-      }, err => { ul.innerHTML = ""; if (!quiet) alert(err.code === 1 ? "Ohne Erlaubnis für den Standort geht das nicht." : "Standort gerade nicht verfügbar."); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+      }, err => { // keine Sackgasse (Ina 19.12.): Hinweis in der Liste und gleich ins Suchfeld
+        ul.innerHTML = `<li class="muted small">${err.code === 1 ? "Ohne Standort geht's auch: oben einfach die Haltestelle eintippen." : "Standort gerade nicht verfügbar – oben die Haltestelle eintippen."}</li>`;
+        $app.querySelector('input[type="search"], input[type="text"]')?.focus(); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
     };
     nearBtn.onclick = () => near(false);
     // Standort schon erlaubt: die nächsten Haltestellen gleich zum Antippen zeigen (ohne erst „Mein Standort“)
@@ -4158,7 +4165,9 @@ async function runImport(body) {
 // Adresse ohne Hausnummer gewählt? Kurz nachfragen und die genaue Stelle suchen
 async function withHouseNo(x) {
   if (!x?.needNum) return x;
-  const raw = prompt(`Hausnummer in ${x.street || x.name}?\n(leer lassen, wenn egal)`);
+  // Bahnhof, Flughafen, Platz … braucht keine Hausnummer (Ina 19.12.: „Hausnummer in Potsdam Hbf?“) – und nachgefragt wird im App-Fenster, nicht im grauen Systemdialog
+  if (/\b(hbf|hauptbahnhof|bahnhof|bhf|flughafen|airport)\b/i.test(`${x.street || ""} ${x.name || ""}`)) return { ...x, needNum: false };
+  const raw = await ask(`Welche Hausnummer in ${x.street || x.name}?\n\nDann finde ich den genauen Weg. Leer lassen, wenn es egal ist.`, { ok: "Weiter", cancel: "Abbrechen", input: "" });
   if (raw == null) return null;   // abgebrochen: nichts übernehmen
   const n = raw.trim();
   if (!n) return x;
@@ -4184,6 +4193,9 @@ function withDoors(legs, c, from, to) {
 async function pickConnection(c) {
   const lastArr = Date.parse(c.legs[c.legs.length - 1].to.rt || c.legs[c.legs.length - 1].to.plan);
   if (lastArr < Date.now()) return alert("Diese Verbindung ist schon vorbei\n\nBitte eine spätere wählen – oder oben einen anderen Tag.");
+  // Schon zu spät zum Losgehen? Offen sagen statt stillschweigend etwas anderes zu überwachen (Thomas-Test 19.12.: U 7 gewählt, M41 überwacht)
+  { const f = c.legs[0], go = Date.parse(f.from.rt || f.from.plan) - (c.walkStart || 0) * MIN;
+    if (go < Date.now() - 30e3 && !keepInfo()) return alert(`${nice(f)} um ${hm(f.from.rt || f.from.plan)} schaffst du nicht mehr${c.walkStart ? ` – los wäre um ${hm(new Date(go).toISOString())} gewesen` : ""}.\n\nBitte eine spätere Verbindung wählen.`); }
   W.busy = "Verbindung wird vorbereitet …"; W.liveBad = c.liveBad || ""; W.fixNote = ""; render();
   let legs = null, err = "";
   try { legs = await api("/api/resolve", { method: "POST", body: { legs: c.legs } }); } catch (e) { err = e.message; }
@@ -4369,7 +4381,7 @@ function demoPlay() {
   const steps = [
     ["Du legst deine Fahrt an", `<div class="demo-alert ok"><span class="demo-tag">Alles läuft</span><p><b>${DEMO.plan}</b></p><p>Ankunft ${DEMO.arr}. Ich passe auf – du musst nichts tun.</p></div>`],
     ["Unterwegs passiert etwas", `<div class="demo-push">🔔 <b>Umstiegsheld</b><br>Anschluss in ${DEMO.at} klappt nicht – ${DEMO.late}. Plan B: ${DEMO.nb}.</div><p class="small muted" style="margin-top:8px">Diese Mitteilung kommt von allein, sobald die Verspätung bekannt ist – oft lange bevor du umsteigst.</p>`],
-    ["Ein Tipp, und weiter geht's", `<div class="demo-alert"><span class="demo-tag">Plan B</span><p><b>${DEMO.nb}</b> ab ${DEMO.at}</p><p>Ankunft ${DEMO.nArr} statt ${DEMO.arr}. Ich habe geprüft, dass es klappt.</p><span class="demo-btn" aria-hidden="true">Die nehme ich</span></div><p class="small muted" style="margin-top:8px">Danach passe ich auf die neue Verbindung auf. Den alten Plan holst du mit einem Tipp zurück.</p>`],
+    ["Ein Tipp, und weiter geht's", `<div class="demo-alert new"><span class="demo-tag">Plan B</span><p><b>${DEMO.nb}</b> ab ${DEMO.at}</p><p>Ankunft ${DEMO.nArr} statt ${DEMO.arr}. Ich habe geprüft, dass es klappt.</p><span class="demo-btn" aria-hidden="true">Die nehme ich</span></div><p class="small muted" style="margin-top:8px">Danach passe ich auf die neue Verbindung auf. Den alten Plan holst du mit einem Tipp zurück.</p>`],
     ["Das macht keine Fahrplan-App von allein", `<p>Fahrplan-Apps zeigen dir Verbindungen, wenn du nachschaust. Umstiegsheld <b>schaut für dich</b>: vor der Abfahrt, beim Umsteigen, bis zur Haustür – und sagt dir sofort, was jetzt zu tun ist.</p>`]];
   let i = 0;
   const w = document.createElement("div"); w.className = "dlg-wrap";

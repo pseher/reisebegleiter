@@ -1003,6 +1003,9 @@ div.ch-b { cursor: default; }
 .demo-alert p { margin: 4px 0; }
 .demo-tag { font-size: 0.75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--lost); }
 .demo-alert.ok .demo-tag { color: var(--ok); }
+/* Plan B ist die Lösung: blau wie „Neuer Weg“, nicht rot (Mila 19.12.) */
+.demo-alert.new { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+.demo-alert.new .demo-tag { color: var(--accent); }
 .demo-pb { display: flex; gap: 6px; align-items: flex-start; }
 .demo-tap { margin: 8px 0 0; font-size: 0.9rem; color: var(--muted); font-style: italic; }
 .demo-btn { display: inline-block; margin-top: 6px; padding: 6px 14px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; font-size: 0.9rem; }
