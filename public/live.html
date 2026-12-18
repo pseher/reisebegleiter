@@ -58,7 +58,8 @@ async function load() {
   else {
     k = d.phase === "before" ? (planOnly ? "Geplant" : "Noch nicht losgefahren") : "Unterwegs";
     const arrDay = new Date(z.arr.rt).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" });
-    const otherDay = arrDay !== new Date(a.dep.plan).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" }) || new Date(z.arr.rt).toDateString() !== new Date().toDateString();
+    // Das Datum steht schon unten im Kopf der Fahrt – hier nur, wenn die Ankunft auf einen anderen Tag fällt als die Abfahrt (Nachtfahrt)
+    const otherDay = arrDay !== new Date(a.dep.plan).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" });
     title = `${hm(arrRt)} <small>Ankunft ${esc(dest)}${otherDay ? ` · ${arrDay}` : ""}${!dr && z.arr.platform && !/^pos/i.test(z.arr.platform) && !/bus|tram/i.test(z.mode || z.label) ? ` · Gleis ${esc(z.arr.platform)}` : ""}</small>`;
     sub = late >= 4 ? `<span class="dly">ca. ${late} Min. später als geplant (${hm(arrPlan)})</span>` : late >= 1 ? `etwa pünktlich <span class="dly0">(+${late} Min.)</span>` : late <= -3 ? `ca. ${-late} Min. früher` : planOnly ? "laut Fahrplan" : `<span class="ok">pünktlich</span>`;
     if (worst?.status === "RISK") sub += ` · Anschluss in ${esc(clean(worst.at))} gefährdet`;
@@ -70,7 +71,7 @@ async function load() {
       ${d.changed ? `<p class="small" style="margin-top:8px">Die Verbindung wurde geändert – unten steht die neue.</p>` : ""}</section>
     <section class="card"><p class="lv-k" style="margin-bottom:6px">${esc(clean(a.dep.name))} → ${esc(dest)} · ${day(a.dep.plan)}</p><ul class="lv-legs">${L.map((l, i) => {
       const tr = d.transfers[i];
-      return `<li class="${i === cur ? "now" : ""}"><span class="t">${time(l.dep, l.dep.cancelled)}</span><span><b>${esc(l.label)}</b> ab ${esc(clean(l.dep.name))}${l.dep.platform ? `, ${/bus|tram/i.test(l.mode || l.label) || /^pos/i.test(l.dep.platform) ? "Steig" : "Gl."} ${esc(String(l.dep.platform).replace(/^pos\.?\s*/i, ""))}` : ""}${i === cur ? " · <b>gerade unterwegs</b>" : ""}</span>
+      return `<li class="${i === cur ? "now" : ""}"><span class="t">${time(l.dep, l.dep.cancelled)}</span><span><b>${esc(l.label)}</b> ab ${esc(clean(l.dep.name))}${l.dep.platform ? `, ${/bus|tram/i.test(l.mode || l.label) || /^pos/i.test(l.dep.platform) ? "Steig" : "Gleis"} ${esc(String(l.dep.platform).replace(/^pos\.?\s*/i, ""))}` : ""}${i === cur ? " · <b>gerade unterwegs</b>" : ""}</span>
         <span class="t">${time(l.arr, l.arr.cancelled)}</span><span>an ${esc(clean(l.arr.name))}</span>
         ${tr ? `<span class="lv-x ${tr.status === "RISK" || tr.status === "LOST" ? "bad" : ""}">Umstieg ${tr.status === "LOST" ? "klappt nicht" : `${tr.gap} Min.`}</span>` : ""}</li>`; }).join("")}${dr && d.phase !== "done" ? `<li><span class="t">${hm(dr.rt)}</span><span>${dr.min} Min. zu Fuß${dr.name ? ` zu <b>${esc(dr.name)}</b>` : ""} · an der Tür</span></li>` : ""}</ul></section>
     ${d.phase !== "done" ? `<section class="card" style="text-align:center"><b>Bescheid bekommen statt nachschauen?</b>
