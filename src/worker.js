@@ -41,7 +41,7 @@ export function notKey(p, method) {
   if (/^\/api\/(shared|live)\//.test(p)) return "teilen";
   if (/^\/api\/(link\/|recovery\/restore)/.test(p)) return "koppeln";
   if (p === "/api/import") return "import";
-  if (/^\/api\/(stations|stopdepartures|tripstops|departures|connections|resolve|leg|places\/search)(\/|$)/.test(p)) return "suche";
+  if (/^\/api\/(stations|stopdepartures|tripstops|departures|connections|resolve|leg|places\/search|trainsnear|ibnr)(\/|$)/.test(p)) return "suche";
   return "";
 }
 function notGate(env, p, method) {
@@ -560,6 +560,29 @@ async function api(req, env, url) {
     const stops = url.searchParams.get("stops") === "1" ? await stopsNear(env, lat, lon, wide).catch(() => []) : [];
     const st = env.MOCK === "1" ? [{ eva: "8011160", name: "Berlin Hbf", dist: 800 }, { eva: "8010205", name: "Leipzig Hbf", dist: 2400 }] : nearby(lat, lon);
     return json(mergeNear([...stops, ...st].sort((a, b) => a.dist - b.dist)).slice(0, wide ? 10 : 6));
+  }
+
+  // „Ich sitze in einer Bahn“ (Thomas 18.12.: in der Ringbahn, App rechnete ab Treptower Park): Bahnen, die gerade hier fahren –
+  // je Bahn der nächste Halt. Daraus plant die App ab dort weiter; „sitzen bleiben“ ist dann eine der Verbindungen.
+  if (p === "/api/trainsnear") {
+    const lat = +url.searchParams.get("lat"), lon = +url.searchParams.get("lon"), now = Date.now();
+    if (!(lat > 45 && lat < 56 && lon > 4 && lon < 18)) return fail(400, "Standort liegt außerhalb des Suchgebiets.");
+    const stops = (await stopsNear(env, lat, lon, false).catch(() => [])).filter(s => s.id && s.dist < 1200).slice(0, 3);
+    const deps = (await Promise.all(stops.map(s => stopDepartures(env, s, now - 6 * MIN).then(l => l.map(d => ({ ...d, at: s.name, dist: s.dist }))).catch(() => [])))).flat()
+      .filter(d => d.tripId && !d.cancelled && !/WALK|BIKE|CAR/.test(d.mode || "") && Date.parse(d.rt) >= now - 6 * MIN && Date.parse(d.rt) <= now + 3 * MIN);
+    const seen = new Set(), pick = [];
+    for (const d of deps.sort((a, b) => Math.abs(Date.parse(a.rt) - now) - Math.abs(Date.parse(b.rt) - now))) {
+      if (seen.has(d.tripId) || pick.length >= 6) continue; seen.add(d.tripId); pick.push(d);
+    }
+    const out = [];
+    for (const d of pick) {
+      const st = await tripStops(env, d.tripId, now).catch(() => []), nx = st.find(x => !x.cancelled && Date.parse(x.rt || x.plan) > now + 30e3);
+      if (!nx) continue;
+      out.push({ label: d.label, mode: d.mode, dir: d.direction?.[0]?.name || "", at: d.at, dep: d.rt, tid: d.tripId,
+        next: { name: nx.name, eva: nx.eva || "", lat: nx.lat, lon: nx.lon, plan: nx.plan, rt: nx.rt || nx.plan } });
+    }
+    count("trainsnear");
+    return json(out);
   }
 
   // Haltestellen ohne DB-Nummer: Abfahrten und Fahrtverlauf über Transitous
