@@ -609,7 +609,7 @@ function freshTop() {
     <button class="btn cta-big" data-quick>${ic("locate", "i-in")} Schnell weg – wohin?</button>
     <p class="small muted cta-sub">Ab hier, jetzt: Start ist dein Standort, du tippst nur das Ziel. Ich pass dann auf.</p>
     ${inapp}
-    <button class="demo-mini" data-demo><span class="dm-play" aria-hidden="true">▶</span><span><b>So hilft es, wenn der Anschluss platzt</b><span class="small muted">Beispiel ansehen · 30 Sek.</span></span></button>`;
+    ${demoGone() ? "" : `<button class="demo-mini" data-demo><span class="dm-play" aria-hidden="true">▶</span><span><b>So hilft es, wenn der Anschluss platzt</b><span class="small muted">Beispiel ansehen · 30 Sek.</span></span></button>`}`;
 }
 function freshTiles() {
   const tile = (attr, icon, title, sub) => `<button class="tile" ${attr}><span class="ti-ic" aria-hidden="true">${icon}</span><b>${title}</b><span>${sub}</span></button>`;
@@ -617,13 +617,64 @@ function freshTiles() {
     ${tile('data-go="routines"', ic("repeat"), "Arbeitsweg überwachen", "Mo–Fr, hin und zurück")}
     ${tile('data-go="add"', ic("plus"), "Fahrt planen", "Später, anderer Start")}
     ${tile("data-tnear", ic("board"), "Abfahrten in der Nähe", "Was fährt gleich?")}
-    ${tile("data-fhome", ic("locate"), "Nach Hause", "Ab hier, jetzt")}
+    ${tile("data-fboard", `<span class="ti-emo">🏠</span>`, "Meine Orte", PLACES.some(x => x.place) ? "Antippen oder von Ort zu Ort ziehen" : "Zuhause, Arbeit … mit einem Tipp")}
   </div>`;
 }
 function freshFoot() {
   const can = !standalone && (INSTALL || isIOS || isAndroid);
   return `${can ? `<p class="inst-line small">📲 <button class="link small" data-finstall>Als App installieren</button> – dann warne ich dich auch bei gesperrtem Handy.</p>` : ""}
     <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
+}
+// ---------- „Meine Orte“ als Fahrplan zum Antippen (Peter 19.12., Idee wie SBB-Touch-Fahrplan, eigenes Aussehen) ----------
+// Antippen = von hier dorthin, jetzt. Mit dem Finger von Ort zu Ort ziehen = diese Strecke, jetzt. Darunter die gespeicherten Strecken.
+function placesBoard() {
+  const has = PLACES.filter(x => x.place), lower = has.map(x => `${x.icon} ${x.name}`.toLowerCase());
+  const nodes = [{ k: "here", icon: "📍", name: "Hier", sub: "dein Standort" },
+    ...has.map(pl => ({ k: `p${PLACES.indexOf(pl)}`, icon: pl.icon || "📍", name: pl.name, sub: cleanStop(pl.place.name) })),
+    ...(!lower.some(x => /zuhause|🏠/.test(x)) ? [{ k: "new|🏠|Zuhause", icon: "🏠", name: "Zuhause", sub: "Adresse eintragen", add: true }] : []),
+    ...(!lower.some(x => /arbeit|💼/.test(x)) ? [{ k: "new|💼|Arbeit", icon: "💼", name: "Arbeit", sub: "Adresse eintragen", add: true }] : []),
+    { k: "new|📍|", icon: "＋", name: "Ort", sub: "hinzufügen", add: true }];
+  const ov = document.createElement("div"); ov.className = "pb-wrap"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Meine Orte");
+  ov.innerHTML = `<div class="pb-top"><button class="link" data-pbclose>‹ Zurück</button><b>Meine Orte</b><span></span></div>
+    <p class="small muted pb-hint">Antippen: von hier dorthin, jetzt. ${has.length ? "<b>Oder mit dem Finger von einem Ort zum anderen ziehen.</b>" : "Erst Zuhause oder Arbeit eintragen – dann reicht ein Tipp."}</p>
+    <div class="pb-grid">${nodes.map(n => `<button class="pb-node${n.add ? " add" : ""}${n.k === "here" ? " here" : ""}" data-pbk="${esc(n.k)}"><span class="pb-emo" aria-hidden="true">${n.icon}</span><b>${esc(n.name)}</b><span class="small muted">${esc(n.sub)}</span></button>`).join("")}</div>
+    <svg class="pb-line" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg>
+    ${FAVS.length ? `<p class="pk-h" style="margin-top:16px">Deine Strecken</p><ul class="pb-favs">${FAVS.slice(0, 8).map((f, i) => `<li><button data-pbfav="${i}"><b>${esc(cleanStop(f.from.name))} → ${esc(cleanStop(f.to.name))}</b><span class="small muted">sonst ${esc(f.time)} · ${esc(f.trains.join(" → "))}</span></button></li>`).join("")}</ul>` : ""}`;
+  document.body.appendChild(ov); document.body.classList.add("pb-open");
+  const close = () => { ov.remove(); document.body.classList.remove("pb-open"); };
+  const nodeOf = k => nodes.find(n => n.k === k);
+  const here = () => new Promise(res => { if (!navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition(p => res({ eva: "", name: "Mein Standort", area: "genau hier", lat: p.coords.latitude, lon: p.coords.longitude, stop: true, here: true }), () => res(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }); });
+  const placeOf = async n => (n.k === "here" ? here() : placeObj(PLACES[+n.k.slice(1)]));
+  const go2 = async (a, b) => {   // Strecke a → b, ab jetzt
+    if (b.add || a.add) return addPlace(b.add ? b : a);
+    const [A, B] = [await placeOf(a), await placeOf(b)];
+    if (!A) return alert("Standort gerade nicht verfügbar\n\nZiehe stattdessen von einem deiner Orte los – oder erlaube den Standort.");
+    close(); startWizard(); W.quick = a.k === "here"; W.rFrom = A; W.rTo = B; W.when = Date.now(); W.conns = null; W.step = "conns"; go("add");
+  };
+  const addPlace = n => { close(); startWizard(); go("add"); const [, icon, name] = n.k.split("|"); startPlace(); if (W?.pl) { W.pl.icon = icon || "📍"; W.pl.name = name || ""; W.plIconSet = !!name; render(); } };
+  ov.querySelector("[data-pbclose]").onclick = close;
+  ov.querySelectorAll("[data-pbfav]").forEach(b => b.onclick = () => { const f = FAVS[+b.dataset.pbfav]; close(); startWizard(); W.rFrom = f.from; W.rTo = f.to; W.when = Date.now(); W.conns = null; W.step = "conns"; go("add"); });
+  // Ziehen von Ort zu Ort (Zeiger: Finger, Maus, Stift) – kurzer Tipp ohne Bewegung = von hier dorthin
+  const line = ov.querySelector(".pb-line line"), svg = ov.querySelector(".pb-line");
+  let drag = null;
+  const center = el => { const r = el.getBoundingClientRect(), o = svg.getBoundingClientRect(); return [r.left + r.width / 2 - o.left, r.top + r.height / 2 - o.top]; };
+  const under = (x, y) => document.elementFromPoint(x, y)?.closest?.("[data-pbk]");
+  ov.querySelectorAll("[data-pbk]").forEach(el => {
+    el.addEventListener("pointerdown", e => { drag = { el, x: e.clientX, y: e.clientY, moved: false }; el.setPointerCapture?.(e.pointerId); });
+    el.addEventListener("pointermove", e => { if (!drag || drag.el !== el) return;
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 12) drag.moved = true;
+      if (!drag.moved) return;
+      const [x1, y1] = center(el), o = svg.getBoundingClientRect(); svg.classList.add("on");
+      line.setAttribute("x1", x1); line.setAttribute("y1", y1); line.setAttribute("x2", e.clientX - o.left); line.setAttribute("y2", e.clientY - o.top);
+      ov.querySelectorAll(".pb-node.hot").forEach(n => n.classList.remove("hot")); const t = under(e.clientX, e.clientY); if (t && t !== el) t.classList.add("hot"); });
+    el.addEventListener("pointerup", e => { if (!drag || drag.el !== el) return;
+      const d = drag; drag = null; svg.classList.remove("on"); ov.querySelectorAll(".pb-node.hot").forEach(n => n.classList.remove("hot"));
+      const a = nodeOf(el.dataset.pbk);
+      if (!d.moved) { if (a.add) return addPlace(a); if (a.k === "here") { close(); return quickAway(); } return go2(nodeOf("here"), a); }
+      const t = under(e.clientX, e.clientY); if (t && t !== el) go2(a, nodeOf(t.dataset.pbk)); });
+    el.addEventListener("pointercancel", () => { drag = null; svg.classList.remove("on"); });
+  });
 }
 function tiles(cur, shown = []) {
   // Knapp, aber der nächste fährt denselben Weg: kein Alarm (keine rote SOS-Kachel) – die Karte sagt schon, was dann passiert
@@ -652,9 +703,7 @@ function bindTiles() {
   $app.querySelectorAll("[data-tnear]").forEach(b => b.onclick = () => { startWizard(); W.mode = "train"; W.step = "station"; W.nearAuto = true; W.nearTile = true; go("add"); });
   $app.querySelectorAll("[data-sosopen]").forEach(b => b.addEventListener("click", () => { openId = b.dataset.sos; }, true));
   $app.querySelectorAll("[data-quick]").forEach(b => b.onclick = quickAway);
-  // „Nach Hause“: wie Schnell weg, Ziel = gespeichertes Zuhause (sonst gleich das Ziel eintippen)
-  $app.querySelector("[data-fhome]")?.addEventListener("click", () => { const h = PLACES.find(x => /zuhause|zu hause|home/i.test(x.name) || x.icon === "🏠");
-    quickAway(); if (h?.place && W) { W.rTo = { ...h.place, name: h.name || h.place.name }; render(); } });
+  $app.querySelector("[data-fboard]")?.addEventListener("click", placesBoard);
   $app.querySelector("[data-inappcopy]")?.addEventListener("click", async e => { try { await navigator.clipboard.writeText("https://umstiegsheld.de/"); e.currentTarget.textContent = "Kopiert ✓"; } catch { alert("Adresse: umstiegsheld.de"); } });
   $app.querySelector("[data-finstall]")?.addEventListener("click", async () => {
     if (INSTALL) { const e = INSTALL; INSTALL = null; e.prompt(); try { const r = await e.userChoice; if (r.outcome === "accepted") localStorage.setItem("rb_installed", "1"); } catch {} return render(); }
@@ -4411,7 +4460,7 @@ function demoCard() {
     <button class="btn sec" data-demo>▶ Ausprobieren (30 Sek.)</button></section>`;
 }
 function demoPlay() {
-  funnel("demo");
+  funnel("demo"); demoHide();   // einmal angesehen (auch abgebrochen) → Beispiel-Karte und Link danach nicht mehr zeigen (Peter 19.12.)
   const steps = [
     ["Du legst deine Fahrt an", `<div class="demo-alert ok"><span class="demo-tag">Alles läuft</span><p><b>${DEMO.plan}</b></p><p>Ankunft ${DEMO.arr}. Ich passe auf – du musst nichts tun.</p></div>`],
     ["Unterwegs passiert etwas", `<div class="demo-push">🔔 <b>Umstiegsheld</b><br>Anschluss in ${DEMO.at} klappt nicht – ${DEMO.late}. Plan B: ${DEMO.nb}.</div><p class="small muted" style="margin-top:8px">Diese Mitteilung kommt von allein, sobald die Verspätung bekannt ist – oft lange bevor du umsteigst.</p>`],
