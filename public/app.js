@@ -3405,6 +3405,8 @@ function stopIcon(st) {
   if (m.includes("BUS") || m.includes("COACH")) return "bus";
   return "pin";
 }
+// Gewählte Zeit behalten (auch bei „Schnell weg“, Peter 19.12.) – sonst ab jetzt
+const keepWhen = () => (W.byArr || (W.when && W.when > Date.now() + 2 * MIN) ? W.when : Date.now());
 function startPlace(i = null) {
   const pl = i != null ? PLACES[i] : null;
   W.plIconSet = false; W.error = ""; W.plBack = W.step; W.pl = pl ? { ...pl, place: { ...pl.place } } : { id: `p${Date.now().toString(36)}`, icon: "📍", name: "", place: null };   // nichts vorbelegen – sonst wird z. B. die Arztpraxis aus Versehen „Zuhause“
@@ -3851,7 +3853,7 @@ function renderWizard() {
         const qT = W.rFrom && !W.rTo ? `${quickPlaces("rt", 3, pkPlaceKey(W.rFrom))}${dests.slice(0, W.quick ? 3 : 0).map((d, i) => qChip(`data-qd="${i}"`, `${ic("clock", "i-in")}${esc(cleanStop(d.name))}`)).join("")}` : "";
         const swap = W.rFrom || W.rTo ? `<button class="swap-btn" data-swap aria-label="Start und Ziel tauschen" title="Start und Ziel tauschen (Rückfahrt)">${ic("swap")}</button>` : "";
         return `<div class="route-card">${pickField("rf", "Von", W.rFrom, undefined, "", "", qF)}${pickField("rt", "Nach", W.rTo, undefined, "", swap, qT)}</div>`; })()}
-      ${(W.regIntent && W.reg) || W.quick ? "" : (() => { const open = (W.whenOpen ?? !!W.editId) || !!W.cal || !!W.timeNote, v = W.when || Date.now();
+      ${W.regIntent && W.reg ? "" : (() => { const open = (W.whenOpen ?? !!W.editId) || !!W.cal || !!W.timeNote, v = W.when || Date.now();
         const txt = Math.abs(v - Date.now()) < 2 * MIN && !W.byArr ? "jetzt" : `${sameDay(v, Date.now()) ? "heute" : sameDay(v, Date.now() + 864e5) ? "morgen" : new Date(v).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" })}, ${hm(new Date(v).toISOString())}`;
         return `<div class="opts${open ? " open" : ""}"><button class="opts-head" data-whenopen aria-expanded="${open}">${ic("clock")}<span>${W.byArr ? "Ankunft bis" : "Abfahrt"}</span><span class="muted small">${txt}</span><svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
           ${open ? `<div class="seg tmode" role="group" aria-label="Zeit gilt für" style="margin:2px 0 6px;grid-template-columns:1fr 1fr"><button data-tmode="dep" aria-pressed="${!W.byArr}"><b>Abfahrt ab</b></button><button data-tmode="arr" aria-pressed="${!!W.byArr}"><b>Ankunft bis</b></button></div>${whenPicker("when")}` : ""}</div>`; })()}
@@ -3863,10 +3865,10 @@ function renderWizard() {
         <li><button class="pk-row" id="byTrain"><span class="pk-ic">${ic("board")}</span><span class="pk-tx"><b>Aus der Abfahrtstafel wählen</b><small>Zug oder Bus direkt an der Haltestelle</small></span>${ic("chevr")}</button></li>
         ${W.editId || W.impOpen ? "" : `<li><button class="pk-row" id="impOpen"><span class="pk-ic">${ic("ticket")}</span><span class="pk-tx"><b>Gebuchtes Ticket einlesen</b><small>Foto, PDF oder geteilter Text</small></span>${ic("chevr")}</button></li>`}</ul>`}${back}`;
     document.getElementById("impOpen")?.addEventListener("click", () => { W.impOpen = true; render(); scrollTo(0, 0); });
-    $app.querySelectorAll("[data-qd]").forEach(b => b.onclick = () => { W.rTo = dests[+b.dataset.qd]; W.when = Date.now(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
-    $app.querySelectorAll("[data-pl]").forEach(b => b.onclick = () => { W.rTo = placeObj(PLACES[+b.dataset.pl]); W.when = Date.now(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
+    $app.querySelectorAll("[data-qd]").forEach(b => b.onclick = () => { W.rTo = dests[+b.dataset.qd]; W.when = keepWhen(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
+    $app.querySelectorAll("[data-pl]").forEach(b => b.onclick = () => { W.rTo = placeObj(PLACES[+b.dataset.pl]); W.when = keepWhen(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
     const setEnd = (key, st) => { W[key === "rf" ? "rFrom" : "rTo"] = st; if (key === "rf") W.inTrain = null; if (W.typed) delete W.typed[key]; W.retNote = "";
-      if (W.quick && key === "rt" && W.rFrom) { W.when = Date.now(); W.conns = null; W.step = "conns"; } render(); };
+      if (W.quick && key === "rt" && W.rFrom) { W.when = keepWhen(); W.conns = null; W.step = "conns"; } render(); };
     $app.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { const key = b.dataset.pick, other = key === "rf" ? W.rTo : W.rFrom;
       const r = await openPicker({ title: key === "rf" ? "Von" : W.quick ? "Wohin?" : "Nach", here: key === "rf", skipKey: other ? pkPlaceKey(other) : "" });
       if (r === "new") { W.plFor = key; return startPlace(null); } if (r) setEnd(key, r.st); });
@@ -3910,7 +3912,7 @@ function renderWizard() {
       if (!W.rFrom || !W.rTo) { W.error = !W.rFrom && !W.rTo ? "Bitte Start und Ziel wählen." : !W.rFrom ? "Bitte noch den Start wählen." : "Bitte noch das Ziel wählen."; render(); document.querySelector(".err, .error")?.scrollIntoView({ block: "center" }); return; }
       if (W.regIntent && W.reg?.kind === "win") return saveWindowRoutine();
       if (W.regIntent && W.reg?.kind === "week") return saveWeekRoutine();     // Wochenplan: Verbindung wird je Tag gesucht   // Zeitfenster: keine einzelne Verbindung nötig
-      if (W.quick) W.when = Date.now();
+      if (W.quick) W.when = keepWhen();
       if (W.regIntent && W.reg?.kind === "fix") regWhen();   // nach „Früher/Später“ und Zurück wieder von der eigentlichen Uhrzeit aus suchen
       W.arrAfter = null; W.conns = null; W.error = ""; W.fav = null; W.step = "conns"; render(); };
     // Favorit antippen → Tag wählen → suchen (etwas vor der üblichen Uhrzeit, damit sie sicher dabei ist)
