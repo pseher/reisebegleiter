@@ -635,7 +635,7 @@ function placesBoard() {
     ...(!lower.some(x => /arbeit|💼/.test(x)) ? [{ k: "new|💼|Arbeit", icon: "💼", name: "Arbeit", sub: "Adresse eintragen", add: true }] : []),
     { k: "new|📍|", icon: "＋", name: "Ort", sub: "hinzufügen", add: true }];
   const ov = document.createElement("div"); ov.className = "pb-wrap"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Meine Orte");
-  ov.innerHTML = `<div class="pb-top"><button class="link" data-pbclose>‹ Zurück</button><b>Meine Orte</b><span></span></div>
+  ov.innerHTML = `<h1 class="pb-title">Meine Orte</h1>
     <p class="small muted pb-hint">Antippen: von hier dorthin, jetzt. ${has.length ? "<b>Oder mit dem Finger von einem Ort zum anderen ziehen.</b>" : "Erst Zuhause oder Arbeit eintragen – dann reicht ein Tipp."}</p>
     <div class="pb-grid">${nodes.map(n => `<button class="pb-node${n.add ? " add" : ""}${n.k === "here" ? " here" : ""}" data-pbk="${esc(n.k)}"><span class="pb-emo" aria-hidden="true">${n.icon}</span><b>${esc(n.name)}</b><span class="small muted">${esc(n.sub)}</span></button>`).join("")}</div>
     <svg class="pb-line" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg>
@@ -643,8 +643,11 @@ function placesBoard() {
   const hd = document.querySelector("header.top");   // Menüleiste oben bleibt sichtbar (Peter 19.12.)
   if (hd) { ov.style.top = `${Math.max(0, hd.getBoundingClientRect().bottom)}px`; ov.style.paddingTop = "12px"; }
   document.body.appendChild(ov); document.body.classList.add("pb-open");
-  const close = () => { ov.remove(); document.body.classList.remove("pb-open"); hd?.removeEventListener("click", close, true); };
-  hd?.addEventListener("click", close, true);   // Hilfe/Einstellungen/Logo schließen die Orte und gehen ganz normal weiter
+  const hb = document.getElementById("hdrBack"), brand = document.querySelector(".brand");
+  if (hb) hb.hidden = false; if (brand) brand.hidden = true;   // „‹ Zurück“ oben in der blauen Leiste wie auf allen Unterseiten (Peter 19.12.)
+  const close = () => { ov.remove(); document.body.classList.remove("pb-open"); hd?.removeEventListener("click", onHd, true); headerBack(); };
+  const onHd = e => { const back = e.target.closest("#hdrBack"); close(); if (back) { e.stopPropagation(); e.preventDefault(); } };
+  hd?.addEventListener("click", onHd, true);   // Zurück schließt nur die Orte; Hilfe/Einstellungen schließen sie und gehen ganz normal weiter
   const nodeOf = k => nodes.find(n => n.k === k);
   const here = () => new Promise(res => { if (!navigator.geolocation) return res(null);
     navigator.geolocation.getCurrentPosition(p => res({ eva: "", name: "Mein Standort", area: "genau hier", lat: p.coords.latitude, lon: p.coords.longitude, stop: true, here: true }), () => res(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }); });
@@ -656,7 +659,6 @@ function placesBoard() {
     close(); startWizard(); W.quick = a.k === "here"; W.rFrom = A; W.rTo = B; W.when = Date.now(); W.conns = null; W.step = "conns"; go("add");
   };
   const addPlace = n => { close(); startWizard(); go("add"); const [, icon, name] = n.k.split("|"); startPlace(); if (W?.pl) { W.pl.icon = icon || "📍"; W.pl.name = name || ""; W.plIconSet = !!name; render(); } };
-  ov.querySelector("[data-pbclose]").onclick = close;
   ov.querySelectorAll("[data-pbfav]").forEach(b => b.onclick = () => { const f = FAVS[+b.dataset.pbfav]; close(); startWizard(); W.rFrom = f.from; W.rTo = f.to; W.when = Date.now(); W.conns = null; W.step = "conns"; go("add"); });
   // Ziehen von Ort zu Ort (Zeiger: Finger, Maus, Stift) – kurzer Tipp ohne Bewegung = von hier dorthin
   const line = ov.querySelector(".pb-line line"), svg = ov.querySelector(".pb-line");

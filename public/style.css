@@ -1208,3 +1208,4 @@ body.pb-open { overflow: hidden; }
 .is-n { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; display: grid; place-items: center; font-size: .875rem; }
 .inst-sheet .dlg-btns .btn { width: 100%; }
 .inst-sheet .link { display: inline; padding: 0; min-height: 0; vertical-align: baseline; }
+.pb-title { font-size: 1.375rem; margin: 2px 2px 6px; }
