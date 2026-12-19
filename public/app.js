@@ -3942,7 +3942,7 @@ function renderWizard() {
     const sub = !K ? `${W.byArr ? "Ankunft bis" : "Abfahrt ab"} ${fullDate(W.when)}${REGIONAL ? " · nur Nahverkehr" : ""}` : ph === "pre" ? `zum ${esc(K.first.label)} um ${hm(K.first.dep)}` : ph === "post" ? `ab ${fullDate(W.postWhen || K.earliest)}` : "";
     const stepNote = K && K.pre && K.post ? `<p class="small" style="margin:0 2px 6px"><b>${ph === "pre" ? "Teil 1 von 2" : "Teil 2 von 2"}:</b> ${ph === "pre" ? `bis ${esc(cleanStop(K.first.at.name))}` : `ab ${esc(cleanStop(K.last.to || ""))}`}</p>` : "";
     const title = ph === "none" ? `${esc(W.rFrom.name)} → ${esc(W.rTo.name)}` : `${esc(sFrom.name)} → ${esc(sTo.name)}`;
-    $app.innerHTML = `${head}<h1>${title}</h1>${W.mode === "route" && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgRoute" style="margin:0 0 6px">${ic("edit", "i-in")}Start oder Ziel ändern</button>` : ""}<p class="muted small">${(W.editId ? W.minT : MINT) ? `Umstiege mind. ${W.editId ? W.minT : MINT} Min. · ` : ""}${sub}</p>
+    $app.innerHTML = `${head}<h1>${title}</h1>${W.mode === "route" && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgRoute" style="margin:0 0 6px">${ic("edit", "i-in")}Start oder Ziel ändern</button>` : ""}${!K && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgTime" style="margin:0 0 6px 6px">${ic("clock", "i-in")}Andere Zeit</button>` : ""}<p class="muted small">${(W.editId ? W.minT : MINT) ? `Umstiege mind. ${W.editId ? W.minT : MINT} Min. · ` : ""}${sub}</p>
       ${ph === "post" && K.pre ? "" : keepPicker()}${stepNote}
       ${ph === "none" ? "" : `${err}${W.conns && (ph === "pre" ? true : !K && W.when > Date.now() + 5 * MIN) ? `<button class="btn sec mini" id="earlierC">↑ Frühere Verbindungen</button>` : ""}
       ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `${ic("check", "i-in")} Mehr Puffer (mind. ${searchMin()} Min.)` : `${ic("clock", "i-in")} Mehr Puffer beim Umsteigen`}</button>
@@ -3990,6 +3990,7 @@ function renderWizard() {
     $app.querySelector("[data-showcut]")?.addEventListener("click", () => { W.showCut = !W.showCut; render(); });
     $app.querySelector("[data-showlate]")?.addEventListener("click", () => { W.showLate = !W.showLate; render(); });
     document.getElementById("otherTime")?.addEventListener("click", () => { W.step = "route"; W.conns = null; render(); });
+    document.getElementById("chgTime")?.addEventListener("click", () => { W.quick = false; W.whenOpen = true; W.step = "route"; W.conns = null; render(); scrollTo(0, 0); });   // Zeit wählen auch nach „Schnell weg“ / „Meine Orte“ (Rückmeldung 19.12.)
     document.getElementById("chgRoute")?.addEventListener("click", () => { W.step = "route"; W.conns = null; W.legs = W.legs || []; render(); scrollTo(0, 0); });
     const reset = () => { W.arrBy = null; W.depMax = null; W.depMin = null; W.postWhen = null; W.preDone = false; W.preLegs = null; W.postLegs = null; W.conns = null; };
     $app.querySelectorAll("[data-keep]").forEach(b => b.onclick = () => { const v = b.dataset.keep; if (v === "") W.keepSet = []; else toggleKeep(+v); reset(); render(); });
