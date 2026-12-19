@@ -46,6 +46,12 @@ export function sameWay(trip, k, a) {
     && Date.parse(a.depPlan || a.dep) > Date.parse(rest[0].from.plan);
 }
 
+// Wichtige Teilstrecken (fahren selten, lange Strecken): Fernverkehr und Regionalzüge – die müssen geschafft werden
+export const isMain = l => ["FV", "RV"].includes(lineKind(l));
+// Dichter Stadtverkehr tagsüber (5–23 Uhr Berliner Zeit): S, U, Tram, Metro- und Expressbusse – verpasst man ihn, kommt gleich der nächste
+export const denseCity = (l, ms = Date.now()) => { const k = lineKind(l), lb = String(l?.label || "").replace(/^Bus\s*/i, "").trim();
+  const h = +new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", hourCycle: "h23" }).format(new Date(ms));
+  return h >= 5 && h < 23 && (["S", "U", "Tram"].includes(k) || (k === "Bus" && /^(M|X)\s?\d/i.test(lb))); };
 // Art der Linie (für Umstiegszeiten): S, U, Bus, Tram, FV (Fernverkehr), RV (Regionalverkehr), sonst Bahn
 export const lineKind = l => { const lb = String(l?.label || "").trim(), m = String(l?.mode || "");
   return /^S\s?\d/i.test(lb) || /SUBURBAN/i.test(m) ? "S" : /^U\s?\d/i.test(lb) || /SUBWAY|METRO/i.test(m) ? "U" : /TRAM/i.test(m) || /^(Tram|STR)\b/i.test(lb) ? "Tram"
@@ -149,7 +155,10 @@ export function evaluate(trip, now = Date.now()) {
     // sonst zeigt „Passt das so?“ grün und danach die Fahrt gelb
     else if (spare < growth + 2 && (a.delay >= 3 || (localSame ? gap < Math.max(usual, own) : planKnapp(gap, walk, own)))) status = "WATCH";
     else status = "OK";
-    transfers.push({ i, at: a.name, eva: a.eva, gap, planGap, tightPlan, need, own, spare, growth, localSame, until, status, reason, toMust: !!trip.legs[i + 1].must,
+    // Umstieg auf dichten Stadtverkehr (S, U, Tram, Metro-/Expressbus) tagsüber: kommt gleich der nächste – die App zeigt „knapp“ statt „gefährdet“
+    // (Peter 19.12.). Der Status bleibt intern RISK (ruhige Meldungen und Plan B wie bisher); auf wichtige Züge und feste Fahrten bleibt alles streng.
+    const easy = status === "RISK" && gap >= 0 && !trip.legs[i + 1].must && denseCity(legs[i + 1], d.rt);
+    transfers.push({ i, at: a.name, easy, eva: a.eva, gap, planGap, tightPlan, need, own, spare, growth, localSame, until, status, reason, toMust: !!trip.legs[i + 1].must,
       fromLabel: legs[i].label, toLabel: legs[i + 1].label, arrPl: a.platform, depPl: d.platform, depAt: d.name, walk, samePlace,
       fromLeg: { mode: legs[i].mode, label: legs[i].label }, toLeg: { mode: legs[i + 1].mode, label: legs[i + 1].label }, depRt: d.rt, arrRt: a.rt });
   }
@@ -272,6 +281,7 @@ export function headline(v, trip, now = Date.now()) {
   const short = t => { const x = xferText(t, `nur ${mins(t.gap)}`).replace(/\.$/, "");
     return x.startsWith("In ") ? ": " + end(x.replace(/^In .+? nur /, "nur ").replace(" zum Umsteigen", "") + ownNote(t)) : ". " + end(x + ownNote(t)); };
   const sofar = later ? `Der Umstieg in ${first.at} passt. ` : "";
+  if (next?.status === "RISK" && next.easy) return { title: `Umstieg in ${next.at} wird knapp`, sub: `${sofar}Umstieg in ${next.at}${short(next)} Klappt's nicht, kommt gleich ${(n => (n === "Bus" ? "der nächste Bus" : n === "Zug" ? "die nächste S-Bahn" : `die nächste ${n}`))(vehicle(next.toLeg).n)} – ich behalte das im Blick.` };
   if (next?.status === "RISK") return { title: next.toMust ? `${vehicle(next.toLeg).fest} ${next.toLabel} gefährdet` : `Anschluss in ${next.at} gefährdet`,
     sub: `${sofar}Umstieg in ${next.at}${short(next)} Ich behalte das im Blick.` };
   if (next?.status === "WATCH") return { title: later ? "Noch läuft alles nach Plan" : `Umstieg in ${next.at} wird knapp`,

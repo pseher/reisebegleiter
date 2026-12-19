@@ -114,6 +114,9 @@ async function liveCheck(env, list, now = Date.now()) {
 export function view(trip, now = Date.now()) {
   trip = { ...trip, legs: trip.legs.map(l => ({ ...l, from: withCoords(l.from), to: withCoords(l.to) })) };
   const v = evaluate(trip, now), st = trip.state || {};
+  // Anzeige: gefährdeter Umstieg auf dichten Stadtverkehr (der nächste kommt gleich) heißt „knapp“ – Meldungen und Plan B laufen intern wie bisher
+  v.transfers = v.transfers.map(t => (t.status === "RISK" && t.easy ? { ...t, status: "WATCH" } : t));
+  if (v.status === "RISK" && !v.transfers.some(t => t.status === "RISK")) v.status = "WATCH";
   const open = v.transfers.filter(t => t.status !== "DONE");
   const zv = v.legs[v.legs.length - 1], zw = zv.walkTo ? (zv.walkEnd || 0) * 60e3 : 0;   // Tür zu Tür: Ankunft an der Zieladresse
   const current = { dep: iso(v.legs[0].dep.rt), arr: iso(zv.arr.rt + zw), transfers: v.transfers.length,

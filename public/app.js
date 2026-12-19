@@ -3613,6 +3613,9 @@ function connList(list) {
       ${plain ? fromRow : wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß` : ""}${wE ? ` · danach ${wE} Min. zu Fuß` : ""}</span>` : ""}
       ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
       ${(() => { const m = connWhy(c); return m ? `<span class="small why-line" style="grid-column:1/3">⚠ ${esc(m)}</span>` : ""; })()}
+      ${(() => { const b = brokenAt(c.legs); if (b < 1 || connBad(c)) return ""; const m = c.legs.slice(b).find(isMainLeg);
+        return m ? `<span class="small why-line" style="grid-column:1/3">⚠ Zum ${esc(nice(m))} wird es zu knapp – beim Auswählen suche ich einen früheren Weg dorthin</span>`
+          : `<span class="small detour-line" style="grid-column:1/3">Umstieg zu knapp – beim Auswählen nehme ich ${esc(nice(c.legs[b]))} eine Fahrt später</span>`; })()}
       ${normalWhy && isDetour(c) ? `<span class="small detour-line" style="grid-column:1/3">↪ <b>Umweg</b> wegen Störung auf dem direkten Weg (${esc(normalWhy)})</span>` : ""}
       ${c.liveBad ? "" : sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight && gapLv !== "ok" ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
@@ -4381,8 +4384,11 @@ async function pickConnection(c) {
 const brokenAt = legs => { const at = l => Date.parse(l.from?.rt || l.from?.plan), arr = l => Math.max(Date.parse(l.to?.rt || l.to?.plan), Date.parse(l.to?.plan) + Math.max(0, at(l) - Date.parse(l.from?.plan)));
   return legs.findIndex((l, k) => { if (k < 1) return false; const p = legs[k - 1], gap = at(l) - arr(p), planGap = Date.parse(l.from?.plan) - Date.parse(p.to?.plan);
     return gap < 0 || (gap < (p.walk || 0) * MIN && gap < planGap); }); };
+// Wichtige Teilstrecke: Fern- und Regionalzüge (fahren selten, lange Strecken) – wie lineKind „FV“/„RV“ im Server
+const isMainLeg = l => /HIGHSPEED|LONG_DISTANCE|NIGHT_RAIL|REGIONAL/i.test(String(l?.mode || "")) || /^(ICE|IC|EC|ECE|EN|NJ|RJX?|FLX|IRE|RE|RB|MEX|FEX|ODEG|HBX|NWB|ERB|ME|BRB|STB|TGV|D)\s?\d/i.test(String(l?.label || "").trim());
 async function earlierFeeder(legs, c) {
   const i = brokenAt(legs); if (i < 1) return null;
+  if (!legs.slice(i).some(isMainLeg)) return null;   // danach nur Stadtverkehr: der nächste Bus/die nächste Bahn kommt gleich – dann einfach den nächsten nehmen
   const main = legs[i], st = main.from, dep = Date.parse(main.from?.rt || main.from?.plan);
   const A = W.rFrom?.lat != null ? W.rFrom : legs[0].from;
   if (st?.lat == null || A?.lat == null) return null;

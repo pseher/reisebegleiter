@@ -1,7 +1,7 @@
 import { flush, count } from "./stats.js";
 import { budgetStart, budgetEnd, budgetLeft, essential } from "./budget.js";
 // Überwachung: Echtzeit für laufende Reisen holen, bewerten, Plan B vorbereiten, Meldungen schicken.
-import { evaluate, diff, transferMinutes, changesFV, overnight, platWord, isStreet, stopKey, sameStopKey, lineKey, femLine, shortName, sameWay, lineKind } from "./engine.js";
+import { evaluate, diff, transferMinutes, changesFV, overnight, platWord, isStreet, stopKey, sameStopKey, lineKey, femLine, shortName, sameWay, lineKind, denseCity, isMain } from "./engine.js";
 export { stopKey, femLine, sameWay };
 import { findJourney } from "./openboards.js";
 import { connections, resolveConnection, resolveLeg, rideOn, tripStops } from "./routing.js";
@@ -323,12 +323,19 @@ const markGreen = (trip, k, list, now) => { for (const a of list || []) { const 
 
 // Anschluss sicher weg (nicht der eigene Zug ausgefallen) und die nächste Möglichkeit ist derselbe Weg: still übernehmen
 export function autoPick(trip, v, alt) {
-  if (v.phase !== "enroute" || trip.state?.follow?.trip || trip.state?.missed || trip.state?.sos) return null;
+  if (trip.state?.follow?.trip || trip.state?.missed || trip.state?.sos || v.phase === "done") return null;
   const k = v.transfers.findIndex(t => t.status !== "DONE");
   const t = v.transfers[k];
-  if (!t || t.status !== "LOST" || trip.state?.noAuto || v.legs[k].arr.cancelled || v.legs[k].dep.cancelled) return null;
-  const p = trip.state?.tr?.[k];   // kein Hin und Her: erst, wenn schon die vorige Prüfung „nicht zu schaffen“ ergab
-  if (!(p && (p.conf === "LOST" || p.pend === "LOST"))) return null;
+  if (!t || trip.state?.noAuto || v.legs[k].arr.cancelled || v.legs[k].dep.cancelled) return null;
+  const p = trip.state?.tr?.[k];   // kein Hin und Her: erst, wenn schon die vorige Prüfung dasselbe ergab
+  // Anschluss auf dichten Stadtverkehr (Peter 19.12.): praktisch nicht mehr zu schaffen (keine Luft nach dem Fußweg) → gleich den nächsten passenden
+  // einplanen – auch schon vor der Abfahrt. Sonst wie bisher: nur unterwegs und erst bei „nicht zu schaffen“.
+  const cityNext = t.easy || (denseCity(trip.legs[k + 1], Date.parse(trip.legs[k + 1].from.rt || trip.legs[k + 1].from.plan)) && !trip.legs[k + 1].must && !isMain(trip.legs[k + 1]));
+  if (cityNext && (t.status === "LOST" || t.spare < 0) && p && ["WATCH", "RISK", "LOST"].includes(p.conf)) { /* weiter unten: gleichen Weg wählen */ }
+  else {
+    if (v.phase !== "enroute" || t.status !== "LOST") return null;
+    if (!(p && (p.conf === "LOST" || p.pend === "LOST"))) return null;
+  }
   const list = alt[k] || [];
   const ok = list.map((a, i) => ({ a, i })).filter(o => !o.a.legs?.some(l => l.cancelled) && o.a.watch?.ok !== false);
   const best = Math.min(...ok.map(o => Date.parse(o.a.arr || o.a.dep)));
