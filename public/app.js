@@ -1507,7 +1507,10 @@ function ansageCard(t) {
     extra += `<p class="an-note">${lost ? `Anschluss in ${esc(cleanStop(x.at))} klappt wohl nicht${x.walk > 0 && x.gap >= 0 && x.gap < x.walk ? ` (${Math.round(x.gap)} Min., aber ${Math.round(x.walk)} zu Fuß)` : ""}.` : `Umstieg in ${esc(cleanStop(x.at))} wird knapp: ${Math.round(x.gap)} Min.${x.walk ? `, davon ${Math.round(x.walk)} zu Fuß – nur ${Math.max(0, Math.round(x.gap - x.walk))} Min. Luft` : ""}.`}</p>`;
     // Das Wichtigste – was du dann nimmst – deutlich abgesetzt (Peter 19.12.)
     if (alt2) { const cut = alt2.indexOf(" – "), main = cut > 0 ? alt2.slice(0, cut) : alt2, rest = cut > 0 ? alt2.slice(cut) : "";
-      extra += `<p class="an-fallback">${ic("alt", "i-in")}<span>${lost ? "Dann nimmst du" : "Klappt's nicht:"} <b>${main}</b>${rest}.</span></p>`; } }
+      // Ein Tipp übernimmt diese Teilverbindung in den Plan – dann ist die Fahrt wieder grün (Peter 19.12.)
+      const aa = calmAlt(t, dk), ai = aa ? (t.transfers[dk].alt || []).indexOf(aa) : -1;
+      const take = ai >= 0 && t.follow !== true ? `<button class="btn small-btn an-take" data-adopt="${t.id}|${dk}|${ai}" data-zb="${aa.zb ? "1" : ""}" data-adopt-text="${esc(`${aa.label}: ab ${hm(aa.dep)}, an ${hm(aa.arr || aa.dep)}`)}">Übernehmen</button>` : "";
+      extra += `<div class="an-fallback">${ic("alt", "i-in")}<span>${lost ? "Dann nimmst du" : "Klappt's nicht:"} <b>${main}</b>${rest}.</span>${lost ? take : ""}</div>`; } }
   const since = n.depAt ? Date.now() - Date.parse(n.depAt) : -1;
   // Ausstieg verpasst? Bis 4 Min. nach der Ankunft am Umstieg: Weg ab dem nächsten Halt dieses Zugs (ohne Standort)
   const pk = n.kind === "change" && n.i > 0 ? n.i - 1 : n.kind === "ride-change" ? n.i : -1, pv = pk >= 0 ? t.legs[pk] : null, sinceArr = pv ? Date.now() - Date.parse(pv.arr.rt) : -1;
