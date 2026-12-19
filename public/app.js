@@ -451,7 +451,7 @@ function renderList(active) {
     ${nowList.length > 3 ? `<button class="link small now-more" data-nowmore>${NOW_MORE ? "Weniger zeigen" : `+ ${nowList.length - 3} weitere jetzt`}</button>` : ""}
     ${fresh && NEWHOME ? "" : inAppCard()}
     ${idleCard()}
-    ${fresh && NEWHOME ? freshTiles() : tiles(cur, nowShown)}
+    ${fresh ? freshTiles() : `<button class="btn cta-big cta-mid" data-quick>${ic("locate", "i-in")} Schnell weg – wohin?</button>${tiles(cur, nowShown)}`}
     ${fresh && NEWHOME ? freshFoot() : fresh ? `<ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>${demoCard()}` : ""}
     ${justDone.length ? `<div class="sec-row"><span>Gerade angekommen</span></div><ul class="trips compact">${justDone.map(row).join("")}</ul>` : ""}
     ${justDone.map(x => fbTripCard(x.t)).find(Boolean) || ""}
@@ -599,9 +599,9 @@ const leadMs = r => (r.lead || 180) * MIN, leadTxt = r => ((r.lead || 180) >= 12
 const pendAt = r => Date.parse(r.next.at) - leadMs(r);
 const pendText = r => (pendAt(r) > Date.now() ? `Überwachung ab ${hm(new Date(pendAt(r)).toISOString())}` : "Überwachung startet gleich");
 // Vier Kacheln: alles, was man starten kann
-// ---------- Entwurf neue Startseite für neue Besucher (Testrunde 19.12.): erst aktiv mit ?neu=1 ----------
+// ---------- Startseite für neue Besucher (Testrunde 19.12.) ----------
 // Ein Hauptweg statt vier gleich lauter Kacheln, das stärkste Argument (Plan B) über der Falz, Installieren mit Nutzen, Instagram-Hinweis klein.
-const NEWHOME = (() => { try { if (/[?&]neu=1\b/.test(location.search)) localStorage.setItem("rb_newhome", "1"); if (/[?&]neu=0\b/.test(location.search)) localStorage.removeItem("rb_newhome"); return localStorage.getItem("rb_newhome") === "1"; } catch { return false; } })();
+const NEWHOME = true;   // neue Startseite für alle freigegeben (Peter 19.12.)
 function freshTop() {
   const inapp = INAPP && !standalone ? `<p class="inapp-line small">${ic("info", "i-in")} Im ${esc(INAPP)}-Browser kann ich dich später nicht warnen. <button class="link small" data-inappcopy>Link kopieren</button> und in ${isIOS ? "Safari" : "Chrome"} öffnen – oder erst hier ausprobieren.</p>` : "";
   return `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1>
@@ -689,7 +689,7 @@ function tiles(cur, shown = []) {
     ${tile("data-tnear", ic("board"), "Abfahrten hier", "Haltestellen in deiner Nähe")}
     ${sosTrip && (sosTrip.status === "RISK" || sosTrip.status === "LOST") ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "!", "SOS: Anschluss in Gefahr", "Dein Plan klappt wohl nicht – ich suche sofort eine andere Verbindung", redTop ? "quick" : "sos")
       : sosTrip && sosTrip.status === "WATCH" ? tile(`data-sos="${sosTrip.id}" data-sosopen`, ic("alt"), "Anschluss wird knapp", "Möglichkeiten ab deinem Zug ansehen", "quick")
-      : tile("data-quick", ic("locate"), "Schnell weg", "Ab hier, jetzt – wohin?", "quick")}
+      : tile("data-fboard", `<span class="ti-emo">🏠</span>`, "Meine Orte", PLACES.some(x => x.place) ? "Antippen oder von Ort zu Ort ziehen" : "Zuhause, Arbeit … mit einem Tipp")}
   </div>`;
 }
 function bindTiles() {

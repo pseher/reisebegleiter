@@ -1188,3 +1188,4 @@ body.pb-open { overflow: hidden; }
 .pb-favs { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 8px; }
 .pb-favs button { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .ti-emo { font-size: 1.3rem; line-height: 1; }
+.btn.cta-big.cta-mid { padding: 12px 16px; font-size: 1rem; margin: 6px 0 10px; }
