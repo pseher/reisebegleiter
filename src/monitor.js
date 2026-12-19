@@ -324,7 +324,7 @@ const markGreen = (trip, k, list, now) => { for (const a of list || []) { const 
 // Anschluss sicher weg (nicht der eigene Zug ausgefallen) und die nächste Möglichkeit ist derselbe Weg: still übernehmen
 export function autoPick(trip, v, alt) {
   if (trip.state?.follow?.trip || trip.state?.missed || trip.state?.sos || v.phase === "done") return null;
-  const k = v.transfers.findIndex(t => t.status !== "DONE");
+  const k = v.transfers.findIndex(t => t.status !== "DONE" && t.status !== "OK");   // der erste Umstieg, der nicht passt (davor kann alles gut sein)
   const t = v.transfers[k];
   if (!t || trip.state?.noAuto || v.legs[k].arr.cancelled || v.legs[k].dep.cancelled) return null;
   const p = trip.state?.tr?.[k];   // kein Hin und Her: erst, wenn schon die vorige Prüfung dasselbe ergab

@@ -52,3 +52,17 @@ test("RE 1 +12, Bus M29 nur 4 Min. später bei 10 Min. Fußweg: nicht „knapp�
   assert.equal(tr.gap, 4); assert.equal(tr.status, "RISK"); assert.equal(tr.easy, false);
   assert.match(v.title, /klappt wohl nicht/); assert.match(v.sub, /nur 4 Min\..*10 Min\. zu Fuß/);
 });
+
+test("Zubringer davor passt (Tram → RE 1 OK), Stadt-Anschluss danach nicht: trotzdem automatisch umstellen", async () => {
+  const { autoPick } = await import("../src/monitor.js");
+  const t = trip("Bus M29", "BUS", 25), now = T0 - 30 * 60e3;
+  t.legs.unshift({ label: "Tram 1", mode: "TRAM", from: { name: "Arndtstr.", plan: iso(-19) }, to: { name: "Magdeburg Hbf", plan: iso(-15), lat: 52.1302, lon: 11.6274 } });
+  t.legs[1].from = { ...t.legs[1].from, lat: 52.1302, lon: 11.6274 };
+  t.obs.unshift({});
+  const v = evaluate(t, now);
+  assert.equal(v.transfers[0].status, "OK");
+  const alt = { 1: [{ kind: "next", from: 1, dep: iso(131), arr: iso(143), legs: [{ label: "Bus M29", mode: "BUS", from: { name: "Adenauerplatz", plan: iso(131) }, to: { name: "Roseneck", plan: iso(143) } }], watch: { ok: true } }] };
+  t.state = { tr: [{ conf: "OK" }, { conf: v.transfers[1].status }] };
+  const p = autoPick(t, v, alt);
+  assert.ok(p && p.k === 1, JSON.stringify({ p, tr: v.transfers.map(x => [x.status, x.gap, x.spare]) }));
+});
