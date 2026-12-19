@@ -44,3 +44,10 @@ test("Stadt-Anschluss praktisch nicht zu schaffen: schon vor der Abfahrt still d
   const p = autoPick(t, v, alt);
   assert.ok(p && p.k === 0, JSON.stringify({ p, st: v.transfers[0].status, spare: v.transfers[0].spare }));
 });
+
+test("RE 1 +12, Bus M29 nur 4 Min. später bei 10 Min. Fußweg: nicht „knapp“, sondern „klappt wohl nicht“ (Peter 19.12., 10:24)", () => {
+  const t = trip("Bus M29", "BUS", 12); t.legs[1].from.plan = iso(111);   // Ankunft 12:59 (+12), Bus 13:03
+  const v = evaluate(t, T0 - 20 * 60e3), tr = v.transfers[0];
+  assert.equal(tr.gap, 4); assert.equal(tr.status, "RISK"); assert.equal(tr.easy, false);
+  assert.match(v.title, /klappt wohl nicht/); assert.match(v.sub, /nur 4 Min\..*10 Min\. zu Fuß/);
+});

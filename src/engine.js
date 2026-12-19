@@ -157,7 +157,9 @@ export function evaluate(trip, now = Date.now()) {
     else status = "OK";
     // Umstieg auf dichten Stadtverkehr (S, U, Tram, Metro-/Expressbus) tagsüber: kommt gleich der nächste – die App zeigt „knapp“ statt „gefährdet“
     // (Peter 19.12.). Der Status bleibt intern RISK (ruhige Meldungen und Plan B wie bisher); auf wichtige Züge und feste Fahrten bleibt alles streng.
-    const easy = status === "RISK" && gap >= 0 && !trip.legs[i + 1].must && denseCity(legs[i + 1], d.rt);
+    // Umstieg mit Fußweg: kürzer als der Fußweg ist praktisch verpasst („4 Min., davon 10 zu Fuß“) – wie eine negative Lücke behandeln
+    if (walk > 0 && gap >= 0 && gap < walk && gap < planGap && ["OK", "WATCH"].includes(status) && d.rt > now) status = "RISK";   // nur durch Verspätung – geplante Wege hat die Auskunft geprüft
+    const easy = status === "RISK" && gap >= walk && !trip.legs[i + 1].must && denseCity(legs[i + 1], d.rt);
     transfers.push({ i, at: a.name, easy, eva: a.eva, gap, planGap, tightPlan, need, own, spare, growth, localSame, until, status, reason, toMust: !!trip.legs[i + 1].must,
       fromLabel: legs[i].label, toLabel: legs[i + 1].label, arrPl: a.platform, depPl: d.platform, depAt: d.name, walk, samePlace,
       fromLeg: { mode: legs[i].mode, label: legs[i].label }, toLeg: { mode: legs[i + 1].mode, label: legs[i + 1].label }, depRt: d.rt, arrRt: a.rt });
@@ -273,6 +275,8 @@ export function headline(v, trip, now = Date.now()) {
   if (next?.status === "LOST" && next.toMust) return { title: `${vehicle(next.toLeg).fest} ${next.toLabel} in Gefahr`, sub: next.reason === "cancel" ? `${next.toLabel} fällt aus.` : `${next.fromLabel} kommt in ${next.at} erst ${hm(next.arrRt)} an, ${next.toLabel} fährt ${hm(next.depRt)}.` };
   if (next?.status === "LOST" && now > next.depRt && next.reason !== "cancel") return { title: `Anschluss in ${next.at} verpasst`, sub: `${next.toLabel} ist schon weg. Deine Möglichkeiten stehen unter „So kommst du jetzt weiter“.` };
   if (next?.status === "LOST") return { title: `Anschluss in ${next.at} klappt nicht`, sub: next.reason === "cancel" ? `${next.toLabel} in ${next.at} fällt aus.` : `${next.fromLabel} kommt in ${next.at} erst ${hm(next.arrRt)} an, ${next.toLabel} fährt ${hm(next.depRt)}.` };
+  if (next?.status === "RISK" && next.gap >= 0 && next.walk > 0 && next.gap < next.walk && next.gap < next.planGap) return { title: next.toMust ? `${vehicle(next.toLeg).fest} ${next.toLabel} klappt wohl nicht` : `Anschluss in ${next.at} klappt wohl nicht`,
+    sub: `Nach der aktuellen Verspätung bleiben in ${next.at} nur ${mins(next.gap)} – der Weg zu ${next.toLabel} dauert ca. ${mins(next.walk)} zu Fuß. Deine Möglichkeiten stehen darunter.` };
   if (next?.status === "RISK" && next.gap < 0) return { title: next.toMust ? `${vehicle(next.toLeg).fest} ${next.toLabel} klappt wohl nicht` : `Anschluss in ${next.at} klappt wohl nicht`,
     sub: `Nach der aktuellen Verspätung kommst du in ${next.at} ca. ${mins(-next.gap)} nach der Abfahrt von ${next.toLabel} an. Das kann sich noch ändern – deine Möglichkeiten stehen darunter.` };
   // „8 Min. (Gleis 4 → Gleis 11), etwas weniger als deine 10 Min.“ – ohne den Ort doppelt zu nennen

@@ -101,6 +101,8 @@ async function liveCheck(env, list, now = Date.now()) {
   await watchAlts(env, alts, now, 0).catch(e => console.log("Suche live:", e.message));
   for (const a of alts) { const w = a.watch; if (!w) continue;
     if (w.live && w.legs?.[0]) { a.c.liveDep = new Date(w.legs[0].dep).toISOString(); a.c.liveDelay = w.legs[0].delay || 0; a.c.liveArr = new Date(w.legs[w.legs.length - 1].arr).toISOString(); }
+    // Live-Zeiten je Teilstrecke übernehmen (Peter 19.12.: RE 1 +12 stand nicht in der Suche – angelegt wurde ein Umstieg, der nie zu schaffen war)
+    w.legs?.forEach((x, i) => { const L = a.c.legs[i]; if (L && x.live) { L.from = { ...L.from, rt: x.dep }; L.to = { ...L.to, rt: x.arr }; } });
     w.legs?.forEach((x, i) => { if (x.c && a.c.legs[i]) a.c.legs[i].cancelled = true; if (x.msgs?.length && a.c.legs[i]) a.c.legs[i].msgs = x.msgs.map(m => String(m).slice(0, 160)); });
     if (w.cancelled) { a.c.cancelled = true; count("conn_cut"); }
     // geplatzter Umstieg nur, wenn beide Züge am Umstieg echte Prognosen haben (sonst wäre es geraten) – mit den Zeiten, damit man es nachprüfen kann
