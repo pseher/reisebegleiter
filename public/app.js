@@ -3815,7 +3815,7 @@ function renderWizard() {
         : `<input type="search" id="plq" placeholder="Adresse oder Ort" autocomplete="off" value="${esc(W.plq || "")}">
       <div class="qrow">${qChip("data-plhere", `${ic("locate", "i-in")}Hier, wo ich gerade bin`)}</div><ul class="list" id="plRes"></ul>`}
       <p class="small muted" style="margin:14px 0 0">Deine Orte werden wie die Favoriten mit deinem Konto gespeichert, damit sie auf all deinen verbundenen Geräten da sind. Löschen kannst du sie jederzeit.</p>
-      ${err}<button class="btn big-btn" id="plSave">${edit ? "Speichern" : "Ort speichern"}</button>
+      ${err}<button class="btn big-btn sticky-done" id="plSave">${edit ? "Speichern" : "Ort speichern"}</button>
       ${edit ? `<button class="btn danger" id="plDel">Ort löschen</button>` : ""}${back}`;
     const keep = () => { P.icon = document.getElementById("plIcon").value.trim() || "📍"; P.name = document.getElementById("plName").value.trim();
       // eigener Name, Symbol nie angefasst: nicht das 🏠 von „Zuhause“ behalten
