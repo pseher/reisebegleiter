@@ -640,8 +640,11 @@ function placesBoard() {
     <div class="pb-grid">${nodes.map(n => `<button class="pb-node${n.add ? " add" : ""}${n.k === "here" ? " here" : ""}" data-pbk="${esc(n.k)}"><span class="pb-emo" aria-hidden="true">${n.icon}</span><b>${esc(n.name)}</b><span class="small muted">${esc(n.sub)}</span></button>`).join("")}</div>
     <svg class="pb-line" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg>
     ${FAVS.length ? `<p class="pk-h" style="margin-top:16px">Deine Strecken</p><ul class="pb-favs">${FAVS.slice(0, 8).map((f, i) => `<li><button data-pbfav="${i}"><b>${esc(cleanStop(f.from.name))} → ${esc(cleanStop(f.to.name))}</b><span class="small muted">sonst ${esc(f.time)} · ${esc(f.trains.join(" → "))}</span></button></li>`).join("")}</ul>` : ""}`;
+  const hd = document.querySelector("header.top");   // Menüleiste oben bleibt sichtbar (Peter 19.12.)
+  if (hd) { ov.style.top = `${Math.max(0, hd.getBoundingClientRect().bottom)}px`; ov.style.paddingTop = "12px"; }
   document.body.appendChild(ov); document.body.classList.add("pb-open");
-  const close = () => { ov.remove(); document.body.classList.remove("pb-open"); };
+  const close = () => { ov.remove(); document.body.classList.remove("pb-open"); hd?.removeEventListener("click", close, true); };
+  hd?.addEventListener("click", close, true);   // Hilfe/Einstellungen/Logo schließen die Orte und gehen ganz normal weiter
   const nodeOf = k => nodes.find(n => n.k === k);
   const here = () => new Promise(res => { if (!navigator.geolocation) return res(null);
     navigator.geolocation.getCurrentPosition(p => res({ eva: "", name: "Mein Standort", area: "genau hier", lat: p.coords.latitude, lon: p.coords.longitude, stop: true, here: true }), () => res(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }); });
