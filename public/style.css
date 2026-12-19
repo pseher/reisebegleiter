@@ -1221,3 +1221,5 @@ body.pb-open { overflow: hidden; }
 .why-cut { font-weight: 600; color: var(--watch); }
 .detour-line { color: var(--muted); }
 .detour-line b { color: var(--ink); }
+.ansage.an-risk { border-color: var(--risk); background: var(--risk-bg); }
+.an-risk .an-pill { background: var(--risk); color: #fff; }

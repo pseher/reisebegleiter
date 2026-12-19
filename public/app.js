@@ -1467,8 +1467,8 @@ function ansageCard(t) {
   // Anschluss weg und kein gleicher Weg: das ist eine echte Entscheidung – die bisherige Ansicht (Plan B) übernimmt
   if (lostNow && !sw) return lostAnsage(t);
   const vn = vehicleOf(nl).n, nextWord = `${["U-Bahn", "Tram", "Fähre"].includes(vn) ? "Nächste" : "Nächster"} ${vn}`;
-  const tone = t.auto || lostNow ? "new" : planOnly(t) ? "plan" : late || t.status === "RISK" || t.status === "WATCH" ? "watch" : "ok";
-  const pill = lostNow ? nextWord : { new: "Neuer Weg", plan: "Laut Fahrplan", watch: late ? "Knapp" : (t.finalDelay || 0) >= 3 ? `${t.finalDelay} Min. später` : "Knapp", ok: "Läuft" }[tone];
+  const tone = t.auto || lostNow ? "new" : planOnly(t) ? "plan" : t.status === "RISK" ? "risk" : late || t.status === "WATCH" ? "watch" : "ok";   // gleiche Stufe wie auf der Startseite (Peter 19.12.)
+  const pill = lostNow ? nextWord : { new: "Neuer Weg", plan: "Laut Fahrplan", watch: late ? "Knapp" : (t.finalDelay || 0) >= 3 ? `${t.finalDelay} Min. später` : "Knapp", risk: KICKER.RISK, ok: "Läuft" }[tone];
   let doW, where, sub = "", at, delay = 0, then = "", extra = "";
   const leaveFirst = n.kind === "board" && n.leave && Date.now() < leaveAt(n.at, n.walkFrom.min);
   if (leaveFirst) {
@@ -1504,7 +1504,7 @@ function ansageCard(t) {
   const dsFrom = n.kind === "ride-change" ? n.i + 1 : n.i, dk = (t.transfers || []).findIndex((x, k) => k >= dsFrom && x.status !== "DONE" && x.status !== "OK");
   if (dk >= 0 && n.kind !== "ride-arrive") { const x = t.transfers[dk], nl2 = t.legs[dk + 1], lost = x.status === "LOST" || x.gap < 0;
     const alt2 = calmText(t, dk);
-    extra += `<p class="an-note">${lost ? `Anschluss in ${esc(cleanStop(x.at))} klappt wohl nicht${alt2 ? ` – dann nimmst du einfach ${alt2}` : ""}.` : `Umstieg in ${esc(cleanStop(x.at))} wird knapp (${Math.round(x.gap)} Min.).${alt2 ? ` Klappt's nicht: ${alt2}.` : ""}`}</p>`; }
+    extra += `<p class="an-note">${lost ? `Anschluss in ${esc(cleanStop(x.at))} klappt wohl nicht${alt2 ? ` – dann nimmst du einfach ${alt2}` : ""}.` : `Umstieg in ${esc(cleanStop(x.at))} wird knapp: ${Math.round(x.gap)} Min.${x.walk ? `, davon ${Math.round(x.walk)} zu Fuß – nur ${Math.max(0, Math.round(x.gap - x.walk))} Min. Luft` : ""}.${alt2 ? ` Klappt's nicht: ${alt2}.` : ""}`}</p>`; }
   const since = n.depAt ? Date.now() - Date.parse(n.depAt) : -1;
   // Ausstieg verpasst? Bis 4 Min. nach der Ankunft am Umstieg: Weg ab dem nächsten Halt dieses Zugs (ohne Standort)
   const pk = n.kind === "change" && n.i > 0 ? n.i - 1 : n.kind === "ride-change" ? n.i : -1, pv = pk >= 0 ? t.legs[pk] : null, sinceArr = pv ? Date.now() - Date.parse(pv.arr.rt) : -1;
@@ -1513,7 +1513,7 @@ function ansageCard(t) {
     (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN ? `<button class="link small" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen?</button>` : "",
     pv && sinceArr >= 0 && sinceArr <= 4 * MIN && !overOk(t, pk) ? `<button class="link small" data-overshot="${t.id}|${pk}">Nicht ausgestiegen?</button>` : "",
     t.canUndo ? `<button class="link small" data-undo="${t.id}">Zurück zum alten Plan</button>` : t.canFirst ? `<button class="link small" data-undo="${t.id}" data-first="1">Zurück zum alten Plan</button>` : "",
-    tone === "watch" || tone === "new" ? `<button class="link small" data-optopen="${t.id}">Andere Wege</button>` : "",
+    tone === "watch" || tone === "risk" || tone === "new" ? `<button class="link small" data-optopen="${t.id}">Andere Wege</button>` : "",
   ].filter(Boolean).slice(0, 2);
   // Immer erreichbar, aber still: falls du ganz woanders bist (falscher Zug, falsch ausgestiegen …) – nur wenn sonst kein Link da ist
   if (!links.length && t.follow !== true && !farAway(t)) links.push(`<button class="link small" data-here="${t.id}" data-mode="now" data-woanders="1">Ich bin woanders</button>`);
@@ -2004,7 +2004,7 @@ function rideSlot(a, b) {
   if (r === undefined) return `<span class="ride-alt" data-ride="${esc(k)}"></span>`;
   if (!r) return "";
   const l0 = r.legs[0], lz = r.legs[r.legs.length - 1];
-  return `<span class="ride-alt">${ic("bus", "i-in")}<span><b>Lieber fahren:</b> ${r.legs.map(x => `<b>${esc(x.label)}</b>`).join(" → ")} ab ${esc(cleanStop(l0.from.name))} ${hm(l0.from.plan)} → an ${hm(lz.to.plan)}${r.walkStart ? ` <span class="muted">(ca. ${r.walkStart} Min. zur Haltestelle)</span>` : ""}</span></span>`;
+  return `<span class="ride-alt">${ic("bus", "i-in")}<span><b>Lieber fahren:</b> ${r.legs.map(x => `<b>${esc(nice(x))}</b>`).join(" → ")} ab ${esc(cleanStop(l0.from.name))} ${hm(l0.from.plan)} → an ${hm(lz.to.plan)}${r.walkStart ? ` <span class="muted">(ca. ${r.walkStart} Min. zur Haltestelle)</span>` : ""}</span></span>`;
 }
 async function loadRides() {
   const els = [...$app.querySelectorAll("[data-ride]")].filter(e => !RIDES.has(e.dataset.ride));
@@ -2115,7 +2115,9 @@ const MODE = { BUS: ["Bus", "Bus"], COACH: ["Bus", "Bus"], TRAM: ["Tram", "Tram"
 // Linien einer Möglichkeit in einer Zeile: „Bus 249 → U 7 → 9 Min. zu Fuß“ bzw. „… → dann wie geplant (Bus 248)“
 const altLines = a => [...(a.walkStart >= 1 ? [`<span class="muted">${a.walkStart} Min. zu Fuß</span>`] : []), ...(a.legs || []).map(l => `<span class="lbadge">${esc(nice(l))}</span>`), ...(a.walkEnd ? [`<span class="muted">${a.walkEnd} Min. zu Fuß</span>`] : []), ...(a.reach ? [`<span class="muted">dann wie geplant</span>`] : [])].join(" → ");
 // Ohne Linienangabe in den Daten (z. B. zusätzlicher Zug der Bahn): „Zug“ statt „?“
-const nice = l => { const m = MODE[l.mode], lb = String(l.label || "").trim(); if (!lb || lb === "?") return /BUS/i.test(l.mode || "") ? "Bus" : "Zug"; return m && /^\d/.test(lb) ? `${m[0]} ${lb}` : lb; };
+// Ersatzverkehr: Bus mit S-/U-/RE-/RB-Liniennamen (z. B. „Bus S42“ ab Kaiser-Friedrich-Str.) heißt „Ersatzbus S 42“ – sonst läuft man zum Gleis (Peter 19.12.)
+const sevName = lb => { const m = /^Bus\s+((?:S|U|RE|RB)\s?\d+\w*)$/i.exec(lb); return m ? `Ersatzbus ${m[1].replace(/^([A-Za-z]+)\s?(\d)/, "$1 $2")}` : null; };
+const nice = l => { const m = MODE[l.mode], lb = String(l.label || "").trim(); if (!lb || lb === "?") return /BUS/i.test(l.mode || "") ? "Bus" : "Zug"; return sevName(lb) || (m && /^\d/.test(lb) ? `${m[0]} ${lb}` : lb); };
 // Richtiges Wort fürs Verkehrsmittel (wie im Server): Zug, Bus, Tram, U-Bahn, Fähre
 const isTrain = l => /RAIL/.test(String(l?.mode || "")) || /^(ICE|IC|EC|ECE|RJX?|NJ|EN|IRE|RE|RB|S|FLX|D|TGV|ES|EST|MEX|ALX|ODEG|HEX)\s*\d/i.test(String(l?.label || "").trim());
 const vehicleOf = l => { const m = String(l?.mode || ""), lb = String(l?.label || "").trim();
@@ -3580,8 +3582,8 @@ function connList(list) {
     const real = gaps.filter(x => !x.sit), tight = real.sort((a, b) => (a.g - (a.w || 0) * 0.8) - (b.g - (b.w || 0) * 0.8))[0], sitG = gaps.find(x => x.sit);
     // ganze Fahrt zeigen – mit den festen Zügen (wie bisher) und dem schon gewählten Teil
     const keptL = K ? R.legs.slice(K.a, K.b + 1).map(x => esc(x.label)) : [];
-    const before = ph === "post" ? (W.preLegs ? W.preLegs.map(l => esc(l.label)) : R.legs.slice(0, K.a).map(x => esc(x.label))) : [];
-    let labels = ph === "pre" ? [...L.map(l => esc(l.label)), ...keptL, ...(K.post ? ["…"] : [])] : ph === "post" ? [...before, ...keptL, ...L.map(l => esc(l.label))] : L.map(l => esc(l.label));
+    const before = ph === "post" ? (W.preLegs ? W.preLegs.map(l => esc(nice(l))) : R.legs.slice(0, K.a).map(x => esc(nice(x)))) : [];
+    let labels = ph === "pre" ? [...L.map(l => esc(nice(l))), ...keptL, ...(K.post ? ["…"] : [])] : ph === "post" ? [...before, ...keptL, ...L.map(l => esc(nice(l)))] : L.map(l => esc(nice(l)));
     labels = labels.filter((x, k) => k === 0 || !same(x, labels[k - 1]));   // im selben Zug sitzen bleiben: nur einmal nennen
     const nT = labels.filter(x => x !== "…").length - 1;
     const tripDep = ph === "post" ? (W.preLegs ? W.preLegs[0].from.plan : R.legs[0].dep) : dep;

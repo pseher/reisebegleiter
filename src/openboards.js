@@ -124,11 +124,15 @@ export async function findJourney(env, kind, eva, jid, aroundMs, { planMs, windo
   add(aroundMs);
   if (planMs && Math.abs(planMs - aroundMs) > 15 * 60e3) add(planMs);
   for (let i = 1; starts.length < windows + (planMs ? 1 : 0) && i < 20; i++) add(aroundMs + i * (WINDOW_MIN - 5) * 60e3);
-  let twin = null;
+  let twin = null, gone = null;
   for (const s of starts) {
     const list = await board(env, kind, eva, s, { cache, maxVia });
-    const hit = list.find(x => x.jid === jid);
-    if (hit) return hit;
+    // Derselbe Zug kann zweimal am Bahnhof stehen – z. B. umgeleiteter ICE 843: „Halt entfällt“ in Berlin Hbf (tief), dafür Zusatzhalt oben (Peter 19.12.).
+    // Dann zählt der Halt, der stattfindet; „ausgefallen“ nur, wenn es keinen anderen gibt.
+    const near0 = x => Math.abs(Date.parse(x.plan) - aroundMs);
+    const hits = list.filter(x => x.jid === jid).sort((a, b) => (a.cancelled - b.cancelled) || near0(a) - near0(b));
+    if (hits[0] && !hits[0].cancelled) return hits[0];
+    if (hits[0] && !gone) gone = hits[0];
     // Rückfall: gleiche Linie, erste passende Zeit nach der Abfahrt (z. B. gekoppelte S-Bahn-Zugteile mit eigener Kennung)
     if (label && after && expect != null) {
       const d = x => Math.abs(Date.parse(x.plan) - expect);
@@ -136,5 +140,5 @@ export async function findJourney(env, kind, eva, jid, aroundMs, { planMs, windo
       if (c && (!twin || d(c) < d(twin))) twin = c;
     } else if (!twin && label && after) twin = list.filter(x => x.label === label && Date.parse(x.plan) > after).sort((a, b) => Date.parse(a.plan) - Date.parse(b.plan))[0] || null;
   }
-  return twin ? { ...twin, jid, twin: true } : null;
+  return gone || (twin ? { ...twin, jid, twin: true } : null);
 }
