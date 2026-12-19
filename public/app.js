@@ -637,8 +637,9 @@ function placesBoard() {
     ...(!lower.some(x => /arbeit|💼/.test(x)) ? [{ k: "new|💼|Arbeit", icon: "💼", name: "Arbeit", sub: "Adresse eintragen", add: true }] : []),
     { k: "new|📍|", icon: "＋", name: "Ort", sub: "hinzufügen", add: true }];
   const ov = document.createElement("div"); ov.className = "pb-wrap"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Meine Orte");
-  ov.innerHTML = `<h1 class="pb-title">Meine Orte</h1>
-    <p class="small muted pb-hint">Antippen: von hier dorthin, jetzt. ${has.length ? "<b>Oder mit dem Finger von einem Ort zum anderen ziehen.</b>" : "Erst Zuhause oder Arbeit eintragen – dann reicht ein Tipp."}</p>
+  ov.innerHTML = `<div class="pb-tt"><h1 class="pb-title">Meine Orte</h1>${has.length ? `<button class="link" data-pbedit>Bearbeiten</button>` : ""}</div>
+    <p class="small muted pb-hint pb-hint-edit">Tippe auf einen Ort, um Name, Symbol oder Adresse zu ändern – oder ihn zu löschen.</p>
+    <p class="small muted pb-hint pb-hint-go">Antippen: von hier dorthin, jetzt. ${has.length ? "<b>Oder mit dem Finger von einem Ort zum anderen ziehen.</b>" : "Erst Zuhause oder Arbeit eintragen – dann reicht ein Tipp."}</p>
     <div class="pb-grid">${nodes.map(n => `<button class="pb-node${n.add ? " add" : ""}${n.k === "here" ? " here" : ""}" data-pbk="${esc(n.k)}"><span class="pb-emo" aria-hidden="true">${n.icon}</span><b>${esc(n.name)}</b><span class="small muted">${esc(n.sub)}</span></button>`).join("")}</div>
     <svg class="pb-line" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg>
     ${FAVS.length ? `<p class="pk-h" style="margin-top:16px">Deine Strecken</p><ul class="pb-favs">${FAVS.slice(0, 8).map((f, i) => `<li><button data-pbfav="${i}"><b>${esc(cleanStop(f.from.name))} → ${esc(cleanStop(f.to.name))}</b><span class="small muted">sonst ${esc(f.time)} · ${esc(f.trains.join(" → "))}</span></button></li>`).join("")}</ul>` : ""}`;
@@ -660,8 +661,12 @@ function placesBoard() {
     if (!A) return alert("Standort gerade nicht verfügbar\n\nZiehe stattdessen von einem deiner Orte los – oder erlaube den Standort.");
     close(); startWizard(); W.quick = a.k === "here"; W.rFrom = A; W.rTo = B; W.when = Date.now(); W.conns = null; W.step = "conns"; go("add");
   };
-  const addPlace = n => { close(); startWizard(); go("add"); const [, icon, name] = n.k.split("|"); startPlace(); if (W?.pl) { W.pl.icon = icon || "📍"; W.pl.name = name || ""; W.plIconSet = !!name; render(); } };
+  const addPlace = n => { close(); startWizard(); go("add"); const [, icon, name] = n.k.split("|"); W.step = "@board"; startPlace(); if (W?.pl) { W.pl.icon = icon || "📍"; W.pl.name = name || ""; W.plIconSet = !!name; render(); } };
   ov.querySelectorAll("[data-pbfav]").forEach(b => b.onclick = () => { const f = FAVS[+b.dataset.pbfav]; close(); startWizard(); W.rFrom = f.from; W.rTo = f.to; W.when = Date.now(); W.conns = null; W.step = "conns"; go("add"); });
+  // Bearbeiten (Peter 19.12.): Umschalter oben rechts, dann führt ein Tipp auf einen Ort zur Ort-Maske (ändern/löschen) und zurück hierher
+  const editBtn = ov.querySelector("[data-pbedit]");
+  editBtn?.addEventListener("click", () => { const on = ov.classList.toggle("editing"); editBtn.textContent = on ? "Fertig" : "Bearbeiten"; });
+  const editPlace = n => { close(); startWizard(); W.step = "@board"; view = "add"; startPlace(+n.k.slice(1)); };
   // Ziehen von Ort zu Ort (Zeiger: Finger, Maus, Stift) – kurzer Tipp ohne Bewegung = von hier dorthin
   const line = ov.querySelector(".pb-line line"), svg = ov.querySelector(".pb-line");
   let drag = null;
@@ -669,7 +674,7 @@ function placesBoard() {
   const under = (x, y) => document.elementFromPoint(x, y)?.closest?.("[data-pbk]");
   ov.querySelectorAll("[data-pbk]").forEach(el => {
     el.addEventListener("pointerdown", e => { drag = { el, x: e.clientX, y: e.clientY, moved: false }; el.setPointerCapture?.(e.pointerId); });
-    el.addEventListener("pointermove", e => { if (!drag || drag.el !== el) return;
+    el.addEventListener("pointermove", e => { if (!drag || drag.el !== el || ov.classList.contains("editing")) return;
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 12) drag.moved = true;
       if (!drag.moved) return;
       const [x1, y1] = center(el), o = svg.getBoundingClientRect(); svg.classList.add("on");
@@ -678,6 +683,7 @@ function placesBoard() {
     el.addEventListener("pointerup", e => { if (!drag || drag.el !== el) return;
       const d = drag; drag = null; svg.classList.remove("on"); ov.querySelectorAll(".pb-node.hot").forEach(n => n.classList.remove("hot"));
       const a = nodeOf(el.dataset.pbk);
+      if (ov.classList.contains("editing")) { if (a.add) return addPlace(a); if (a.k !== "here") return editPlace(a); return; }
       if (!d.moved) { if (a.add) return addPlace(a); if (a.k === "here") { close(); return quickAway(); } return go2(nodeOf("here"), a); }
       const t = under(e.clientX, e.clientY); if (t && t !== el) go2(a, nodeOf(t.dataset.pbk)); });
     el.addEventListener("pointercancel", () => { drag = null; svg.classList.remove("on"); });
@@ -3807,10 +3813,12 @@ function renderWizard() {
       const list = edit ? PLACES.map((x, i) => (i === W.plIdx ? P : x)) : [...PLACES, P];
       W.error = ""; await savePlaces(list); W.plSaved = P.id;
       if (W.plBack === "@settings") { W = null; return go("settings"); }
+      if (W.plBack === "@board") { W = null; go("home"); return placesBoard(); }
       W.step = W.plBack || "route"; W.pl = null; W.plEdit = false; render(); };
     document.getElementById("plDel")?.addEventListener("click", async () => {
       if (!(await ask(`„${P.name}“ löschen?`, { ok: "Löschen", danger: true }))) return;
       await savePlaces(PLACES.filter((_, i) => i !== W.plIdx)); if (W.plBack === "@settings") { W = null; return go("settings"); }
+      if (W.plBack === "@board") { W = null; go("home"); return placesBoard(); }
       W.step = W.plBack || "route"; W.pl = null; render(); });
   }
 
@@ -4207,7 +4215,7 @@ function renderWizard() {
       if (i === 0 && W.pk?.id) { W.error = ""; W.step = "pksum"; return render(); } }
     if (W.step === "regtime") { W.step = "regsetup"; return render(); }
     if (W.step === "regdiff") { W.step = "regtime"; return render(); }
-    if (W.step === "place") { if (W.plBack === "@settings") { W = null; return go("settings"); } W.step = W.plBack || "route"; W.pl = null; return render(); }
+    if (W.step === "place") { if (W.plBack === "@settings") { W = null; return go("settings"); } if (W.plBack === "@board") { W = null; go("home"); return placesBoard(); } W.step = W.plBack || "route"; W.pl = null; return render(); }
     if (W.step === "route") { if (W.regIntent && W.reg) { W.step = W.reg.kind === "week" ? "regdiff" : "regtime"; return render(); } W = null; return go("home"); }
     if (W.nearTile && !W.legs.length && W.step === "station" && W.nearList?.length && W.station) { W.step = "trains"; return render(); }   // „Andere“ → zurück zur Tafel
     if (W.nearTile && !W.legs.length && (W.step === "station" || W.step === "trains")) { W = null; return go("home"); }   // „Abfahrten hier“: zurück = Startseite
