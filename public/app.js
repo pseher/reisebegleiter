@@ -606,8 +606,8 @@ function freshTop() {
   const inapp = INAPP && !standalone ? `<p class="inapp-line small">${ic("info", "i-in")} Im ${esc(INAPP)}-Browser kann ich dich später nicht warnen. <button class="link small" data-inappcopy>Link kopieren</button> und in ${isIOS ? "Safari" : "Chrome"} öffnen – oder erst hier ausprobieren.</p>` : "";
   return `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1>
     <p class="lead">Fahrplan-Apps zeigen dir alles – wenn du nachschaust. <b>Ich schau für dich</b> und sag Bescheid, wenn's knapp wird. Mit Plan B.</p>
-    <button class="btn cta-big" data-quick>${ic("locate", "i-in")} Wohin? – ich pass auf</button>
-    <p class="small muted cta-sub">Start ist dein Standort – änderbar.</p>
+    <button class="btn cta-big" data-quick>${ic("locate", "i-in")} Schnell weg – wohin?</button>
+    <p class="small muted cta-sub">Ab hier, jetzt: Start ist dein Standort, du tippst nur das Ziel. Ich pass dann auf.</p>
     ${inapp}
     <button class="demo-mini" data-demo><span class="dm-play" aria-hidden="true">▶</span><span><b>So hilft es, wenn der Anschluss platzt</b><span class="small muted">Beispiel ansehen · 30 Sek.</span></span></button>`;
 }
@@ -617,7 +617,7 @@ function freshTiles() {
     ${tile('data-go="routines"', ic("repeat"), "Arbeitsweg überwachen", "Mo–Fr, hin und zurück")}
     ${tile('data-go="add"', ic("plus"), "Fahrt planen", "Später, anderer Start")}
     ${tile("data-tnear", ic("board"), "Abfahrten in der Nähe", "Was fährt gleich?")}
-    ${tile("data-ftrain", ic("train"), "Ich sitze schon drin", "Ab meinem Zug weiter")}
+    ${tile("data-fhome", ic("locate"), "Nach Hause", "Ab hier, jetzt")}
   </div>`;
 }
 function freshFoot() {
@@ -652,7 +652,9 @@ function bindTiles() {
   $app.querySelectorAll("[data-tnear]").forEach(b => b.onclick = () => { startWizard(); W.mode = "train"; W.step = "station"; W.nearAuto = true; W.nearTile = true; go("add"); });
   $app.querySelectorAll("[data-sosopen]").forEach(b => b.addEventListener("click", () => { openId = b.dataset.sos; }, true));
   $app.querySelectorAll("[data-quick]").forEach(b => b.onclick = quickAway);
-  $app.querySelector("[data-ftrain]")?.addEventListener("click", () => { startWizard(); go("add"); useTrain(); });
+  // „Nach Hause“: wie Schnell weg, Ziel = gespeichertes Zuhause (sonst gleich das Ziel eintippen)
+  $app.querySelector("[data-fhome]")?.addEventListener("click", () => { const h = PLACES.find(x => /zuhause|zu hause|home/i.test(x.name) || x.icon === "🏠");
+    quickAway(); if (h?.place && W) { W.rTo = { ...h.place, name: h.name || h.place.name }; render(); } });
   $app.querySelector("[data-inappcopy]")?.addEventListener("click", async e => { try { await navigator.clipboard.writeText("https://umstiegsheld.de/"); e.currentTarget.textContent = "Kopiert ✓"; } catch { alert("Adresse: umstiegsheld.de"); } });
   $app.querySelector("[data-finstall]")?.addEventListener("click", async () => {
     if (INSTALL) { const e = INSTALL; INSTALL = null; e.prompt(); try { const r = await e.userChoice; if (r.outcome === "accepted") localStorage.setItem("rb_installed", "1"); } catch {} return render(); }
