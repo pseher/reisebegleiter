@@ -1229,3 +1229,5 @@ body.pb-open { overflow: hidden; }
 .an-fallback .ic { flex: none; margin-top: 2px; color: var(--ok); }
 .an-fallback > span { flex: 1 1 12em; }
 .an-take { flex: 0 0 auto; margin-left: auto; }
+.fix-line { color: var(--muted); }
+.fix-i { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); font-weight: 600; cursor: pointer; }

@@ -290,8 +290,11 @@ export async function resolveLeg(env, l, cache = new Map()) {
   // live: Echtzeit zum Zeitpunkt der Zuordnung (für die Beobachtung von Alternativen)
   return { ...base, jid: e.jid, label: e.label, ...(unknown ? { mode: /^S\s?\d/i.test(e.label) ? "SUBURBAN" : "REGIONAL_RAIL" } : {}),
     live: { dep: { rt: e.rt, pl: e.platform, c: e.cancelled, rtKnown: e.realtime, msgs: (e.messages || []).slice(0, 3) }, arr: arr ? { rt: arr.rt, pl: arr.platform, c: arr.cancelled, rtKnown: arr.realtime, msgs: (arr.messages || []).slice(0, 3) } : null },
-    from: { eva: f.eva, name: f.name, plan: e.plan, platform: e.platformPlan || e.platform || base.from.platform, lat: l.from.lat ?? byEva(f.eva)?.lat, lon: l.from.lon ?? byEva(f.eva)?.lon },
-    to: t ? { eva: t.eva, name: t.name, plan: arr?.plan || l.to.plan, platform: arr ? (arr.platformPlan || arr.platform) : base.to.platform, lat: l.to.lat ?? byEva(t.eva)?.lat, lon: l.to.lon ?? byEva(t.eva)?.lon }
+    // Live-Zeit mitgeben (aus der Tafel, sonst aus der Suche) – damit „Passt das so?“ dieselben Zeiten zeigt wie danach die Fahrt (Peter 19.12.)
+    from: { eva: f.eva, name: f.name, plan: e.plan, platform: e.platformPlan || e.platform || base.from.platform, lat: l.from.lat ?? byEva(f.eva)?.lat, lon: l.from.lon ?? byEva(f.eva)?.lon,
+      ...(e.realtime && e.rt ? { rt: e.rt } : l.from.rt ? { rt: l.from.rt } : {}) },
+    to: t ? { eva: t.eva, name: t.name, plan: arr?.plan || l.to.plan, platform: arr ? (arr.platformPlan || arr.platform) : base.to.platform, lat: l.to.lat ?? byEva(t.eva)?.lat, lon: l.to.lon ?? byEva(t.eva)?.lon,
+      ...(arr?.realtime && arr.rt ? { rt: arr.rt } : l.to.rt ? { rt: l.to.rt } : {}) }
       : { ...base.to, abroad: true } };
 }
 

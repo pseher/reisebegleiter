@@ -2139,9 +2139,13 @@ const kindWord = l => (MODE[l.mode] ? (MODE[l.mode][1] === "U-Bahn" ? "Diese U-B
 // Kompakter Verlauf: eine Zeile pro Zug, Umstiege als schmale Zeile, Details auf Antippen
 // „Passt das so?“: gewählte Teilstrecken wie eine Fahrt darstellen (gleicher Fahrtverlauf, ohne Live-Teile)
 function previewTrip(legs) {
-  const L = legs.map((l, i) => ({ ...l, dir: l.dir || l.direction || "", live: false,
-    dep: { ...l.from, rt: l.from.plan, delay: 0 }, arr: { ...l.to, rt: l.to.plan, delay: 0 },
-    ...(i === legs.length - 1 && l.walkTo ? { walkEnd: +l.walk || +l.walkTo.min || 0 } : {}) }));
+  // Bekannte Verspätung schon hier zeigen (wie danach in der Fahrt): Ankunft mindestens Plan + Abfahrtsverspätung
+  const pd = x => Date.parse(x.plan), rd = x => Date.parse(x.rt || x.plan);
+  const L = legs.map((l, i) => { const dRt = rd(l.from), aRt = Math.max(rd(l.to), pd(l.to) + Math.max(0, dRt - pd(l.from)));
+    const dd = Math.round((dRt - pd(l.from)) / MIN), ad = Math.round((aRt - pd(l.to)) / MIN);
+    return { ...l, dir: l.dir || l.direction || "", live: !!(l.from.rt || l.to.rt),
+    dep: { ...l.from, rt: new Date(dRt).toISOString(), delay: dd }, arr: { ...l.to, rt: new Date(aRt).toISOString(), delay: ad },
+    ...(i === legs.length - 1 && l.walkTo ? { walkEnd: +l.walk || +l.walkTo.min || 0 } : {}) }; });
   const ms = x => Date.parse(x?.rt || x?.plan), arrLive = l => Math.max(ms(l.to), Date.parse(l.to.plan) + Math.max(0, ms(l.from) - Date.parse(l.from.plan)));   // wie in der Fahrt: bekannte Verspätung zählt
   const transfers = L.slice(1).map((nx, i) => { const gap = Math.round(Math.min(Date.parse(nx.dep.plan) - Date.parse(L[i].arr.plan), ms(legs[i + 1].from) - arrLive(legs[i])) / MIN), w = +legs[i].walk || 0;
     const lv = gapLevel(gap, MINT, w, localSame(legs[i], legs[i + 1]));   // wie in der Trefferliste
@@ -3556,7 +3560,7 @@ function lateHint(list) {
 // Grund einer Störung aus den DB-Meldungen (z. B. „Unfall mit einem Kfz“) – nur bei Bahn-Teilstrecken, die ausfallen oder sich verspäten (Peter 19.12.)
 const connWhy = c => { const L = c?.legs || []; const hit = L.find(l => l.msgs?.length && (l.cancelled || Math.round((Date.parse(l.from?.rt || l.from?.plan) - Date.parse(l.from?.plan)) / MIN) >= 3)) || L.find(l => l.msgs?.length);
   return hit ? `${nice(hit)}: ${hit.msgs[0]}` : ""; };
-const connBad = c => { if (!c) return false; if (c.liveBad) return true; const L = c.legs || [], ms = x => Date.parse(x.rt || x.plan);
+const connBad = c => { if (!c) return false; if (c.liveBad || c.unfixable) return true; const L = c.legs || [], ms = x => Date.parse(x.rt || x.plan);
   const arrLive = l => Math.max(ms(l.to), Date.parse(l.to.plan) + Math.max(0, ms(l.from) - Date.parse(l.from.plan)));
   const same = (a, b) => String(a || "").replace(/\s/g, "").toUpperCase() === String(b || "").replace(/\s/g, "").toUpperCase();
   return L.slice(1).some((l, k) => !same(l.label, L[k].label) && Math.round(Math.min(Date.parse(l.from.plan) - Date.parse(L[k].to.plan), ms(l.from) - arrLive(L[k])) / MIN) < 0); };
@@ -3621,11 +3625,9 @@ function connList(list) {
       ${plain ? fromRow : wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß` : ""}${wE ? ` · danach ${wE} Min. zu Fuß` : ""}</span>` : ""}
       ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
       ${(() => { const m = connWhy(c); return m ? `<span class="small why-line" style="grid-column:1/3">⚠ ${esc(m)}</span>` : ""; })()}
-      ${(() => { const b = brokenAt(c.legs); if (b < 1 || connBad(c)) return ""; const m = c.legs.slice(b).find(isMainLeg);
-        return m ? `<span class="small why-line" style="grid-column:1/3">⚠ Zum ${esc(nice(m))} wird es zu knapp – beim Auswählen suche ich einen früheren Weg dorthin</span>`
-          : `<span class="small detour-line" style="grid-column:1/3">Umstieg zu knapp – beim Auswählen nehme ich ${esc(nice(c.legs[b]))} eine Fahrt später</span>`; })()}
+      ${c.fixNote ? `<span class="small fix-line" style="grid-column:1/3"><span class="fix-i" data-fixinfo="${i}" role="button" tabindex="0" aria-label="Was ich angepasst habe">ⓘ angepasst</span>${W.fixOpen === i ? ` <span class="muted">${esc(c.fixNote)}</span>` : ""}</span>` : ""}
       ${normalWhy && isDetour(c) ? `<span class="small detour-line" style="grid-column:1/3">↪ <b>Umweg</b> wegen Störung auf dem direkten Weg (${esc(normalWhy)})</span>` : ""}
-      ${c.liveBad ? "" : sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight && gapLv !== "ok" ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}</span>` : ""}
+      ${c.liveBad || (brokenAt(c.legs) >= 1 && !c.unfixable) ? "" : c.unfixable ? `<span class="small late" style="grid-column:1/3">Umstieg in ${esc(cleanStop(c.legs[brokenAt(c.legs) - 1].to.name))} geht nicht</span>` : sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight && gapLv !== "ok" ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
     </div></button></li>`; }).map((h, i) => ({ h, bad: connBad(list[i]), late: !!list[i].lateTrain })).filter(x => !x.late || W?.showLate).sort((a, b) => (b.late - a.late) || (a.bad - b.bad)).map(x => x.late ? x.h.replace('<li', '<li data-late="1"') : x.h).join("")}</ul>`;
 }
@@ -3995,7 +3997,7 @@ function renderWizard() {
           c = c.filter(x => sit(x) || Date.parse(x.legs[0].from.plan) >= K.earliest - MIN).sort((a, b) => (sit(b) - sit(a)) || (Date.parse(a.legs[0].from.plan) - Date.parse(b.legs[0].from.plan))); }   // im festen Zug sitzen bleiben zuerst, sonst erst nach Ankunft + Umstiegszeit
         // laut Live-Daten ausgefallen (Server hat geprüft): gar nicht erst anbieten – nur kurz sagen, dass es sie gab
         W.connsCutList = c.filter(x => x.cancelled); W.connsCut = W.connsCutList.length; W.showCut = false; c = c.filter(x => !x.cancelled);
-        W.conns = W.fav ? [...c.filter(x => sameTrains(x, W.fav)), ...c.filter(x => !sameTrains(x, W.fav))] : c; W.error = ""; W.connErr = false; }).catch(e => { W.conns = []; W.connErr = true; W.error = e.message; }).then(render);
+        W.conns = W.fav ? [...c.filter(x => sameTrains(x, W.fav)), ...c.filter(x => !sameTrains(x, W.fav))] : c; W.error = ""; W.connErr = false; }).catch(e => { W.conns = []; W.connErr = true; W.error = e.message; }).then(render).then(() => { if (ph === "none" && !W.editId) repairList(); });
     const ec = document.getElementById("earlierC");
     if (ec && ph === "pre") ec.onclick = () => { const a = Math.min(...W.conns.map(c => Date.parse(c.legs[c.legs.length - 1].to.plan))), d = Math.min(...W.conns.map(c => Date.parse(c.legs[0].from.plan)));
       if (Number.isFinite(d)) { W.arrBy = a - MIN; W.depMax = d - MIN; } else { W.arrBy = null; W.depMax = W.depMin ? W.depMin - MIN : null; }
@@ -4014,6 +4016,7 @@ function renderWizard() {
     else if (lc) lc.onclick = () => { const z = W.conns[W.conns.length - 1]; W.when = z ? Date.parse(z.legs[0].from.plan) + MIN : (W.when || Date.now()) + 60 * MIN; W.conns = null; render(); };   // leer: eine Stunde später weitersuchen
     $app.querySelectorAll("[data-c]").forEach(b => b.onclick = () => pickConnection(W.conns[+b.dataset.c]));
     $app.querySelector("[data-showcut]")?.addEventListener("click", () => { W.showCut = !W.showCut; render(); });
+    $app.querySelectorAll("[data-fixinfo]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); const k = +b.dataset.fixinfo; W.fixOpen = W.fixOpen === k ? null : k; render(); }, true));
     $app.querySelector("[data-showlate]")?.addEventListener("click", () => { W.showLate = !W.showLate; render(); });
     document.getElementById("otherTime")?.addEventListener("click", () => { W.step = "route"; W.conns = null; render(); });
     document.getElementById("chgTime")?.addEventListener("click", () => { W.quick = false; W.whenOpen = true; W.step = "route"; W.conns = null; render(); scrollTo(0, 0); });   // Zeit wählen auch nach „Schnell weg“ / „Meine Orte“ (Rückmeldung 19.12.)
@@ -4145,7 +4148,7 @@ function renderWizard() {
     funnel("pick");
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
-      ${W.fixNote ? `<div class="banner small">${esc(W.fixNote)}</div>` : W.liveBad ? `<div class="banner warnbox small"><b>${esc(W.liveBad)}.</b> Besser eine andere Verbindung wählen.</div>` : ""}
+      ${W.fixNote ? `<p class="small fix-line"><span class="fix-i" data-fixnote role="button" tabindex="0">ⓘ angepasst</span>${W.fixShow ? ` <span class="muted">${esc(W.fixNote)}</span>` : ""}</p>` : W.liveBad ? `<div class="banner warnbox small"><b>${esc(W.liveBad)}.</b> Besser eine andere Verbindung wählen.</div>` : ""}
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Ich behalte ihn im Blick.</div>` : ""}
       <div class="card flat chain-card">${timeline(previewTrip(W.legs))}</div>
       ${W.legs.some(l => l.walkAlt) ? `<p class="small muted">${ic("walk", "i-in")} ${W.legs.filter(l => l.walkAlt).map(l => `${esc(nice(l))} bis ${esc(cleanStop(l.to.name))}: geht auch zu Fuß, ca. ${l.walkAlt} Min.`).join(" · ")}</p>` : ""}
@@ -4161,6 +4164,7 @@ function renderWizard() {
       else { W.reg = null; W.step = "regular"; W.regMore = true; }
       render(); });
     document.getElementById("pushTick")?.addEventListener("change", e => { W.pushNo = !e.target.checked; });
+    $app.querySelector("[data-fixnote]")?.addEventListener("click", () => { W.fixShow = !W.fixShow; render(); });
     document.getElementById("done").onclick = () => {
       if (!W.editId && document.getElementById("pushTick")) { if (W.pushNo) funnel("push_skip"); else W.pushAsk = askPerm(); }   // im selben Tipp fragen (sonst blockt der Browser)
       if (W.editId) return saveTrip(W.editTicket);
@@ -4371,7 +4375,7 @@ async function pickConnection(c) {
   // Schon zu spät zum Losgehen? Offen sagen statt stillschweigend etwas anderes zu überwachen (Thomas-Test 19.12.: U 7 gewählt, M41 überwacht)
   { const f = c.legs[0], go = Date.parse(f.from.rt || f.from.plan) - (c.walkStart || 0) * MIN;
     if (go < Date.now() - 30e3 && !keepInfo()) return alert(`${nice(f)} um ${hm(f.from.rt || f.from.plan)} schaffst du nicht mehr${c.walkStart ? ` – los wäre um ${hm(new Date(go).toISOString())} gewesen` : ""}.\n\nBitte eine spätere Verbindung wählen.`); }
-  W.busy = "Verbindung wird vorbereitet …"; W.liveBad = c.liveBad || ""; W.fixNote = ""; render();
+  W.busy = "Verbindung wird vorbereitet …"; W.liveBad = c.liveBad || ""; W.fixNote = c.fixNote || ""; W.fixShow = false; render();
   let legs = null, err = "";
   try { legs = await api("/api/resolve", { method: "POST", body: { legs: c.legs } }); } catch (e) { err = e.message; }
   if (!W) return;
@@ -4394,6 +4398,55 @@ const brokenAt = legs => { const at = l => Date.parse(l.from?.rt || l.from?.plan
     return gap < 0 || (gap < (p.walk || 0) * MIN && gap < planGap); }); };
 // Wichtige Teilstrecke: Fern- und Regionalzüge (fahren selten, lange Strecken) – wie lineKind „FV“/„RV“ im Server
 const isMainLeg = l => /HIGHSPEED|LONG_DISTANCE|NIGHT_RAIL|REGIONAL/i.test(String(l?.mode || "")) || /^(ICE|IC|EC|ECE|EN|NJ|RJX?|FLX|IRE|RE|RB|MEX|FEX|ODEG|HBX|NWB|ERB|ME|BRB|STB|TGV|D)\s?\d/i.test(String(l?.label || "").trim());
+// Liste still reparieren (Peter 19.12.: „Was du automatisch machst und reibungslos wird, braucht keine Zusatz-Infos – einfach machen“):
+// Umstieg schon jetzt nicht zu schaffen → vor wichtigen Zügen früherer Zubringer, sonst ab dem Umstieg die nächste passende Fahrt.
+async function repairConn(c) {
+  const legs = c.legs, i = brokenAt(legs); if (i < 1) return null;
+  const at = l => Date.parse(l.from?.rt || l.from?.plan), arr = l => Math.max(Date.parse(l.to?.rt || l.to?.plan), Date.parse(l.to?.plan) + Math.max(0, at(l) - Date.parse(l.from?.plan)));
+  const isoT = ms => encodeURIComponent(new Date(ms).toISOString()), key = x => String(x || "").replace(/\s/g, "").toUpperCase();
+  try {
+    if (legs.slice(i).some(isMainLeg)) {
+      const main = legs[i], st = main.from, dep = at(main), A = W.rFrom?.lat != null || W.rFrom?.eva ? W.rFrom : legs[0].from;
+      if (st?.lat == null) return null;
+      const cs = await api(`/api/connections?from=${placeParam(A)}&to=@${st.lat},${st.lon}&arrive=1&time=${isoT(dep - 2 * MIN)}`);
+      const n = (cs || []).filter(x => { const L = x.legs || [], z = L[L.length - 1]; if (!L.length || x.cancelled || brokenAt(L) >= 1) return false;
+        return Date.parse(z.to.rt || z.to.plan) + (x.walkEnd || 0) * MIN + 2 * MIN <= dep && at(L[0]) - (x.walkStart || 0) * MIN >= Date.now() + MIN; })
+        .sort((a, b) => at(b.legs[0]) - at(a.legs[0]))[0];
+      if (!n) return null;
+      const head = n.legs.map((l, k, a) => (k === a.length - 1 ? { ...l, walk: Math.max(+l.walk || 0, +n.walkEnd || 0) } : l));
+      const nl = [...head, ...legs.slice(i)];
+      return { ...c, legs: nl, walkStart: n.walkStart || 0, walkStartM: n.walkStartM, dep: n.legs[0].from.rt || n.legs[0].from.plan, transfers: nl.length - 1, fixed: true,
+        fixNote: `Früher los: mit ${nice(legs[0])} um ${hm(legs[0].from.rt || legs[0].from.plan)} kämst du zu spät zum ${nice(main)} – deshalb ${nice(n.legs[0])} um ${hm(n.legs[0].from.rt || n.legs[0].from.plan)}.` };
+    }
+    const p = legs[i - 1], P = p.to, T = W.rTo?.lat != null || W.rTo?.eva ? W.rTo : legs[legs.length - 1].to, ready = arr(p);
+    if (P?.lat == null) return null;
+    const cs = await api(`/api/connections?from=@${P.lat},${P.lon}&to=${placeParam(T)}&time=${isoT(ready + MIN)}`);
+    const n = (cs || []).filter(x => x.legs?.length && !x.cancelled && brokenAt(x.legs) < 1 && at(x.legs[0]) - (x.walkStart || 0) * MIN >= ready + 2 * MIN
+      && !(key(x.legs[0].label) === key(legs[i].label) && x.legs[0].from.plan === legs[i].from.plan))
+      .sort((a, b) => Date.parse(a.arr || a.legs[a.legs.length - 1].to.plan) - Date.parse(b.arr || b.legs[b.legs.length - 1].to.plan))[0];
+    if (!n) return null;
+    const nl = [...legs.slice(0, i - 1), { ...p, walk: n.walkStart || 0 }, ...n.legs];
+    return { ...c, legs: nl, walkEnd: n.walkEnd, walkEndM: n.walkEndM, arr: n.arr, transfers: nl.length - 1, fixed: true,
+      fixNote: `${nice(legs[i])} um ${hm(legs[i].from.rt || legs[i].from.plan)} ist nach der aktuellen Verspätung nicht zu schaffen – deshalb ${nice(n.legs[0])} um ${hm(n.legs[0].from.rt || n.legs[0].from.plan)}.` };
+  } catch { return null; }
+}
+let REPAIRING = false;
+async function repairList() {
+  if (REPAIRING || !W?.conns?.length) return; REPAIRING = true;
+  try {
+    const sig = c => c.legs.map(l => `${String(l.label).replace(/\s/g, "")}@${l.from.plan}`).join("|");
+    for (const c of W.conns.filter(x => !x.fixTried && brokenAt(x.legs) >= 1).slice(0, 3)) {
+      c.fixTried = true; const list = W?.conns; if (!list) break;
+      const r = await repairConn(c); if (!W || W.conns !== list) break;
+      if (!r) c.unfixable = true;
+      else if (list.some(x => x !== c && sig(x) === sig(r))) list.splice(list.indexOf(c), 1);   // gibt es schon in der Liste
+      else list[list.indexOf(c)] = r;
+      if (view === "add" && W.step === "conns") render();
+    }
+    for (const c of W?.conns || []) if (!c.fixTried && brokenAt(c.legs) >= 1) c.unfixable = true;   // mehr als 3: ehrlich als „geht nicht“
+    if (view === "add" && W?.step === "conns") render();
+  } finally { REPAIRING = false; }
+}
 async function earlierFeeder(legs, c) {
   const i = brokenAt(legs); if (i < 1) return null;
   if (!legs.slice(i).some(isMainLeg)) return null;   // danach nur Stadtverkehr: der nächste Bus/die nächste Bahn kommt gleich – dann einfach den nächsten nehmen
