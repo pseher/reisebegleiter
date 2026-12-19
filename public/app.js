@@ -327,6 +327,12 @@ function drawHelp() {
   }
 }
 document.getElementById("hdrHelp")?.addEventListener("click", () => openHelp());
+// Suchfeld angetippt: nach oben holen, damit die Treffer darunter nicht unter der Tastatur liegen (Peter 19.12., Android)
+document.addEventListener("focusout", e => { if (e.target instanceof HTMLInputElement && e.target.type === "search") setTimeout(() => { if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.type === "search")) document.body.classList.remove("kb-open"); }, 400); });
+document.addEventListener("focusin", e => { const el = e.target; if (!(el instanceof HTMLInputElement) || el.type !== "search") return;
+  document.body.classList.add("kb-open");   // Platz unten, damit sich das Feld überhaupt nach oben schieben lässt
+  setTimeout(() => { const hd = document.querySelector("header.top")?.getBoundingClientRect().bottom || 0, y = el.getBoundingClientRect().top + scrollY - hd - 44;
+    if (el.getBoundingClientRect().top > hd + 160) scrollTo({ top: Math.max(0, y), behavior: "smooth" }); }, 350); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && HELP) closeHelp(); });
 // Zurück immer oben links in der Kopfleiste (außer auf der Startseite)
 function headerBack() {
