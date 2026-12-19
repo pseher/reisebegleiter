@@ -38,11 +38,12 @@ test("Stadt-Anschluss praktisch nicht zu schaffen: schon vor der Abfahrt still d
   const t = trip("Bus M29", "BUS", 25), now = T0 - 10 * 60e3;   // vor der Abfahrt, RE 1 +25 → nur 1 Min. für 10 Min. Fußweg
   t.obs[0].dep.rt = iso(10);
   const v = evaluate(t, now);
-  const alt = { 0: [{ kind: "next", from: 0, dep: iso(131), arr: iso(143), legs: [{ label: "Bus M29", mode: "BUS", from: { name: "Adenauerplatz", plan: iso(131) }, to: { name: "Roseneck", plan: iso(143) } }], watch: { ok: true } }] };
+  const alt = { 0: [{ kind: "next", from: 0, dep: iso(131), arr: iso(143), legs: [{ label: "Bus M29", mode: "BUS", from: { name: "Adenauerplatz", plan: iso(131) }, to: { name: "Roseneck", plan: iso(143) } }], watch: { ok: true } },
+    { kind: "later", from: "start", dep: iso(6), arr: iso(126), legs: [{ label: "ICE 543", mode: "HIGHSPEED_RAIL", from: { name: "Magdeburg Hbf", plan: iso(6) }, to: { name: "Potsdam", plan: iso(60) } }], watch: { ok: true } }] };
   assert.equal(autoPick(t, v, alt), null, "erste Messung: abwarten");
   t.state = { tr: [{ conf: v.transfers[0].status }] };
   const p = autoPick(t, v, alt);
-  assert.ok(p && p.k === 0, JSON.stringify({ p, st: v.transfers[0].status, spare: v.transfers[0].spare }));
+  assert.ok(p && p.k === 0 && p.idx === 0, JSON.stringify({ p, st: v.transfers[0].status, spare: v.transfers[0].spare }));
 });
 
 test("RE 1 +12, Bus M29 nur 4 Min. später bei 10 Min. Fußweg: nicht „knapp“, sondern „klappt wohl nicht“ (Peter 19.12., 10:24)", () => {

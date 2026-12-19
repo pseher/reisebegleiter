@@ -1223,3 +1223,4 @@ body.pb-open { overflow: hidden; }
 .detour-line b { color: var(--ink); }
 .ansage.an-risk { border-color: var(--risk); background: var(--risk-bg); }
 .an-risk .an-pill { background: var(--risk); color: #fff; }
+.rec-now.rec-good { background: var(--ok-bg); border-left-color: var(--ok); }

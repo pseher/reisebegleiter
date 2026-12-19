@@ -330,7 +330,7 @@ export function autoPick(trip, v, alt) {
   const p = trip.state?.tr?.[k];   // kein Hin und Her: erst, wenn schon die vorige Prüfung dasselbe ergab
   // Anschluss auf dichten Stadtverkehr (Peter 19.12.): praktisch nicht mehr zu schaffen (keine Luft nach dem Fußweg) → gleich den nächsten passenden
   // einplanen – auch schon vor der Abfahrt. Sonst wie bisher: nur unterwegs und erst bei „nicht zu schaffen“.
-  const cityNext = t.easy || (denseCity(trip.legs[k + 1], Date.parse(trip.legs[k + 1].from.rt || trip.legs[k + 1].from.plan)) && !trip.legs[k + 1].must && !isMain(trip.legs[k + 1]));
+  const cityNext = !!t.easy || (denseCity(trip.legs[k + 1], Date.parse(trip.legs[k + 1].from.rt || trip.legs[k + 1].from.plan)) && !trip.legs[k + 1].must && !isMain(trip.legs[k + 1]));
   if (cityNext && (t.status === "LOST" || t.spare < 0) && p && ["WATCH", "RISK", "LOST"].includes(p.conf)) { /* weiter unten: gleichen Weg wählen */ }
   else {
     if (v.phase !== "enroute" || t.status !== "LOST") return null;
@@ -338,7 +338,9 @@ export function autoPick(trip, v, alt) {
   }
   const list = alt[k] || [];
   const ok = list.map((a, i) => ({ a, i })).filter(o => !o.a.legs?.some(l => l.cancelled) && o.a.watch?.ok !== false);
-  const best = Math.min(...ok.map(o => Date.parse(o.a.arr || o.a.dep)));
+  // Stadt-Anschluss: nur mit Wegen ab demselben Umstieg vergleichen – ein ganz anderer Weg ab dem Start (z. B. ICE mit anderem Ticket) ist keine Konkurrenz
+  const cmp = cityNext ? ok.filter(o => o.a.from === k) : ok;
+  const best = Math.min(...cmp.map(o => Date.parse(o.a.arr || o.a.dep)));
   // Ein anderer Weg ist deutlich schneller? Dann ist es eine echte Entscheidung – nicht still umstellen
   const pick = ok.filter(o => sameWay(trip, k, o.a) && Date.parse(o.a.arr || o.a.dep) <= best + 3 * MIN).sort((x, y) => Date.parse(x.a.dep) - Date.parse(y.a.dep))[0];
   return pick ? { k, idx: pick.i } : null;

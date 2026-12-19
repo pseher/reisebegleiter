@@ -1791,7 +1791,9 @@ function recCard(t, r) {
   const a = r.a, tr = t.transfers[r.k], first = a.legs?.[0] || {};
   const cutL = t.legs[tr.i], cut = cutL && cutL.arr.cancelled && !cutL.dep.cancelled;   // Teilausfall: der Zug kommt am Umstieg gar nicht an
   const gone = cutL && cutL.dep.cancelled;   // ganz ausgefallen
-  return `<section class="card rec-now s-${t.status}"><div class="k">${gone ? `${esc(cutL.label)} fällt aus – so geht es weiter` : cut ? `${esc(cutL.label)} kommt nicht bis ${esc(cleanStop(tr.at))} – so geht es weiter` : t.status === "LOST" ? "Dein Anschluss klappt nicht – jetzt besser" : "Sicherer: anderer Weg"}</div>
+  // Der vorgeschlagene Weg klappt: grün, nicht in der Farbe des geplatzten Plans (Peter 19.12.)
+  const works = a.watch?.ok !== false && !(a.legs || []).some(l => l.cancelled);
+  return `<section class="card rec-now ${works ? "rec-good" : `s-${t.status}`}"><div class="k">${gone ? `${esc(cutL.label)} fällt aus – so geht es weiter` : cut ? `${esc(cutL.label)} kommt nicht bis ${esc(cleanStop(tr.at))} – so geht es weiter` : t.status === "LOST" ? "Dein Anschluss klappt nicht – jetzt besser" : "Sicherer: anderer Weg"}</div>
     <div class="rn-t"><b>${hm(a.dep)}</b> <span>ab ${esc(cleanStop(a.legs?.[0]?.from?.name || (a.from === "start" ? t.legs[0].dep.name : a.at)))}${a.depPl ? ` · ${esc(platWord(first, a.depPl))}` : ""}</span></div>
     ${a.walkStart >= 1 ? `<div class="small"><b>Los um ${hm(new Date(Date.parse(a.dep) - a.walkStart * MIN).toISOString())}</b> · ${a.walkStart} Min. zu Fuß ${toStopWord(first)}</div>` : ""}
     <div class="pa-lines">${altLines(a)}</div>
