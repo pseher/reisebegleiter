@@ -55,5 +55,11 @@
     "travel",
     "navigation",
     "utilities"
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://umstiegsheld.de/manifest.webmanifest"
+    }
   ]
 }

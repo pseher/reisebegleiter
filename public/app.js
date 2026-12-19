@@ -622,6 +622,8 @@ function freshTiles() {
 }
 function freshFoot() {
   const can = !standalone && (INSTALL || isIOS || isAndroid);
+  if (can && INSTALLED && !INSTALL) return `<p class="inst-done small">✓ <b>Umstiegsheld ist schon als App auf deinem Handy.</b> Öffne sie über das Symbol auf dem Startbildschirm – nur dort warne ich dich auch bei gesperrtem Handy.</p>
+    <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
   return `${can ? `<button class="inst-card" data-finstall><img src="/icon-192.png" alt="" width="44" height="44"><span class="ic-txt"><b>Als App aufs Handy</b><span class="small muted">Warnt dich auch bei gesperrtem Handy · ohne App-Store</span></span><span class="inst-go">Installieren</span></button>` : ""}
     <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
 }
@@ -2605,8 +2607,8 @@ async function syncFavs(serverWins = false) {
 
 // Installieren als App (Android/Chrome/Edge): das Angebot des Browsers merken und später dezent anbieten
 let INSTALL = null;
-addEventListener("beforeinstallprompt", e => { e.preventDefault(); INSTALL = e; if (view === "home" && !openId) render(); });
-addEventListener("appinstalled", () => { INSTALL = null; try { localStorage.setItem("rb_installed", "1"); } catch {} render(); });
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); INSTALL = e; INSTALLED = false; if (view === "home" && !openId) render(); });
+addEventListener("appinstalled", () => { INSTALL = null; INSTALLED = true; try { localStorage.setItem("rb_installed", "1"); } catch {} render(); });
 // Hinweise (App installieren, Mitteilungen, iPhone): nach „Nicht jetzt“ nach 3 Tagen wieder zeigen
 const LATER_MS = 3 * 864e5;
 const later = k => { try { return Date.now() < +(localStorage.getItem(`rb_later_${k}`) || 0); } catch { return false; } };
@@ -2635,8 +2637,12 @@ async function promptInstall() {
   const r = await e.userChoice.catch(() => null); if (r?.outcome === "accepted") { try { localStorage.setItem("rb_installed", "1"); } catch {} }
   render(); return true;
 }
+// Schon installiert? (Chrome/Android meldet das über related_applications im Manifest) – dann kein „Installieren“ mehr anbieten
+let INSTALLED = (() => { try { return localStorage.getItem("rb_installed") === "1"; } catch { return false; } })();
+if (!standalone && navigator.getInstalledRelatedApps) navigator.getInstalledRelatedApps().then(a => { if (a.length && !INSTALLED && !INSTALL) { INSTALLED = true; try { localStorage.setItem("rb_installed", "1"); } catch {} if (view === "home" && !openId) render(); } }).catch(() => {});   // „nicht installiert“ zeigt nur beforeinstallprompt sicher an
 async function doInstall() {
   funnel("inst_tap");
+  if (!INSTALL && !isIOS && !INAPP) for (let i = 0; i < 6 && !INSTALL; i++) await new Promise(r => setTimeout(r, 250));   // Chrome meldet sich manchmal erst nach dem Laden
   if (await promptInstall()) return;   // Chrome, Edge, Samsung … : der Browser fragt direkt
   if (isIOS && !INAPP && hasSomething()) return iosGuide();   // Fahrten schon da: Anleitung mit Code zum Mitnehmen
   if (INAPP && (isAndroid || isIOS)) {   // Instagram & Co.: erst in den richtigen Browser springen, dort geht es weiter
@@ -2658,6 +2664,7 @@ function installSheet() {
     w.innerHTML = `<div class="dlg inst-sheet" role="dialog" aria-modal="true" aria-label="Als App installieren">
       <div class="is-head"><img src="/icon-192.png" alt="" width="52" height="52"><div><h2>Umstiegsheld als App</h2><p class="small">Ein Tipp aufs Symbol, und du bist in deiner Fahrt. Warnt dich auch bei gesperrtem Handy. Ohne App-Store, kostenlos.</p></div></div>
       ${steps ? `<p class="is-k">So geht's – 20 Sekunden:</p><ol class="is-steps">${steps.map((h, i) => step(i + 1, h)).join("")}</ol>` : `<p>${installHow()}</p>`}
+      ${isAndroid && !INAPP ? `<p class="small muted">Steht im Menü „App öffnen“ statt „Installieren“, ist Umstiegsheld schon installiert – dann einfach das Symbol auf dem Startbildschirm nehmen.</p>` : ""}
       ${INAPP ? `<p class="small muted">Klappt das nicht: <button class="link small" data-iscopy>Link kopieren</button> und in ${isIOS ? "Safari" : "Chrome"} einfügen.</p>` : ""}
       <div class="dlg-btns"><button class="btn" data-no>Alles klar</button></div></div>`;
     const done = () => { w.remove(); res(); };
