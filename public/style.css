@@ -1189,3 +1189,5 @@ body.pb-open { overflow: hidden; }
 .pb-favs button { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .ti-emo { font-size: 1.3rem; line-height: 1; }
 .btn.cta-big.cta-mid { padding: 12px 16px; font-size: 1rem; margin: 6px 0 10px; }
+.hk-end { display: flex; align-items: center; gap: 6px; }
+.an-tix.in-row { position: static; margin: -6px -8px -6px 0; }
