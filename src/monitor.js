@@ -279,7 +279,8 @@ export async function watchAlts(env, alts, now, own = 0, cache = new Map()) {
       // Ankunft: echte Prognose, sonst die bekannte Abfahrtsverspätung mitnehmen (nie die reine Fahrplanzeit als „pünktlich“ werten)
       const aRt = r?.live?.arr?.rtKnown ? Date.parse(r.live.arr.rt) : Math.max(Date.parse(l.to.rt || l.to.plan), aPlan + Math.max(0, dDelay) * MIN);
       legs.push({ label: l.label, live, liveArr: !!r?.live?.arr?.rtKnown || (!r && !!l.live), dep: dRt, arr: aRt, delay: dDelay, arrDelay: Math.round((aRt - aPlan) / MIN),
-        pl: r?.live?.dep?.pl || l.from.track || "", c: !!(l.cancelled || r?.live?.dep?.c || r?.live?.arr?.c) });
+        pl: r?.live?.dep?.pl || l.from.track || "", c: !!(l.cancelled || r?.live?.dep?.c || r?.live?.arr?.c),
+        msgs: [...new Set([...(r?.live?.dep?.msgs || []), ...(r?.live?.arr?.msgs || [])])].slice(0, 2) });   // Grund der Störung (DB-Meldungen), z. B. „Unfall …“
     }
     const gaps = legs.slice(1).map((l, i) => Math.round((l.dep - legs[i].arr) / MIN));
     const gi = gaps.length ? gaps.indexOf(Math.min(...gaps)) : -1;
@@ -287,7 +288,7 @@ export async function watchAlts(env, alts, now, own = 0, cache = new Map()) {
     const minGap = gaps.length ? Math.min(...gaps) : null, cancelled = legs.some(l => l.c);
     const ok = !cancelled && (minGap == null || minGap >= Math.max(2, Math.min(own || 2, 5)));
     a.watch = { t: now, point, live: legs.some(l => l.live), delay: legs[0].delay, arrDelay: legs[legs.length - 1].arrDelay, cancelled, minGap, ok,
-      legs: legs.map(l => ({ label: l.label, delay: l.delay, arrDelay: l.arrDelay, dep: new Date(l.dep).toISOString(), arr: new Date(l.arr).toISOString(), c: l.c, live: l.live })) };
+      legs: legs.map(l => ({ label: l.label, delay: l.delay, arrDelay: l.arrDelay, dep: new Date(l.dep).toISOString(), arr: new Date(l.arr).toISOString(), c: l.c, live: l.live, ...(l.msgs?.length ? { msgs: l.msgs } : {}) })) };
     a.dep = new Date(legs[0].dep).toISOString();
     // Ohne echte Prognose fürs Ziel die bisherige (ggf. höhere) Schätzung nicht unterbieten
     const lastL = legs[legs.length - 1], prevArr = Date.parse(a.arr) || 0;

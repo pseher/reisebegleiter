@@ -3543,6 +3543,9 @@ function lateHint(list) {
 }
 // Verbindungen, die laut Live-Daten nicht klappen (Umstieg geplatzt), ans Ende – nicht mitten zwischen die guten (Peter 18.12.)
 // Gleiche Rechnung wie die Umstiegs-Ampel in der Liste: Ankunft mindestens Plan + Abfahrtsverspätung (sonst stand „geht nicht“ weiter oben – Peter 18.12., Schnell weg)
+// Grund einer Störung aus den DB-Meldungen (z. B. „Unfall mit einem Kfz“) – nur bei Bahn-Teilstrecken, die ausfallen oder sich verspäten (Peter 19.12.)
+const connWhy = c => { const L = c?.legs || []; const hit = L.find(l => l.msgs?.length && (l.cancelled || Math.round((Date.parse(l.from?.rt || l.from?.plan) - Date.parse(l.from?.plan)) / MIN) >= 3)) || L.find(l => l.msgs?.length);
+  return hit ? `${nice(hit)}: ${hit.msgs[0]}` : ""; };
 const connBad = c => { if (!c) return false; if (c.liveBad) return true; const L = c.legs || [], ms = x => Date.parse(x.rt || x.plan);
   const arrLive = l => Math.max(ms(l.to), Date.parse(l.to.plan) + Math.max(0, ms(l.from) - Date.parse(l.from.plan)));
   const same = (a, b) => String(a || "").replace(/\s/g, "").toUpperCase() === String(b || "").replace(/\s/g, "").toUpperCase();
@@ -3552,7 +3555,8 @@ function connList(list) {
   const own = W?.editId ? W.minT : MINT, R = W?.editId && W.ref, K = keepInfo(), ph = keepPhase();
   const same = (a, b) => String(a || "").replace(/\s/g, "").toUpperCase() === String(b || "").replace(/\s/g, "").toUpperCase();
   // Ausgefallene nur auf Wunsch zeigen – durchgestrichen, nicht wählbar (Peter 17.12.: prüfen können, ob da wirklich etwas ausfällt)
-  const cutList = W?.connsCut ? `<p class="small muted" style="margin:4px 2px 8px">${W.connsCut === 1 ? "1 Verbindung fällt" : `${W.connsCut} Verbindungen fallen`} laut Live-Daten aus – ${W.showCut ? `<button class="link small" data-showcut>ausblenden</button>` : `nicht angezeigt. <button class="link small" data-showcut>Trotzdem zeigen</button>`}</p>
+  const cutWhy = W?.connsCut ? W.connsCutList.map(connWhy).find(Boolean) : "";
+  const cutList = W?.connsCut ? `<p class="small muted" style="margin:4px 2px 8px">${W.connsCut === 1 ? "1 Verbindung fällt" : `${W.connsCut} Verbindungen fallen`} laut Live-Daten aus${cutWhy ? ` <b class="why-cut">(${esc(cutWhy)})</b>` : ""} – ${W.showCut ? `<button class="link small" data-showcut>ausblenden</button>` : `nicht angezeigt. <button class="link small" data-showcut>Trotzdem zeigen</button>`}</p>
     ${W.showCut ? `<ul class="list cut-list">${W.connsCutList.map(x => { const l0 = x.legs[0], z = x.legs[x.legs.length - 1], bad = x.legs.find(l => l.cancelled) || l0;
       return `<li class="small muted"><s>${hm(l0.from.plan)} → ${hm(z.to.plan)} · ${x.legs.map(l => esc(nice(l))).join(" › ")}</s> – ${esc(nice(bad))} ab ${esc(cleanStop(bad.from?.name || ""))} fällt aus</li>`; }).join("")}</ul>` : ""}` : "";
   return `${cutList}${lateHint(list)}<ul class="list">${list.map((c, i) => {
@@ -3601,6 +3605,7 @@ function connList(list) {
       ${lines}
       ${plain ? fromRow : wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß` : ""}${wE ? ` · danach ${wE} Min. zu Fuß` : ""}</span>` : ""}
       ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
+      ${(() => { const m = connWhy(c); return m ? `<span class="small why-line" style="grid-column:1/3">⚠ ${esc(m)}</span>` : ""; })()}
       ${c.liveBad ? "" : sitG && !tight ? `<span class="small" style="grid-column:1/3">${gapTag(0, own, sitG.at, true)}</span>` : tight && gapLv !== "ok" ? `<span class="small" style="grid-column:1/3">${gapTag(tight.g, own, tight.at, false, tight.w, tight.loc)}</span>` : ""}
       ${vs ? `<span class="small muted" style="grid-column:1/3">${vs}</span>` : ""}
     </div></button></li>`; }).map((h, i) => ({ h, bad: connBad(list[i]), late: !!list[i].lateTrain })).filter(x => !x.late || W?.showLate).sort((a, b) => (b.late - a.late) || (a.bad - b.bad)).map(x => x.late ? x.h.replace('<li', '<li data-late="1"') : x.h).join("")}</ul>`;

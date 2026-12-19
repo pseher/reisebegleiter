@@ -1217,3 +1217,5 @@ body.pb-open { overflow: hidden; }
 .pb-node { position: relative; }
 .pb-wrap.editing .pb-node:not(.add) { border-color: var(--accent); }
 .pb-wrap.editing .pb-node:not(.add)::after { content: "✎"; position: absolute; top: 6px; right: 9px; font-size: .9rem; color: var(--accent); }
+.why-line { color: var(--watch); }
+.why-cut { font-weight: 600; color: var(--watch); }

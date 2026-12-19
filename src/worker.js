@@ -101,7 +101,7 @@ async function liveCheck(env, list, now = Date.now()) {
   await watchAlts(env, alts, now, 0).catch(e => console.log("Suche live:", e.message));
   for (const a of alts) { const w = a.watch; if (!w) continue;
     if (w.live && w.legs?.[0]) { a.c.liveDep = new Date(w.legs[0].dep).toISOString(); a.c.liveDelay = w.legs[0].delay || 0; a.c.liveArr = new Date(w.legs[w.legs.length - 1].arr).toISOString(); }
-    w.legs?.forEach((x, i) => { if (x.c && a.c.legs[i]) a.c.legs[i].cancelled = true; });
+    w.legs?.forEach((x, i) => { if (x.c && a.c.legs[i]) a.c.legs[i].cancelled = true; if (x.msgs?.length && a.c.legs[i]) a.c.legs[i].msgs = x.msgs.map(m => String(m).slice(0, 160)); });
     if (w.cancelled) { a.c.cancelled = true; count("conn_cut"); }
     // geplatzter Umstieg nur, wenn beide Züge am Umstieg echte Prognosen haben (sonst wäre es geraten) – mit den Zeiten, damit man es nachprüfen kann
     else if (w.minGap != null && w.minGap < 1 && w.point) { const gi = a.legs.findIndex((l, i) => i < a.legs.length - 1 && String(l.to.name || "").replace(/\s*\(tief\)$/i, "") === w.point.at);
