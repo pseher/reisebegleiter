@@ -4365,7 +4365,11 @@ async function pickConnection(c) {
 async function fixBrokenTransfer(legs, c) {
   // Ankunft wie in der Liste: mindestens Plan + Abfahrtsverspätung (18.12.: S 42 +9 kommt 18:50 an – „nächste“ war dieselbe RE 2 um 18:43)
   const at = l => Date.parse(l.from?.rt || l.from?.plan), arr = l => Math.max(Date.parse(l.to?.rt || l.to?.plan), Date.parse(l.to?.plan) + Math.max(0, at(l) - Date.parse(l.from?.plan)));
-  const i = legs.findIndex((l, k) => k > 0 && at(l) < arr(legs[k - 1]) + (l.walk || 0) * MIN);
+  // Fußweg gehört zur Teilstrecke DAVOR (walk = Weg nach dem Aussteigen). Früher stand hier l.walk – der Weg NACH dem nächsten Zug;
+  // so wurde Tram 6 → RE 1 in Magdeburg (4 Min.) wegen des Fußwegs in Berlin als „verpasst“ ersetzt (Peter 19.12.).
+  // Der Planer hat den Umstieg geprüft: ersetzen nur, wenn er unmöglich ist (Lücke < 0) oder eine Verspätung ihn unter die Gehzeit drückt.
+  const i = legs.findIndex((l, k) => { if (k < 1) return false; const p = legs[k - 1], gap = at(l) - arr(p), planGap = Date.parse(l.from?.plan) - Date.parse(p.to?.plan);
+    return gap < 0 || (gap < (p.walk || 0) * MIN && gap < planGap); });
   if (i < 1) return legs;
   const p = legs[i - 1].to, z = legs[legs.length - 1].to;
   if (p?.lat == null || z?.lat == null) return legs;
