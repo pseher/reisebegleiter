@@ -622,7 +622,7 @@ function freshTiles() {
 }
 function freshFoot() {
   const can = !standalone && (INSTALL || isIOS || isAndroid);
-  if (can && INSTALLED && !INSTALL) return `<p class="inst-done small">✓ <b>Umstiegsheld ist schon als App auf deinem Handy.</b> Öffne sie über das Symbol auf dem Startbildschirm – nur dort warne ich dich auch bei gesperrtem Handy.</p>
+  if (can && INSTALLED && !INSTALL) return `<div class="inst-done small">✓ <b>Umstiegsheld ist schon als App auf deinem Handy.</b> ${isAndroid && !INAPP ? `<a class="btn inst-open" href="intent://${location.host}/#Intent;scheme=https;category=android.intent.category.BROWSABLE;end" data-instopen>In der App öffnen</a><span class="small muted">Tut sich nichts: das Umstiegsheld-Symbol auf dem Startbildschirm antippen.</span>` : `Öffne sie über das Symbol auf dem Startbildschirm – nur dort warne ich dich auch bei gesperrtem Handy.`}</div>
     <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
   return `${can ? `<button class="inst-card" data-finstall><img src="/icon-192.png" alt="" width="44" height="44"><span class="ic-txt"><b>Als App aufs Handy</b><span class="small muted">Warnt dich auch bei gesperrtem Handy · ohne App-Store</span></span><span class="inst-go">Installieren</span></button>` : ""}
     <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
