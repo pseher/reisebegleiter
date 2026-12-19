@@ -4370,11 +4370,38 @@ async function pickConnection(c) {
     const all = [...(W.preLegs || []), ...keptLegs(K), ...(W.postLegs || [])], key = x => String(x || "").replace(/\s/g, "").toUpperCase();
     W.legs = all.reduce((o, l) => { const p = o[o.length - 1]; if (p && key(p.label) === key(l.label)) o[o.length - 1] = { ...p, to: l.to, kept: p.kept && l.kept }; else o.push(l); return o; }, []);
     W.step = "leg"; }
-  else if (legs) { legs = await fixBrokenTransfer(legs, c); if (!W) return; W.legs = withDoors(legs, c, W.rFrom, W.rTo); W.step = "leg"; } W.error = err;
+  else if (legs) { const pre = await earlierFeeder(legs, c); if (!W) return; if (pre) { legs = pre.legs; c = pre.c; } else legs = await fixBrokenTransfer(legs, c);
+    if (!W) return; W.legs = withDoors(legs, c, W.rFrom, W.rTo); W.step = "leg"; } W.error = err;
   W.busy = null; render();
 }
 // Ein Anschluss fährt (laut Plan oder Live) vor deiner Ankunft ab, der erste Zug ist aber gut (Thomas 17.12.: S 2 kommt in 4 Min., die S 41 in
 // Gesundbrunnen ist dann schon weg – „Das hat nicht geklappt“). Statt abzulehnen: ab dem Umstieg die nächste Verbindung nehmen und es sagen.
+// Schon beim Anlegen nicht zu schaffen? Erst einen FRÜHEREN Weg zum Zug suchen und den Hauptzug behalten (Peter 19.12.:
+// „Bringt ja nichts, wenn schon bei der Planung etwas nicht geschafft wird“). Nur wenn es keinen gibt, den nächsten Zug nehmen.
+const brokenAt = legs => { const at = l => Date.parse(l.from?.rt || l.from?.plan), arr = l => Math.max(Date.parse(l.to?.rt || l.to?.plan), Date.parse(l.to?.plan) + Math.max(0, at(l) - Date.parse(l.from?.plan)));
+  return legs.findIndex((l, k) => { if (k < 1) return false; const p = legs[k - 1], gap = at(l) - arr(p), planGap = Date.parse(l.from?.plan) - Date.parse(p.to?.plan);
+    return gap < 0 || (gap < (p.walk || 0) * MIN && gap < planGap); }); };
+async function earlierFeeder(legs, c) {
+  const i = brokenAt(legs); if (i < 1) return null;
+  const main = legs[i], st = main.from, dep = Date.parse(main.from?.rt || main.from?.plan);
+  const A = W.rFrom?.lat != null ? W.rFrom : legs[0].from;
+  if (st?.lat == null || A?.lat == null) return null;
+  try {
+    W.busy = `Anschluss an ${nice(main)} ist zu knapp – suche einen früheren Weg nach ${cleanStop(st.name)} …`; render();
+    const cs = await api(`/api/connections?from=${placeParam(A)}&to=@${st.lat},${st.lon}&arrive=1&time=${encodeURIComponent(new Date(dep - 2 * MIN).toISOString())}`);
+    const ok = (cs || []).filter(x => { const L = x.legs || [], z = L[L.length - 1]; if (!L.length || x.cancelled) return false;
+      const arrive = Date.parse(z.to.rt || z.to.plan) + (x.walkEnd || 0) * MIN, go = Date.parse(L[0].from.rt || L[0].from.plan) - (x.walkStart || 0) * MIN;
+      return arrive + 2 * MIN <= dep && go >= Date.now() + MIN; })
+      .sort((a, b) => Date.parse(b.legs[0].from.plan) - Date.parse(a.legs[0].from.plan));   // spätestmöglich losfahren
+    const n = ok[0]; if (!n) return null;
+    const head = await api("/api/resolve", { method: "POST", body: { legs: n.legs } });
+    const old = legs[0], nw = head[0];
+    W.liveBad = "";
+    W.fixNote = `Mit ${nice(old)} um ${hm(old.from.rt || old.from.plan)} kämst du zu spät zum ${nice(main)} (ab ${hm(main.from.rt || main.from.plan)}). Ich habe einen früheren Weg genommen: ${nice(nw)} um ${hm(nw.from.rt || nw.from.plan)}${n.walkStart ? ` – los um ${hm(new Date(Date.parse(nw.from.rt || nw.from.plan) - n.walkStart * MIN).toISOString())}` : ""}.`;
+    if (head.length) head[head.length - 1] = { ...head[head.length - 1], walk: Math.max(head[head.length - 1].walk || 0, n.walkEnd || 0) };
+    return { legs: [...head, ...legs.slice(i)], c: { ...c, walkStart: n.walkStart || 0, walkStartM: n.walkStartM } };
+  } catch { return null; }
+}
 async function fixBrokenTransfer(legs, c) {
   // Ankunft wie in der Liste: mindestens Plan + Abfahrtsverspätung (18.12.: S 42 +9 kommt 18:50 an – „nächste“ war dieselbe RE 2 um 18:43)
   const at = l => Date.parse(l.from?.rt || l.from?.plan), arr = l => Math.max(Date.parse(l.to?.rt || l.to?.plan), Date.parse(l.to?.plan) + Math.max(0, at(l) - Date.parse(l.from?.plan)));
