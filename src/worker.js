@@ -1632,7 +1632,7 @@ async function adminStats(req, env) {
 // (höchstens 12 Std. vor und nicht nach der ersten Abfahrt; sonst ignoriert)
 // Seiten für die Zählung: feste Namen, Ratgeber zusammengefasst – nichts Freies speichern
 const UIEV = new Set(["lost", "away", "ot_away", "ot_link", "ot_off", "ot_new", "tr_none", "tr_pick", "tr_stay", "tr_trip"]);
-const FUNNEL = new Set(["open", "demo", "demo_end", "search", "pick", "trip", "push", "install", "push_ask", "push_no", "push_quiet", "push_skip", "ios_guide"]);
+const FUNNEL = new Set(["open", "demo", "demo_end", "search", "pick", "trip", "push", "install", "push_ask", "push_no", "push_quiet", "push_skip", "ios_guide", "inst_tap", "inst_handoff"]);
 function hitKey(path) {
   const p = String(path || "").toLowerCase().replace(/\.html$/, "").replace(/\/+$/, "") || "/";
   if (p === "/" || p === "/index") return "start";

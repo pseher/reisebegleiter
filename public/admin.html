@@ -107,7 +107,7 @@
           ${kpi("Mitteilungen erlaubt", o.devices ? pct(o.push, o.devices) : "–", `${num(o.push)} Geräte bekommen Warnungen aufs Handy.`)}
         </div>
         ${(() => { const F = [["open", "zum ersten Mal geöffnet"], ["demo", "Beispiel gestartet"], ["demo_end", "Beispiel bis zum Ende"], ["search", "Verbindung gesucht"], ["pick", "„Passt das so?“ erreicht"], ["trip", "erste Fahrt angelegt"], ["push", "Mitteilungen erlaubt"], ["install", "als App installiert"]];
-          const P = [["push_ask", "Browser hat gefragt"], ["push", "erlaubt"], ["push_no", "abgelehnt"], ["push_quiet", "ohne Antwort (z. B. nur leise Glocke)"], ["push_skip", "Häkchen weg / „Jetzt nicht“"], ["ios_guide", "iPhone/iPad im Browser: Anleitung Home-Bildschirm gezeigt"], ["install", "danach als App geöffnet"]];
+          const P = [["push_ask", "Browser hat gefragt"], ["push", "erlaubt"], ["push_no", "abgelehnt"], ["push_quiet", "ohne Antwort (z. B. nur leise Glocke)"], ["push_skip", "Häkchen weg / „Jetzt nicht“"], ["ios_guide", "iPhone/iPad im Browser: Anleitung Home-Bildschirm gezeigt"], ["inst_tap", "„Als App installieren“ getippt"], ["inst_handoff", "aus Instagram & Co. in den Browser gesprungen"], ["install", "danach als App geöffnet"]];
           const R = [["reg_ig", "Instagram-Browser"], ["reg_fb", "Facebook-Browser"], ["reg_android", "Android"], ["reg_ios", "iPhone/iPad"], ["reg_pc", "Computer"]];
           const n = F.map(([k]) => S(W, "f_" + k)), b = n[0] || 0;
           return `<h3 class="sec-h">Weg zur ersten Fahrt (7 Tage)</h3><p class="sec-sub">Wie viele Geräte einen Schritt zum ersten Mal erreicht haben – je Gerät nur einmal, ohne Personenbezug. Wird seit 14.12. gezählt.</p>

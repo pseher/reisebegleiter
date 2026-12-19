@@ -622,7 +622,7 @@ function freshTiles() {
 }
 function freshFoot() {
   const can = !standalone && (INSTALL || isIOS || isAndroid);
-  return `${can ? `<p class="inst-line small">📲 <button class="link small" data-finstall>Als App installieren</button> – dann warne ich dich auch bei gesperrtem Handy.</p>` : ""}
+  return `${can ? `<button class="inst-card" data-finstall><img src="/icon-192.png" alt="" width="44" height="44"><span class="ic-txt"><b>Als App aufs Handy</b><span class="small muted">Warnt dich auch bei gesperrtem Handy · ohne App-Store</span></span><span class="inst-go">Installieren</span></button>` : ""}
     <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
 }
 // ---------- „Meine Orte“ als Fahrplan zum Antippen (Peter 19.12., Idee wie SBB-Touch-Fahrplan, eigenes Aussehen) ----------
@@ -708,10 +708,7 @@ function bindTiles() {
   $app.querySelectorAll("[data-quick]").forEach(b => b.onclick = quickAway);
   $app.querySelector("[data-fboard]")?.addEventListener("click", placesBoard);
   $app.querySelector("[data-inappcopy]")?.addEventListener("click", async e => { try { await navigator.clipboard.writeText("https://umstiegsheld.de/"); e.currentTarget.textContent = "Kopiert ✓"; } catch { alert("Adresse: umstiegsheld.de"); } });
-  $app.querySelector("[data-finstall]")?.addEventListener("click", async () => {
-    if (INSTALL) { const e = INSTALL; INSTALL = null; e.prompt(); try { const r = await e.userChoice; if (r.outcome === "accepted") localStorage.setItem("rb_installed", "1"); } catch {} return render(); }
-    if (isIOS) return iosGuide();
-    alert(`Als App installieren\n\n${installHow().replace(/<[^>]+>/g, "")}`); });
+  $app.querySelector("[data-finstall]")?.addEventListener("click", doInstall);
 }
 // „Schnell weg von hier“: Start = Standort, ab jetzt, Ziel aus deinen Wegen/Favoriten oder eintippen
 function quickAway() {
@@ -2628,6 +2625,54 @@ const pushHere = () => (isIOS ? standalone && pushPossible() : pushPossible() &&
 const pushState = () => (!pushHere() ? "none" : Notification.permission === "granted" && localStorage.getItem("rb_push") === "1" ? "on" : Notification.permission === "denied" ? "blocked" : "off");
 // ohne Push und ohne echte App-Installation (z. B. DuckDuckGo auf Android): lieber in Chrome öffnen
 const weakBrowser = () => !isIOS && !standalone && (!pushPossible() || BROWSER === "DuckDuckGo");
+// ---------- Als App installieren: wo es geht mit einem Tipp, sonst drei kurze Schritte mit Bildchen (Peter 19.12.) ----------
+const SHARE_IC = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14V3M8 7l4-4 4 4"/><path d="M8 10H6v11h12V10h-2"/></svg>`;
+const ADDHOME_IC = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>`;
+async function promptInstall() {
+  const e = INSTALL; if (!e) return false; INSTALL = null; e.prompt();
+  const r = await e.userChoice.catch(() => null); if (r?.outcome === "accepted") { try { localStorage.setItem("rb_installed", "1"); } catch {} }
+  render(); return true;
+}
+async function doInstall() {
+  funnel("inst_tap");
+  if (await promptInstall()) return;   // Chrome, Edge, Samsung … : der Browser fragt direkt
+  if (isIOS && !INAPP && hasSomething()) return iosGuide();   // Fahrten schon da: Anleitung mit Code zum Mitnehmen
+  if (INAPP && (isAndroid || isIOS)) {   // Instagram & Co.: erst in den richtigen Browser springen, dort geht es weiter
+    funnel("inst_handoff");
+    location.href = isAndroid ? `intent://${location.host}/?app=1#Intent;scheme=https;package=com.android.chrome;end` : `x-safari-https://${location.host}/?app=1`;
+    return setTimeout(() => { if (document.visibilityState === "visible") installSheet(); }, 1500);   // Sprung hat nicht geklappt → Schritte zeigen
+  }
+  installSheet();
+}
+function installSheet() {
+  const step = (n, html) => `<li><span class="is-n">${n}</span><span>${html}</span></li>`;
+  const steps = INAPP && isIOS ? [`Oben rechts auf <b>⋯</b> tippen`, `<b>„In externem Browser öffnen“</b>`, `In Safari: ${SHARE_IC} <b>Teilen</b> → <b>„Zum Home-Bildschirm“</b>`]
+    : INAPP ? [`Oben rechts auf <b>⋮</b> tippen`, `<b>„In Chrome öffnen“</b> bzw. „Im Browser öffnen“`, `Dort unten auf <b>„Installieren“</b> tippen`]
+    : isIOS ? [`${SHARE_IC} <b>Teilen</b> tippen – ${BROWSER === "Safari" ? "unten (oder erst auf <b>⋯</b>)" : "oben in der Adresszeile"}`, `${ADDHOME_IC} <b>„Zum Home-Bildschirm“</b> – evtl. etwas nach unten wischen`, `<b>„Hinzufügen“</b> – fertig`]
+    : isAndroid && BROWSER === "Chrome" ? [`Oben rechts auf <b>⋮</b> tippen`, `<b>„App installieren“</b> bzw. „Zum Startbildschirm hinzufügen“`, `<b>„Installieren“</b> – fertig`]
+    : null;
+  return new Promise(res => {
+    const w = document.createElement("div"); w.className = "dlg-wrap";
+    w.innerHTML = `<div class="dlg inst-sheet" role="dialog" aria-modal="true" aria-label="Als App installieren">
+      <div class="is-head"><img src="/icon-192.png" alt="" width="52" height="52"><div><h2>Umstiegsheld als App</h2><p class="small">Ein Tipp aufs Symbol, und du bist in deiner Fahrt. Warnt dich auch bei gesperrtem Handy. Ohne App-Store, kostenlos.</p></div></div>
+      ${steps ? `<p class="is-k">So geht's – 20 Sekunden:</p><ol class="is-steps">${steps.map((h, i) => step(i + 1, h)).join("")}</ol>` : `<p>${installHow()}</p>`}
+      ${INAPP ? `<p class="small muted">Klappt das nicht: <button class="link small" data-iscopy>Link kopieren</button> und in ${isIOS ? "Safari" : "Chrome"} einfügen.</p>` : ""}
+      <div class="dlg-btns"><button class="btn" data-no>Alles klar</button></div></div>`;
+    const done = () => { w.remove(); res(); };
+    w.addEventListener("click", e => { if (e.target === w || e.target.closest("[data-no]")) done(); });
+    w.querySelector("[data-iscopy]")?.addEventListener("click", async e => { try { await navigator.clipboard.writeText(`https://${location.host}/?app=1`); e.currentTarget.textContent = "Kopiert ✓"; } catch { alert("Adresse: umstiegsheld.de"); } });
+    document.body.appendChild(w);
+  });
+}
+// Aus Instagram & Co. hergesprungen (?app=1): gleich weitermachen – Knopf „Jetzt installieren“ (der Browser braucht einen Tipp)
+function installArrival() {
+  if (!new URLSearchParams(location.search).has("app")) return;
+  try { history.replaceState(null, "", location.pathname); } catch {}
+  if (standalone) return;
+  const show = () => (INSTALL ? ask("Fast geschafft\n\nNoch ein Tipp, dann ist Umstiegsheld als App auf deinem Handy.", { ok: "Jetzt installieren", cancel: "Später" }).then(y => y && promptInstall()) : installSheet());
+  if (INSTALL || isIOS) return show();
+  let waited = 0; const t = setInterval(() => { waited += 250; if (INSTALL || waited >= 3000) { clearInterval(t); show(); } }, 250);
+}
 function installHow() {
   if (INAPP) return `Das geht im ${esc(INAPP)}-Browser nicht: oben rechts auf „${isIOS ? "⋯" : "⋮"}“ tippen → „Im Browser öffnen“, dann dort installieren.`;
   if (isIOS) return `${BROWSER === "Safari" ? "Unten" : "Im Browser"} auf „Teilen“ <span aria-hidden="true">⬆︎</span> tippen → „Zum Home-Bildschirm“ → „Hinzufügen“. Danach Umstiegsheld über das neue Symbol öffnen.`;
@@ -4796,5 +4841,6 @@ try { const c = JSON.parse(localStorage.getItem("rb_trips_cache") || "null"); if
 loadTrips().then(() => { render(); schedule(); takeShared(); checkPush(); syncFavs().then(() => { if (view === "add") render(); }); syncPrefs().then(ch => { if (ch) render(); });
   if (linkCode) setTimeout(() => joinDevice(linkCode), 300);
   if (shareCode) setTimeout(() => takeSharedTrip(shareCode), 300);
-  if (followCode) setTimeout(() => followTrip(followCode), 100); },
+  if (followCode) setTimeout(() => followTrip(followCode), 100);
+  setTimeout(installArrival, 400); },
   e => { $app.innerHTML = `<p class="err">${esc(e.message)}</p><button class="btn sec" onclick="location.reload()">Noch einmal versuchen</button>`; });

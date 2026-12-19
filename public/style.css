@@ -1191,3 +1191,20 @@ body.pb-open { overflow: hidden; }
 .btn.cta-big.cta-mid { padding: 12px 16px; font-size: 1rem; margin: 6px 0 10px; }
 .hk-end { display: flex; align-items: center; gap: 6px; }
 .an-tix.in-row { position: static; margin: -6px -8px -6px 0; }
+.inst-card { display: flex; align-items: center; gap: 12px; width: 100%; margin: 12px 0 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.inst-card img { border-radius: 11px; flex: none; }
+.inst-card .ic-txt { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.inst-card .ic-txt b { font-size: 1.0625rem; }
+.inst-go { flex: none; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: .9375rem; padding: 8px 14px; border-radius: 999px; }
+.inst-card:active { transform: scale(.99); }
+.inst-sheet .is-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 6px; }
+.inst-sheet .is-head img { border-radius: 12px; flex: none; }
+.inst-sheet .is-head h2 { margin: 2px 0 4px; }
+.inst-sheet .is-head p { margin: 0; }
+.is-k { font-weight: 700; color: var(--ink) !important; margin: 10px 0 6px !important; }
+.is-steps { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.is-steps li { display: flex; gap: 10px; align-items: center; background: var(--bg); border-radius: 12px; padding: 10px 12px; font-size: 1rem; line-height: 1.35; }
+.is-steps li svg { vertical-align: -4px; color: var(--accent); }
+.is-n { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; display: grid; place-items: center; font-size: .875rem; }
+.inst-sheet .dlg-btns .btn { width: 100%; }
+.inst-sheet .link { display: inline; padding: 0; min-height: 0; vertical-align: baseline; }
