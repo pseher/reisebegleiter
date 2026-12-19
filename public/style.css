@@ -1224,3 +1224,6 @@ body.pb-open { overflow: hidden; }
 .ansage.an-risk { border-color: var(--risk); background: var(--risk-bg); }
 .an-risk .an-pill { background: var(--risk); color: #fff; }
 .rec-now.rec-good { background: var(--ok-bg); border-left-color: var(--ok); }
+.an-fallback { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0 !important; padding: 10px 12px; border-radius: 12px; background: var(--card); color: var(--ink); font-size: 1rem; line-height: 1.4; }
+.an-fallback b { font-weight: 800; }
+.an-fallback .ic { flex: none; margin-top: 2px; color: var(--ok); }
