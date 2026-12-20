@@ -609,7 +609,7 @@ const pendText = r => (pendAt(r) > Date.now() ? `Überwachung ab ${hm(new Date(p
 // Ein Hauptweg statt vier gleich lauter Kacheln, das stärkste Argument (Plan B) über der Falz, Installieren mit Nutzen, Instagram-Hinweis klein.
 const NEWHOME = true;   // neue Startseite für alle freigegeben (Peter 19.12.)
 function freshTop() {
-  const inapp = INAPP && !standalone ? `<p class="inapp-line small">${ic("info", "i-in")} Im ${esc(INAPP)}-Browser kann ich dich später nicht warnen. <button class="link small" data-inappcopy>Link kopieren</button> und in ${isIOS ? "Safari" : "Chrome"} öffnen – oder erst hier ausprobieren.</p>` : "";
+  const inapp = INAPP && !standalone ? `<p class="inapp-line small">${ic("info", "i-in")} Im ${esc(INAPP)}-Browser kann ich dich später nicht warnen. <button class="link small" data-inappgo>In ${isIOS ? "Safari" : "Chrome"} öffnen</button> · <button class="link small" data-inappcopy>Link kopieren</button> – oder erst hier ausprobieren.</p>` : "";
   return `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1>
     <p class="lead">Fahrplan-Apps zeigen dir alles – wenn du nachschaust. <b>Ich schau für dich</b> und sag Bescheid, wenn's knapp wird. Mit Plan B.</p>
     <button class="btn cta-big" data-quick>${ic("locate", "i-in")} Schnell weg – wohin?</button>
@@ -723,6 +723,7 @@ function bindTiles() {
   $app.querySelectorAll("[data-sosopen]").forEach(b => b.addEventListener("click", () => { openId = b.dataset.sos; }, true));
   $app.querySelectorAll("[data-quick]").forEach(b => b.onclick = quickAway);
   $app.querySelector("[data-fboard]")?.addEventListener("click", placesBoard);
+  bindInappGo();
   $app.querySelector("[data-inappcopy]")?.addEventListener("click", async e => { try { await navigator.clipboard.writeText("https://umstiegsheld.de/"); e.currentTarget.textContent = "Kopiert ✓"; } catch { alert("Adresse: umstiegsheld.de"); } });
   $app.querySelector("[data-finstall]")?.addEventListener("click", doInstall);
 }
@@ -2759,11 +2760,27 @@ function hintCard() {
 // Schritte passend zum Browser; der Code zum Mitnehmen der Fahrten steht gleich dabei (die App startet leer).
 // Im Instagram-Browser & Co. (Leserin aus dem Rheinland, 17.12.): gleich zu Beginn sagen, wie es in den richtigen Browser geht –
 // dort gehen Mitteilungen und „Zum Home-Bildschirm“; was hier angelegt wird, kommt per Code mit
+// Ein Tipp in den richtigen Browser (Idee 2, Optimierungsideen 20.12.) – und messen, wie oft der Sprung ankommt (?from=inapp)
+function inappJump() {
+  uiev("inapp_go");
+  const q = "?from=inapp";
+  location.href = isAndroid ? `intent://${location.host}/${q}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(`https://${location.host}/${q}`)};end` : `x-safari-https://${location.host}/${q}`;
+  setTimeout(async () => { if (document.visibilityState !== "visible") return;   // Sprung hat nicht geklappt → Link kopieren und die Schritte zeigen
+    uiev("inapp_fail"); let ok = false; try { await navigator.clipboard.writeText("https://umstiegsheld.de/"); ok = true; } catch {}
+    installSheet(); if (ok) setTimeout(() => alert("Der Link ist kopiert – du kannst ihn auch einfach im Browser einfügen."), 300); }, 1500);
+}
+function bindInappGo() {
+  if (!INAPP || standalone) return;
+  const b = $app.querySelectorAll("[data-inappgo]"); if (!b.length) return;
+  uiev("inapp_seen", "inapp_seen"); b.forEach(x => x.onclick = inappJump);
+}
+try { if (!INAPP && new URLSearchParams(location.search).get("from") === "inapp") { uiev("inapp_ok"); history.replaceState(null, "", location.pathname + location.hash); } } catch {}
 function inAppCard() {
   if (!INAPP || standalone || later("inapp")) return "";
   const br = isIOS ? "Safari" : "Chrome", dots = isIOS ? "⋯" : "⋮";
   return `<section class="card hint-card" data-inapp><div class="k">Du bist im ${esc(INAPP)}-Browser</div>
-    <p style="margin:0 0 6px">Hier kann Umstiegsheld dich nicht warnen. Öffne es lieber in ${br}: oben rechts auf <b>${dots}</b> tippen → <b>„Im Browser öffnen“</b> (je nach Version „Im externen Browser öffnen“). Fehlt das, die Adresse umstiegsheld.de in ${br} eintippen.</p>
+    ${isAndroid || isIOS ? `<button class="btn small-btn" data-inappgo style="margin:2px 0 8px">In ${br} öffnen</button>` : ""}
+    <p style="margin:0 0 6px">Hier kann Umstiegsheld dich nicht warnen. Klappt der Knopf nicht, öffne es in ${br}: oben rechts auf <b>${dots}</b> tippen → <b>„Im Browser öffnen“</b> (je nach Version „Im externen Browser öffnen“). Fehlt das, die Adresse umstiegsheld.de in ${br} eintippen.</p>
     ${hasSomething() ? `<p class="small muted" style="margin:0 0 6px">Deine Fahrten nimmst du mit einem Code mit: <button class="link" data-showcode>Code anzeigen</button></p>` : ""}
     <div class="hint-foot"><button class="link small" data-later-hint="inapp">Nicht jetzt</button></div></section>`;
 }
@@ -2803,6 +2820,7 @@ function bindHints() {
   $app.querySelector("[data-later-ios]")?.addEventListener("click", () => { try { localStorage.setItem("rb_later_ios", String(Date.now() + LATER_MS)); } catch {} render(); });
   document.getElementById("recHint")?.addEventListener("click", makeRecovery);
   $app.querySelectorAll("[data-showcode]").forEach(b => b.addEventListener("click", () => { SET_OPEN.add("devices"); go("settings"); setTimeout(() => document.getElementById("devices")?.scrollIntoView({ block: "start" }), 50); }));
+  bindInappGo();
   $app.querySelectorAll("[data-later-hint]").forEach(b => b.onclick = () => { try { localStorage.setItem(`rb_later_${b.dataset.laterHint}`, String(Date.now() + LATER_MS)); } catch {} render(); });
   document.getElementById("installApp")?.addEventListener("click", async () => { const e = INSTALL; if (!e) return; INSTALL = null;
     e.prompt(); const r = await e.userChoice.catch(() => null); if (r?.outcome !== "accepted") { try { localStorage.setItem("rb_later_install", String(Date.now() + LATER_MS)); } catch {} } render(); });
