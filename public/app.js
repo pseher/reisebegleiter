@@ -298,9 +298,11 @@ function drawHelp() {
     <p class="small muted" style="margin:0 0 8px">Du bist gerade bei: <b>${esc(H.ctx)}</b>. Frag einfach in deinen Worten.</p>
     <textarea id="hQ" maxlength="500" rows="3" placeholder="z. B. ${esc(H.ex[0])}">${esc(H.q)}</textarea>
     ${a || H.busy ? "" : `<div class="rchips" style="margin-top:6px">${H.ex.map(x => `<button class="rchip" data-hex>${esc(x)}</button>`).join("")}</div>`}
+    <p class="small muted help-ki" style="margin:6px 0 0">Antworten schreibt eine KI (Claude von Anthropic). Sie kann sich irren. Deine Frage wird mit deinem anonymen Konto gespeichert, um die Hilfe zu verbessern. Bitte keine Namen oder Adressen eingeben. <a href="/datenschutz.html#hilfe" target="_blank" rel="noopener">Mehr dazu</a></p>
     <button class="btn big-btn" data-hgo ${H.busy ? "disabled" : ""} style="margin-top:8px">${H.busy ? "Einen Moment …" : "Frage stellen"}</button>
     ${H.err ? `<div class="help-ans err">${esc(H.err)}</div>` : ""}
     ${a ? `<div class="help-ans">${esc(a.a)}</div>
+      <p class="small muted" style="margin:4px 0 0">KI-Antwort – bei Fahrgastrechten im Zweifel bei der Bahn nachfragen.</p>
       ${a.id && !H.rated ? `<div class="help-rate"><span>Hat das geholfen?</span><button class="btn sec mini" data-hr="1">${ic("thumb", "i-in")} Ja</button><button class="btn sec mini" data-hr="0">Nein</button></div>` : ""}
       ${H.rated === "yes" ? `<p class="small muted">Danke!</p>` : ""}
       ${H.rated === "no" && !H.sent ? `<p class="small" style="margin:8px 0 6px">Dann schick die Frage an Umstiegsheld – sie wird für die nächsten Updates berücksichtigt.</p>
@@ -628,7 +630,7 @@ function freshTiles() {
 }
 function freshFoot() {
   const can = !standalone && (INSTALL || isIOS || isAndroid);
-  if (can && INSTALLED && !INSTALL) return `<div class="inst-done small">✓ <b>Umstiegsheld ist schon als App auf deinem Handy.</b> ${isAndroid && !INAPP ? `<a class="btn inst-open" href="intent://${location.host}/#Intent;scheme=https;category=android.intent.category.BROWSABLE;end" data-instopen>In der App öffnen</a><span class="small muted">Tut sich nichts: das Umstiegsheld-Symbol auf dem Startbildschirm antippen.</span>` : `Öffne sie über das Symbol auf dem Startbildschirm – nur dort warne ich dich auch bei gesperrtem Handy.`}</div>
+  if (can && INSTALLED && !INSTALL) return `<div class="inst-done small">✓ <b>Liegt auf deinem Startbildschirm.</b> Öffne Umstiegsheld ab jetzt am besten dort. ${isAndroid && !INAPP ? `<a class="btn inst-open" href="intent://${location.host}/#Intent;scheme=https;category=android.intent.category.BROWSABLE;end" data-instopen>In der App öffnen</a><span class="small muted">Tut sich nichts: das Umstiegsheld-Symbol auf dem Startbildschirm antippen.</span>` : `Öffne sie über das Symbol auf dem Startbildschirm – nur dort warne ich dich auch bei gesperrtem Handy.`}</div>
     <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
   return `${can ? `<button class="inst-card" data-finstall><img src="/icon-192.png" alt="" width="44" height="44"><span class="ic-txt"><b>Als App aufs Handy</b><span class="small muted">Warnt dich auch bei gesperrtem Handy · ohne App-Store</span></span><span class="inst-go">Installieren</span></button>` : ""}
     <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
@@ -2749,9 +2751,9 @@ function hintCard() {
   if (!isIOS && pushState() === "off" && !later("push")) { const push = pushCard(); if (push) return push.replace(/<\/div>$/, `${foot("push")}</div>`); }
   // im Browser: danach als App installieren – mit einem Grund statt nur „liegt dann auf dem Startbildschirm“
   const installed = (() => { try { return localStorage.getItem("rb_installed") === "1"; } catch { return false; } })();
-  if (!standalone && !installed && !later("install") && (INSTALL || isIOS || isAndroid)) return `<section class="card hint-card"><div class="k">Als App installieren</div>
-    <p>${isIOS ? "Nur so warne ich dich auf dem iPhone, wenn ein Anschluss wackelt – auch bei gesperrtem Handy. Danach dort die Mitteilungen einschalten." : "Ein Tipp aufs Symbol, und du bist sofort in deiner Fahrt – ohne Browser, ohne Suchen."}</p>
-    ${INSTALL ? `<button class="btn small-btn" id="installApp">Installieren</button>` : `<p class="small muted" style="margin:6px 0 0">${installHow()}</p>`}${foot("install")}</section>`;
+  if (!standalone && !installed && !later("install") && (INSTALL || isIOS || isAndroid)) return `<section class="card hint-card"><div class="k">Schneller wieder da</div>
+    <p>${isIOS ? "Auf dem iPhone kann ich dich nur warnen, wenn Umstiegsheld auf dem Home-Bildschirm liegt – auch bei gesperrtem Handy. Danach dort die Mitteilungen erlauben." : "Leg Umstiegsheld auf deinen Startbildschirm: ein Tipp, und du bist direkt in deiner Fahrt. Kein App-Store, ohne Anmeldung, belegt fast keinen Speicher."}</p>
+    ${INSTALL ? `<button class="btn small-btn" id="installApp">Hinzufügen</button>` : `<p class="small muted" style="margin:6px 0 0">${installHow()}</p>`}${foot("install")}</section>`;
   const push = pushCard();
   return push && !later("push") ? push.replace(/<\/div>$/, `${foot("push")}</div>`) : recOr();
 }
