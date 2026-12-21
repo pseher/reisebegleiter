@@ -168,7 +168,7 @@ const setMinT = (m, sync = true) => { MINT = m; try { localStorage.setItem("rb_m
 async function syncPrefs() { try { const p = await api("/api/prefs");
   if (p && Array.isArray(p.places) && JSON.stringify(p.places) !== JSON.stringify(PLACES)) { PLACES = p.places; try { localStorage.setItem("rb_places", JSON.stringify(PLACES)); } catch {} if (view === "add" && W?.step === "route") render(); }
   if (p && typeof p.eve === "boolean" && p.eve !== EVE) { EVE = p.eve; try { localStorage.setItem("rb_eve", EVE ? "1" : "0"); } catch {} }
-  if (p && !MINT_MIG) { MINT_MIG = true; try { localStorage.setItem("rb_mint_v2", "1"); } catch {} if (p.minT === 5 || p.minT == null) { setMinT(0); return true; } }
+  if (p && !MINT_MIG) { MINT_MIG = true; try { localStorage.setItem("rb_mint_v2", "1"); } catch {} if (p.minT === 5 || p.minT == null) { setMinT(0, !!AUTH); return true; } }   // ohne Konto nicht hochladen – sonst legt schon das bloße Öffnen ein Konto an
   if (p && Number.isFinite(p.minT) && p.minT !== MINT) { setMinT(p.minT, false); return true; }
   if (p && p.minT == null && AUTH) api("/api/prefs", { method: "PUT", body: { minT: MINT } }).catch(() => {}); } catch {} return false; }
 const minTChips = (attr = "data-mt") => `<div class="chips">${MINT_OPTS.map(([m, l]) => `<button class="chip" ${attr}="${m}" aria-pressed="${MINT === m}">${l}</button>`).join("")}</div>`;
@@ -2482,7 +2482,8 @@ function renderSettings() {
     ${appCard()}
     <section class="card" id="fb"><div class="k">Rückmeldung</div><p class="small muted" style="margin:0 0 10px">Was gefällt dir, was fehlt? Ich lese alles – ohne Namen, nur mit deinem Text.</p>${fbFreeCard()}</section>
     <section class="card" id="about"><div class="k">Über &amp; Rechtliches</div>
-      <ul class="list links">${[["/info", "So funktioniert’s"], ["/hilfe.html", "Hilfe"], ["/ratgeber/", "Ratgeber"], ["/ueber.html", "Über Umstiegsheld"], ["/daten.html", "Daten &amp; Quellen"], ["/datenschutz.html#ki", "KI-Hinweis"], ["/datenschutz.html", "Datenschutz"], ["/impressum.html", "Impressum"]].map(([u, l]) => `<li><a href="${u}">${l}</a></li>`).join("")}</ul></section>
+      <ul class="list links">${[["/info", "So funktioniert’s"], ["/hilfe.html", "Hilfe"], ["/ratgeber/", "Ratgeber"], ["/ueber.html", "Über Umstiegsheld"], ["/daten.html", "Daten &amp; Quellen"], ["/datenschutz.html#ki", "KI-Hinweis"], ["/datenschutz.html", "Datenschutz"], ["/impressum.html", "Impressum"]].map(([u, l]) => `<li><a href="${u}">${l}</a></li>`).join("")}</ul>
+      ${AUTH ? `<div class="danger-zone"><button class="btn danger mini" id="accDel">Alle meine Daten löschen</button><p class="small muted" style="margin:4px 0 0">Löscht deine Fahrten, regelmäßigen Fahrten, Orte, Favoriten und Hilfe-Fragen – auf allen verbundenen Geräten. Das lässt sich nicht rückgängig machen.</p></div>` : ""}</section>
 `;
   foldSettings({ "Darstellung": { auto: "Automatisch", light: "Hell", dark: "Dunkel" }[THEME] || "", "Meine übliche Umstiegszeit": MINT ? `${MINT} Min.` : "wie geplant",
     places: PLACES.length ? `${PLACES.length} ${PLACES.length === 1 ? "Ort" : "Orte"}` : "noch keine",
@@ -2496,6 +2497,13 @@ function renderSettings() {
   $app.querySelectorAll("[data-setpl]").forEach(b => b.onclick = () => plEdit(+b.dataset.setpl));
   $app.querySelector("[data-setpladd]")?.addEventListener("click", () => plEdit(null));
   $app.querySelector("[data-recgo]")?.addEventListener("click", () => { SET_OPEN.add("recovery"); render(); document.getElementById("recovery")?.scrollIntoView({ block: "start" }); });
+  document.getElementById("accDel")?.addEventListener("click", async () => {   // Testrunde 21.12. (Dennis): Recht auf Löschung mit einem Knopf
+    if (!(await ask("Alle deine Daten löschen?\n\nFahrten, regelmäßige Fahrten, Orte, Favoriten, Hilfe-Fragen und alle Geräte-Verbindungen werden sofort gelöscht – auch auf deinen anderen Geräten. Ein Wiederherstellungscode gilt danach nicht mehr.", { ok: "Alles löschen", danger: true }))) return;
+    try { await api("/api/account", { method: "DELETE", body: { sure: true } }); } catch (e) { return alert(e.message); }
+    try { const sub = await (await navigator.serviceWorker?.ready)?.pushManager?.getSubscription(); await sub?.unsubscribe(); } catch {}
+    try { Object.keys(localStorage).filter(k => k.startsWith("rb_")).forEach(k => localStorage.removeItem(k)); } catch {}
+    alert("Erledigt – deine Daten sind gelöscht."); location.replace("/");
+  });
   bindDevices(); bindRecovery();
   bindHints();
   bindCommon();

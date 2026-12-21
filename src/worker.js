@@ -1471,6 +1471,13 @@ async function api(req, env, url) {
     await db.update(env, "rb_devices", dev.id, { label: LABEL(b.label) });
     return json({ ok: true });
   }
+  if (p === "/api/account" && method === "DELETE") {
+    // Alle meine Daten löschen (Einstellungen) – betrifft alle verbundenen Geräte
+    if (!(await jsonBody(req).catch(() => ({}))).sure) return fail(400, "Bitte bestätigen");
+    await db.deleteAccount(env, dev.account_id);
+    count("acc_del");
+    return json({ ok: true });
+  }
   if (p.startsWith("/api/devices/") && method === "DELETE") {
     // Gerät trennen: es verliert den Zugang und fängt beim nächsten Öffnen leer an
     const id = p.split("/")[3], d = await db.get(env, "rb_devices", id);

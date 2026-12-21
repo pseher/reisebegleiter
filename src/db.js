@@ -72,6 +72,30 @@ export async function deviceByLinkCode(env, hash) {
   const [r] = await rest(env, `rb_devices?link_code=eq.${encodeURIComponent(hash)}&link_until=gt.${t}&select=id,account_id&limit=1`);
   return r || null;
 }
+// „Alle meine Daten löschen“: Konto mit allen Geräten, Fahrten, regelmäßigen Fahrten, Orten/Favoriten (in rb_accounts),
+// Hilfe-Fragen, Rückmeldungen und Live-Links seiner Fahrten. Anonyme Daten ohne Kontobezug (rb_xfer, Statistik) bleiben.
+export async function deleteAccount(env, accountId) {
+  if (mem(env)) {
+    const devs = [...MEM.rb_devices.values()].filter(d => d.account_id === accountId).map(d => d.id);
+    const own = t => t.account_id === accountId || (!t.account_id && devs.includes(t.device_id)) || t.device_id === accountId;
+    const tids = [...MEM.rb_trips.values()].filter(own).map(t => t.id);
+    for (const [id, x] of MEM.rb_shares) if (x.trip_id && tids.includes(x.trip_id)) MEM.rb_shares.delete(id);
+    tids.forEach(id => MEM.rb_trips.delete(id));
+    for (const k of ["rb_routines", "rb_help", "rb_feedback"]) for (const [id, x] of MEM[k]) if (x.account_id === accountId) MEM[k].delete(id);
+    devs.forEach(id => MEM.rb_devices.delete(id)); MEM.rb_accounts.delete(accountId);
+    return;
+  }
+  const id = encodeURIComponent(accountId);
+  const devs = (await rest(env, `rb_devices?account_id=eq.${id}&select=id`) || []).map(d => d.id);
+  const trips = await rest(env, `rb_trips?or=(account_id.eq.${id}${devs.length ? `,device_id.in.(${devs.join(",")})` : ""})&select=id&limit=1000`) || [];
+  for (let i = 0; i < trips.length; i += 100) await rest(env, `rb_shares?trip_id=in.(${trips.slice(i, i + 100).map(t => t.id).join(",")})`, { method: "DELETE" });
+  await rest(env, `rb_trips?or=(account_id.eq.${id}${devs.length ? `,device_id.in.(${devs.join(",")})` : ""})`, { method: "DELETE" });
+  await rest(env, `rb_routines?account_id=eq.${id}`, { method: "DELETE" });
+  await rest(env, `rb_help?account_id=eq.${id}`, { method: "DELETE" });
+  await rest(env, `rb_feedback?account_id=eq.${id}`, { method: "DELETE" });
+  await rest(env, `rb_devices?account_id=eq.${id}`, { method: "DELETE" });
+  await rest(env, `rb_accounts?id=eq.${id}`, { method: "DELETE" });
+}
 // Alles vom alten Konto ins neue übernehmen (Reisen und Geräte), dann das alte löschen
 export async function mergeAccount(env, from, to) {
   if (mem(env)) {
