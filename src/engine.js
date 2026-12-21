@@ -58,14 +58,21 @@ export const lineKind = l => { const lb = String(l?.label || "").trim(), m = Str
     : /BUS|COACH/i.test(m) || /^(Bus|ALT|AST)\b/i.test(lb) ? "Bus" : FV_RE.test(lb) || /HIGHSPEED|LONG_DISTANCE|NIGHT_RAIL/i.test(m) ? "FV" : /^(RE|RB|IRE|MEX|FEX|ODEG|HBX|NWB|ERB|ME|BRB|STB)\b/i.test(lb) || /REGIONAL/i.test(m) ? "RV" : "Bahn"; };
 // Umstiegszeit in Minuten
 // Gleise 1/2, 3/4, 5/6 … liegen meist am selben Bahnsteig (Faustregel)
-const islandOf = pl => { const n = parseInt(pl, 10); return Number.isFinite(n) && /^\d+$/.test(String(pl).trim()) ? Math.ceil(n / 2) : null; };
+// Gleisangaben mit Abschnitt oder Zusatz („5a“, „13 D-G“, „Gl. 7“) zählen wie die Gleisnummer selbst
+export const trackNo = pl => { const m = String(pl ?? "").trim().match(/^(?:gl(?:eis)?\.?\s*)?(\d{1,3})(?:\s*[a-z](?:\s*-\s*[a-z])?|\s+[a-z]\s*-\s*[a-z])?$/i); return m ? +m[1] : null; };
+const islandOf = pl => { const n = trackNo(pl); return n != null && n > 0 ? Math.ceil(n / 2) : null; };
 // city: S-Bahn ↔ S-Bahn bzw. U-Bahn ↔ U-Bahn – kurze Züge, Bahnsteig gegenüber in 1–2 Min. (Thomas, 16.12.: Bornholmer Str. Gleis 4 → 3 „schaffe ich in 1 Min.“)
-export function transferMinutes(arrEva, arrPl, depEva, depPl, city = false) {
-  if (arrEva && depEva && arrEva !== depEva) return HUBS.has(arrEva) ? 10 : 8;   // anderer Bahnhofsteil, z. B. Berlin Hbf oben ↔ tief
+// hub: großer Knoten auch ohne Eintrag in HUBS (z. B. jeder „Hbf“) – wird von evaluate() über den Namen erkannt
+export const hubName = n => /\b(Hbf|Hauptbahnhof)\b/i.test(String(n || ""));
+export function transferMinutes(arrEva, arrPl, depEva, depPl, city = false, hub = false) {
+  const big = HUBS.has(arrEva) || !!hub;
+  if (arrEva && depEva && arrEva !== depEva) return big ? 10 : 8;                  // anderer Bahnhofsteil, z. B. Berlin Hbf oben ↔ tief
   if (arrPl && depPl && arrPl === depPl) return city ? 2 : 3;                      // gleiches Gleis
+  const ta = trackNo(arrPl), td = trackNo(depPl);
+  if (ta != null && ta === td) return city ? 2 : 3;                                // gleiches Gleis, nur anderer Abschnitt („5a“ → „5“)
   const a = islandOf(arrPl), d = islandOf(depPl);
-  if (a != null && a === d) return city ? 2 : HUBS.has(arrEva) ? 4 : 3;             // vermutlich gleicher Bahnsteig
-  return HUBS.has(arrEva) ? 8 : 5;
+  if (a != null && a === d) return city ? 2 : big ? 4 : 3;                         // vermutlich gleicher Bahnsteig
+  return big ? 8 : 5;
 }
 
 // Zusätzlicher Puffer: Verspätungen wachsen eher, als dass sie schrumpfen
@@ -126,7 +133,7 @@ export function evaluate(trip, now = Date.now()) {
     // Gleicher Bahnhof, nur andere Kennung (z. B. S-Bahn-Teil aus VBB-Daten): kein „anderer Bahnhofsteil“ – außer oben ↔ tief
     const sameHall = samePlace && !/tief/i.test(`${a.name} ${d.name}`);
     const city = lineKind(legs[i]) === lineKind(legs[i + 1]) && ["S", "U"].includes(lineKind(legs[i]));
-    const usual = localSame ? (street ? 3 : 4) : walk ? Math.max(walk + (fv ? 4 : 2), 4) : Math.max(transferMinutes(a.eva, a.platform, sameHall ? a.eva : d.eva, d.platform, city), fv ? 5 : 0);
+    const usual = localSame ? (street ? 3 : 4) : walk ? Math.max(walk + (fv ? 4 : 2), 4) : Math.max(transferMinutes(a.eva, a.platform, sameHall ? a.eva : d.eva, d.platform, city, hubName(a.name)), fv ? 5 : 0);
     const need = Math.max(2, own, Math.min(usual, planGap));
     const tightPlan = own > 0 ? planGap < own : planGap < usual + 3;   // schon im Fahrplan knapp → Ausweichmöglichkeiten bereithalten (mit eigener Umstiegszeit: erst darunter)
     // Stadtverkehr (Bus, Tram, U-Bahn): kurze Wege, dichter Takt – kein Zusatzpuffer für „wachsende“ Verspätungen (sonst wird ein passender Umstieg rot)
