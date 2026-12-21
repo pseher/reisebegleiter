@@ -3150,6 +3150,13 @@ async function otherTrain(t) {
   startWizard(); W.rTo = dest; go("add");
   await useTrain();
 }
+// Suche ohne Start/Ziel (Testrunde 19.12., 5 von 6): genau sagen, was fehlt – getippt, aber keinen Vorschlag angetippt ist der häufigste Fall
+function missingEndsMsg() {
+  const t = k => (W.typed?.[k] || "").trim();
+  const typed = [["rf", "rFrom"], ["rt", "rTo"]].filter(([k, key]) => !W[key] && t(k)).map(([k]) => `„${t(k)}“`);
+  if (typed.length) return `${typed.join(" und ")} bitte noch aus der Vorschlagsliste antippen.`;
+  return !W.rFrom && !W.rTo ? "Bitte oben Start und Ziel antippen und auswählen." : !W.rFrom ? "Bitte noch den Start („Von“) auswählen." : "Bitte noch das Ziel („Nach“) auswählen.";
+}
 function startWizard() { primePos(); W = { step: "route", mode: "route", legs: [], station: null, from: Date.now(), list: null, rFrom: null, rTo: null, when: Date.now(), conns: null }; }
 const dur = m => (m >= 60 ? `${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60} Min.` : ""}` : `${m} Min.`);
 // ---------- Datum & Uhrzeit: Schnellwahl + Monatskalender + Uhrzeit ----------
@@ -3898,9 +3905,9 @@ function renderWizard() {
         <li><button class="pk-row" id="byTrain"><span class="pk-ic">${ic("board")}</span><span class="pk-tx"><b>Aus der Abfahrtstafel wählen</b><small>Zug oder Bus direkt an der Haltestelle</small></span>${ic("chevr")}</button></li>
         ${W.editId || W.impOpen ? "" : `<li><button class="pk-row" id="impOpen"><span class="pk-ic">${ic("ticket")}</span><span class="pk-tx"><b>Gebuchtes Ticket einlesen</b><small>Foto, PDF oder geteilter Text</small></span>${ic("chevr")}</button></li>`}</ul>`}${back}`;
     document.getElementById("impOpen")?.addEventListener("click", () => { W.impOpen = true; render(); scrollTo(0, 0); });
-    $app.querySelectorAll("[data-qd]").forEach(b => b.onclick = () => { W.rTo = dests[+b.dataset.qd]; W.when = keepWhen(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
-    $app.querySelectorAll("[data-pl]").forEach(b => b.onclick = () => { W.rTo = placeObj(PLACES[+b.dataset.pl]); W.when = keepWhen(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
-    const setEnd = (key, st) => { W[key === "rf" ? "rFrom" : "rTo"] = st; if (key === "rf") W.inTrain = null; if (W.typed) delete W.typed[key]; W.retNote = "";
+    $app.querySelectorAll("[data-qd]").forEach(b => b.onclick = () => { W.rTo = dests[+b.dataset.qd]; W.error = ""; W.when = keepWhen(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
+    $app.querySelectorAll("[data-pl]").forEach(b => b.onclick = () => { W.rTo = placeObj(PLACES[+b.dataset.pl]); W.error = ""; W.when = keepWhen(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
+    const setEnd = (key, st) => { W[key === "rf" ? "rFrom" : "rTo"] = st; if (key === "rf") W.inTrain = null; if (W.typed) delete W.typed[key]; W.retNote = ""; W.error = "";
       if (W.quick && key === "rt" && W.rFrom) { W.when = keepWhen(); W.conns = null; W.step = "conns"; } render(); };
     $app.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { const key = b.dataset.pick, other = key === "rf" ? W.rTo : W.rFrom;
       const r = await openPicker({ title: key === "rf" ? "Von" : W.quick ? "Wohin?" : "Nach", here: key === "rf", skipKey: other ? pkPlaceKey(other) : "" });
@@ -3909,13 +3916,13 @@ function renderWizard() {
     $app.querySelectorAll("[data-qpl]").forEach(b => b.onclick = () => { const [key, i] = b.dataset.qpl.split("|"); countPlace(PLACES[+i]); setEnd(key, placeObj(PLACES[+i])); });
     $app.querySelector("[data-qhere]")?.addEventListener("click", async () => { const r = await openPicker({ title: "Von", here: true, startNear: true }); if (r && r !== "new") setEnd("rf", r.st); });
     $app.querySelector("[data-qtrain]")?.addEventListener("click", () => { uiev("ot_new"); useTrain(); });
-    $app.querySelectorAll("[data-plf]").forEach(b => b.onclick = () => { const [f, i] = b.dataset.plf.split("|"); W[f === "rf" ? "rFrom" : "rTo"] = placeObj(PLACES[+i]); if (W.typed) delete W.typed[f]; render(); });
+    $app.querySelectorAll("[data-plf]").forEach(b => b.onclick = () => { const [f, i] = b.dataset.plf.split("|"); W[f === "rf" ? "rFrom" : "rTo"] = placeObj(PLACES[+i]); if (W.typed) delete W.typed[f]; W.error = ""; render(); });
     $app.querySelector("[data-pladd]")?.addEventListener("click", () => startPlace());
     $app.querySelector("[data-pledit]")?.addEventListener("click", () => { W.plEdit = !W.plEdit; render(); });
     $app.querySelectorAll("[data-plmod]").forEach(b => b.onclick = () => startPlace(+b.dataset.plmod));
     for (const [id, k] of [["rf", "rFrom"], ["rt", "rTo"]]) {
       const inp = document.getElementById(id); if (!inp) continue; let t;
-      const find = () => searchInto(inp.value, `${id}Res`, st => { W[k] = st; if (W.typed) delete W.typed[id]; render(); }, true);
+      const find = () => searchInto(inp.value, `${id}Res`, st => { W[k] = st; if (W.typed) delete W.typed[id]; W.error = ""; render(); }, true);
       inp.oninput = () => { (W.typed ||= {})[id] = inp.value; saveW(); clearTimeout(t); t = setTimeout(find, 250); };
       if (inp.value.trim().length >= 2) find();          // nach dem Neuzeichnen die Treffer wieder zeigen
     }
@@ -3929,20 +3936,21 @@ function renderWizard() {
             ...await api(`/api/stations/near?lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`)];
           ul.innerHTML = list.length ? list.map((st, i) => `<li><button data-ns="${i}"><b>${esc(st.name)}</b><br><span class="small muted">${st.here ? "genau hier – mit Fußweg zur nächsten Haltestelle" : `ca. ${st.dist < 1000 ? `${Math.round(st.dist / 10) * 10} m` : `${(st.dist / 1000).toFixed(1).replace(".", ",")} km`} entfernt`}</span></button></li>`).join("")
             : `<li class="muted small">Kein Bahnhof in der Nähe gefunden – bitte Namen eingeben.</li>`;
-          ul.querySelectorAll("[data-ns]").forEach(x => x.onclick = () => { W.rFrom = list[+x.dataset.ns]; if (W.typed) delete W.typed.rf; render(); });
+          ul.querySelectorAll("[data-ns]").forEach(x => x.onclick = () => { W.rFrom = list[+x.dataset.ns]; if (W.typed) delete W.typed.rf; W.error = ""; render(); });
         } catch (e) { ul.innerHTML = `<li class="err">${esc(e.message)}</li>`; }
       }, err => { ul.innerHTML = ""; alert(err.code === 1 ? "Ohne Erlaubnis für den Standort geht das nicht. Du kannst sie in den Browser-Einstellungen erteilen." : "Standort gerade nicht verfügbar."); },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
     });
     $app.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => { W[b.dataset.clear === "rf" ? "rFrom" : "rTo"] = null; render(); });
-    $app.querySelector("[data-swap]")?.addEventListener("click", () => { [W.rFrom, W.rTo] = [W.rTo, W.rFrom]; W.retNote = ""; render(); });
+    if (W.autoTo && !W.rTo) { W.autoTo = false; setTimeout(() => $app.querySelector('[data-pick="rt"]')?.click(), 60); }   // nach der Demo: „Wohin?“ gleich offen
+    $app.querySelector("[data-swap]")?.addEventListener("click", () => { [W.rFrom, W.rTo] = [W.rTo, W.rFrom]; W.retNote = ""; W.error = ""; render(); });
     bindWhen("when", () => {});
     $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
     document.getElementById("regEdit")?.addEventListener("click", () => { W.step = "regsetup"; render(); });
     $app.querySelector("[data-whenopen]")?.addEventListener("click", e => { const open = e.currentTarget.getAttribute("aria-expanded") === "true"; W.whenOpen = !open; if (open) { W.cal = null; W.timeNote = ""; } render(); });
     $app.querySelector("[data-optsopen]")?.addEventListener("click", () => { W.optsOpen = !W.optsOpen; render(); });
     document.getElementById("go").onclick = () => {
-      if (!W.rFrom || !W.rTo) { W.error = !W.rFrom && !W.rTo ? "Bitte Start und Ziel wählen." : !W.rFrom ? "Bitte noch den Start wählen." : "Bitte noch das Ziel wählen."; render(); document.querySelector(".err, .error")?.scrollIntoView({ block: "center" }); return; }
+      if (!W.rFrom || !W.rTo) { W.error = missingEndsMsg(); uiev(W.typed?.rf?.trim() || W.typed?.rt?.trim() ? "s_nopick" : "s_missing"); render(); document.querySelector(".err, .error")?.scrollIntoView({ block: "center" }); return; }
       if (W.regIntent && W.reg?.kind === "win") return saveWindowRoutine();
       if (W.regIntent && W.reg?.kind === "week") return saveWeekRoutine();     // Wochenplan: Verbindung wird je Tag gesucht   // Zeitfenster: keine einzelne Verbindung nötig
       if (W.quick) W.when = keepWhen();
@@ -4656,11 +4664,11 @@ function demoPlay() {
   const w = document.createElement("div"); w.className = "dlg-wrap";
   const draw = () => { const [h, b] = steps[i], last = i === steps.length - 1;
     w.innerHTML = `<div class="dlg demo-dlg" role="dialog" aria-modal="true" aria-label="Beispiel"><p class="small muted">Beispiel · Schritt ${i + 1} von ${steps.length}</p><h2>${h}</h2>${b}
-      <div class="dlg-btns" style="margin-top:14px"><button class="btn sec" data-no>${last ? "Schließen" : "Abbrechen"}</button><button class="btn" data-next>${last ? "Eigene Fahrt anlegen" : "Weiter"}</button></div></div>`; };
+      <div class="dlg-btns" style="margin-top:14px"><button class="btn sec" data-no>${last ? "Schließen" : "Abbrechen"}</button><button class="btn" data-next>${last ? "Jetzt deine Fahrt →" : "Weiter"}</button></div></div>`; };
   const done = () => { w.remove(); if (demoGone() && view === "home") render(); };   // einmal durchlaufen → Karte weg
   w.addEventListener("click", e => {
     if (e.target === w || e.target.closest("[data-no]")) return done();
-    if (e.target.closest("[data-next]")) { if (i < steps.length - 1) { i++; draw(); if (i === steps.length - 1) { demoHide(); funnel("demo_end"); } } else { done(); startWizard(); go("add"); } }
+    if (e.target.closest("[data-next]")) { if (i < steps.length - 1) { i++; draw(); if (i === steps.length - 1) { demoHide(); funnel("demo_end"); } } else { done(); uiev("demo_go"); startWizard(); W.autoTo = true; go("add"); } }
   });
   draw(); document.body.appendChild(w); w.querySelector("[data-next]").focus();
 }
