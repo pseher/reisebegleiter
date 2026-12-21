@@ -396,9 +396,9 @@ input.txt { width: 100%; min-height: var(--tap); font: inherit; padding: 10px 14
 .sos-btn, .btn.danger-fill { background: #b42318 !important; color: #fff !important; }
 /* Fußzeile: Impressum · Datenschutz · KI-Hinweis */
 .foot-legal { max-width: 720px; margin: 8px auto 0; padding: 14px 18px calc(18px + env(safe-area-inset-bottom)); text-align: center; font-size: 0.8125rem; color: var(--muted); }
-.foot-legal a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; padding: 6px 4px; display: inline-block; }
+.foot-legal a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; padding: 11px 6px; display: inline-block; font-size: 0.875rem; }   /* Tippfläche ca. 42 px */
 .foot-legal span { margin: 0 4px; } .foot-legal p { margin: 2px 0 0; font-size: 0.75rem; }
-.foot-legal nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 14px; }
+.foot-legal nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 8px; }
 .hint-later { flex: 0 0 auto; margin-left: 6px; color: var(--muted); }
 /* Hinweise: Text oben über die ganze Breite, Knöpfe darunter */
 .banner.hint, .banner.push-ask { flex-wrap: wrap; gap: 8px 10px; }

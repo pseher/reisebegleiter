@@ -211,6 +211,10 @@ async function loadTrips() {
     if (!trips.length) throw e;
   }
 }
+// Netz weg/wieder da (Testrunde 21.12., Bastian): sofort zeigen, nicht erst beim nächsten Nachladen
+addEventListener("offline", () => { if (!OFFLINE && trips.length) { OFFLINE = loadedAt || Date.now(); if (view === "home") render(); } });
+addEventListener("online", async () => { if (!OFFLINE) return; await loadTrips().catch(() => {}); if (view === "home") render(); });
+const offStamp = () => `Keine Verbindung · Stand ${hm(new Date(OFFLINE).toISOString())}`;
 function schedule() {
   clearTimeout(timer);
   timer = setTimeout(async () => { if (document.visibilityState === "visible") syncFavs(true).catch(() => {}); if (view === "home" && document.visibilityState === "visible") { await loadTrips().catch(() => {}); render(); } schedule(); }, Math.max(5e3, 60e3 - (Date.now() % 60e3) + 300));   // zur vollen Minute – sonst hinkt „in N Min.“ bis zu einer Minute hinterher
@@ -622,8 +626,8 @@ function freshTop() {
 function freshTiles() {
   const tile = (attr, icon, title, sub) => `<button class="tile" ${attr}><span class="ti-ic" aria-hidden="true">${icon}</span><b>${title}</b><span>${sub}</span></button>`;
   return `<div class="tiles4 tiles-sm">
-    ${tile('data-go="routines"', ic("repeat"), "Arbeitsweg überwachen", "Mo–Fr, hin und zurück")}
-    ${tile('data-go="add"', ic("plus"), "Fahrt planen", "Später, anderer Start")}
+    ${tile('data-go="add"', ic("plus"), "Fahrt planen", "Von – nach, auch später")}
+    ${tile('data-go="routines"', ic("repeat"), "Regelmäßige Fahrten", "Arbeitsweg, Schulweg, Dienste …")}
     ${tile("data-tnear", ic("board"), "Abfahrten in der Nähe", "Was fährt gleich?")}
     ${tile("data-fboard", `<span class="ti-emo">🏠</span>`, "Meine Orte", PLACES.some(x => x.place) ? "Antippen oder von Ort zu Ort ziehen" : "Zuhause, Arbeit … mit einem Tipp")}
   </div>`;
@@ -703,11 +707,11 @@ function tiles(cur, shown = []) {
   const redTop = sosTrip && shown.some(x => x.id === sosTrip.id);   // rote Karte steht schon oben -> Kachel nicht auch noch rot
   const tile = (attr, icon, title, sub, cls = "") => `<button class="tile ${cls}" ${attr}><span class="ti-ic" aria-hidden="true">${icon}</span><b>${title}</b><span>${sub}</span></button>`;
   return `<div class="tiles4">
-    ${tile('data-go="add"', ic("plus"), "Neue Fahrt", "Von – nach")}
+    ${tile('data-go="add"', ic("plus"), "Fahrt planen", "Von – nach, auch später")}
     ${(() => { const cnt = L => { const np = new Set(L.filter(r => r.pkg).map(r => r.pkg)).size, ns = L.filter(r => !r.pkg).length; return { np, ns, n: np + ns }; };   // Paket zählt einmal
       const all = cnt(ROUTINES), on = cnt(ROUTINES.filter(r => !r.paused)), txt = c => [c.ns ? `${c.ns} ${c.ns === 1 ? "Fahrt" : "Fahrten"}` : "", c.np ? `${c.np} ${c.np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ");
-      return tile('data-go="routines"', `${ic("repeat")}${all.n ? `<em class="cnt">${all.n}</em>` : ""}`, "Regelmäßige Fahrten", !all.n ? "Schulweg, Arbeitsweg, Dienste …" : on.n ? `${txt(on)} überwacht` : `${txt(all)} pausiert`); })()}
-    ${tile("data-tnear", ic("board"), "Abfahrten hier", "Haltestellen in deiner Nähe")}
+      return tile('data-go="routines"', `${ic("repeat")}${all.n ? `<em class="cnt">${all.n}</em>` : ""}`, "Regelmäßige Fahrten", !all.n ? "Arbeitsweg, Schulweg, Dienste …" : on.n ? `${txt(on)} überwacht` : `${txt(all)} pausiert`); })()}
+    ${tile("data-tnear", ic("board"), "Abfahrten in der Nähe", "Was fährt gleich?")}
     ${sosTrip && (sosTrip.status === "RISK" || sosTrip.status === "LOST") ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "!", "SOS: Anschluss in Gefahr", "Dein Plan klappt wohl nicht – ich suche sofort eine andere Verbindung", redTop ? "quick" : "sos")
       : sosTrip && sosTrip.status === "WATCH" ? tile(`data-sos="${sosTrip.id}" data-sosopen`, ic("alt"), "Anschluss wird knapp", "Möglichkeiten ab deinem Zug ansehen", "quick")
       : tile("data-fboard", `<span class="ti-emo">🏠</span>`, "Meine Orte", PLACES.some(x => x.place) ? "Antippen oder von Ort zu Ort ziehen" : "Zuhause, Arbeit … mit einem Tipp")}
@@ -2241,11 +2245,12 @@ function checkRow(t, fresh) {
   const m = fresh ? Math.max(0, Math.round((Date.now() - fresh) / MIN)) : null;
   primePos(5 * MIN, () => { if (openId === t.id) render(); });   // nur mit bestehender Erlaubnis – für „aus der Ferne“
   const far = farAway(t) ? ` · <span title="Du bist weit weg von dieser Strecke. Neue Wege rechne ich ab dem Zug bzw. dem Umsteigebahnhof, nicht ab deinem Standort.">aus der Ferne</span>` : "";
-  return `<div class="check-row small muted"><span>${m == null ? "Noch ohne Live-Daten" : `Live · ${m < 1 ? "gerade eben" : `vor ${m} Min.`}`}${far}</span>
+  return `<div class="check-row small muted"><span>${OFFLINE ? offStamp() : m == null ? "Noch ohne Live-Daten" : `Live · ${m < 1 ? "gerade eben" : `vor ${m} Min.`}`}${far}</span>
     <button class="link small" data-check="${t.id}" ${CHECK_BUSY === t.id ? "disabled" : ""}>${ic("refresh", "i-in")} ${CHECK_BUSY === t.id ? "Prüfe …" : "Jetzt prüfen"}</button></div>`;
 }
 function liveStamp(fresh, noLive, t) {
   if (t.phase === "done") return "";
+  if (OFFLINE) return `<span class="live-st old">${offStamp()}</span>`;
   if (noLive || !fresh) return `<span class="live-st plan">${t.phase === "before" ? "Fahrplan" : "noch ohne Live-Daten"}</span>`;
   const m = Math.max(0, Math.round((Date.now() - fresh) / MIN));
   return `<span class="live-st${m > 10 ? " old" : ""}"><span class="ldot"></span>Live · ${m < 1 ? "gerade eben" : `vor ${m} Min.`}</span>`;
@@ -2330,7 +2335,7 @@ function renderTrip(t, many) {
     ${sheet ? `<section class="card" id="sheet">
       <p class="small muted">Zeit, die ich mindestens zum Umsteigen brauche</p>
       <div class="chips">${MINT_OPTS.map(([m, l]) => `<button class="chip" data-tmt="${m}" aria-pressed="${(t.minT || 0) === m}">${l}</button>`).join("")}</div>
-      <p class="small muted">Ticket (nur für den Hinweis zur Zugbindung)</p>
+      <p class="small muted">Ticket (damit ich weiß, ob du auch andere Züge nehmen darfst)</p>
       <div class="chips">${[["spar", "Sparpreis"], ["flex", "Flexpreis / weiß nicht"], ["dticket", "Deutschlandticket"], ["bc100", "BahnCard 100"]].map(([k, l]) => `<button class="chip" data-tk="${k}" aria-pressed="${t.ticket === k}">${l}</button>`).join("")}</div>
       ${routineForm(t)}
       <div class="danger-zone"><button class="btn danger mini" data-del="${t.id}">Fahrt löschen</button><p class="small muted" style="margin:4px 0 0">Wird nicht mehr überwacht und verschwindet aus der Liste.</p></div></section>` : ""}
@@ -4242,7 +4247,7 @@ function renderWizard() {
       none: ["flex", "Weiß ich nicht", "Kein Problem – dann gibt es keine Hinweise zur Zugbindung."] };
     // überall dieselbe Reihenfolge
     const opts = ["spar", "flex", "dticket", "bc100", "none"].map(k => O[k]);
-    $app.innerHTML = `<p class="steps">Fast fertig</p><h1>Welches Ticket hast du – oder willst du kaufen?</h1><p class="muted small">Für den Hinweis zur Zugbindung. Hier wird nichts gekauft; den Knopf „Ticket kaufen“ zur Bahn findest du danach in der Fahrt.</p>
+    $app.innerHTML = `<p class="steps">Fast fertig</p><h1>Welches Ticket hast du – oder willst du kaufen?</h1><p class="muted small">Mit Sparpreis darfst du nur in den gebuchten Zug – ich sage dir, wann du ausnahmsweise einen anderen nehmen darfst. Hier wird nichts gekauft; den Knopf „Ticket kaufen“ zur Bahn findest du danach in der Fahrt.</p>
       ${err}<ul class="list">${opts.map(([k, t, d]) => `<li><button data-t="${k}"><b>${t}</b>${W.ticketGuess === k && t !== "Weiß ich nicht" ? ` <span class="chip-t">erkannt</span>` : ""}<br><span class="small muted">${d}</span></button></li>`).join("")}</ul>${back}`;
     $app.querySelectorAll("[data-t]").forEach(b => b.onclick = async () => {
       // Deutschlandticket + Fernzug: ehrlich warnen (im ICE/IC gilt es nicht)
@@ -4610,12 +4615,12 @@ async function askPush() {
   const notNow = () => { try { localStorage.setItem("rb_later_pushask", String(Date.now() + LATER_MS)); } catch {} };
   if (ps === "off") {
     const ok = await ask("Soll ich dir Bescheid geben?\n\nFällt etwas aus, verspätet sich oder wird ein Umstieg knapp, schicke ich dir eine Mitteilung aufs Handy. Du kannst das jederzeit wieder ausschalten.", { ok: "Ja, gern", cancel: "Jetzt nicht" });
-    if (!ok) { funnel("push_skip"); return notNow(); }
+    if (!ok) { funnel("push_skip"); notNow(); try { const n = +(localStorage.getItem("rb_pushask_no") || 0) + 1; localStorage.setItem("rb_pushask_no", String(n)); if (n >= 2) localStorage.setItem("rb_later_pushask", String(Date.now() + 3650 * 864e5)); } catch {} return; }   // zweimal nein → nicht mehr fragen (Schalter bleibt in der Fahrt und in den Einstellungen)
     try { await enablePush(); flash = "Mitteilungen sind an – ich melde mich, wenn etwas nicht klappt."; } catch (e) { notNow(); alert(`Mitteilungen gehen gerade nicht\n\n${e.message}`); }
     return render();
   }
   notNow();
-  if (ps === "blocked") return alert(`Mitteilungen sind blockiert\n\nDamit ich dir Bescheid geben kann: ${unblockHow()}`);
+  if (ps === "blocked") return;   // kein Fenster direkt nach dem Anlegen – der kleine Hinweis in der Fahrt sagt, wie man sie erlaubt (Testrunde 21.12.)
   if (isIOS) return standalone ? undefined : iosGuide();   // iPhone/iPad im Browser: gleich nach dem Anlegen klar sagen, dass es ohne Home-Bildschirm keine Warnungen gibt
   return infoDlg("Mitteilungen in diesem Browser nicht möglich", `<p>${esc(BNAME() === "diesem Browser" ? "Dieser Browser" : BNAME())} kann keine Mitteilungen anzeigen. Warnungen siehst du, sobald du Umstiegsheld öffnest.</p>
     <p class="small muted" style="margin:8px 0 6px">Für Mitteilungen aufs Handy hier öffnen – deine Fahrten nimmst du über „Gerät hinzufügen“ mit:</p>${browserGrid()}`);
