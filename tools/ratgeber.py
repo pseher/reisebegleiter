@@ -39,12 +39,16 @@ def page(path, title, desc, body, date="2026-11-30"):
     <ul class="more">
 {"".join(f'      <li><a href="{u}">{t} →</a></li>\n' for u,t in MORE if u!=path)}    </ul>
   </main>
+<script src="/hit.js" defer></script>
 </body>
 </html>
 '''
+    if path=="/ratgeber/":
+        out=out.replace('"@type":"Article"','"@type":"CollectionPage"',1).replace('href="/ratgeber/" style="text-decoration:none">‹ Ratgeber','href="/" style="text-decoration:none">‹ Umstiegsheld öffnen',1).replace("<h2>Mehr im Ratgeber</h2>","<h2>Alle Artikel</h2>",1)
     open(R+path.lstrip("/")+("index.html" if path.endswith("/") else ""),"w").write(out)
 
 MORE=[("/ratgeber/anschluss-verpasst.html","Anschlusszug verpasst – was tun?"),("/ratgeber/zugbindung-aufgehoben.html","Zugbindung aufgehoben – was du dann darfst"),
+      ("/ratgeber/regionalzug-verpasst-deutschlandticket.html","Regionalzug verspätet mit Deutschlandticket – darf ich in den ICE?"),("/ratgeber/deutschlandticket-anschluss-fernzug-verpasst.html","Deutschlandticket + ICE-Ticket: Zubringer zu spät – was jetzt?"),
       ("/ratgeber/anschlusszug-erreichen.html","Anschlusszug bei Verspätung doch noch erreichen"),("/ratgeber/alternative-verbindung-verspaetung.html","Alternative Zugverbindung bei Verspätung finden"),
       ("/ratgeber/bahnverbindung-ueberwachen.html","Bahnverbindung automatisch überwachen"),("/ratgeber/stressfrei-pendeln.html","Stressfrei Bahn fahren: Tipps für Pendler"),("/ratgeber/schichtdienst-pendeln.html","Pendeln im Schichtdienst – ohne Stress zur Früh-, Spät- und Nachtschicht"),
       ("/ratgeber/schulweg-bus-bahn.html","Schulweg mit Bus und Bahn – entspannt für Kind und Eltern"),("/ratgeber/ankunft-teilen-abholen.html","Abholen am Bahnhof – Ankunft live teilen statt warten")]
@@ -235,6 +239,72 @@ page("/ratgeber/stressfrei-pendeln.html", "Stressfrei Bahn fahren: Tipps und App
     <h2>Eine App für Bahnpendler</h2>
     <p>Umstiegsheld ist für genau diesen Alltag gemacht: Du legst deinen Arbeitsweg einmal an – als festen Weg oder als <a href="/ratgeber/schichtdienst-pendeln.html">Paket für wechselnde Schichten</a> –, die App überwacht ihn an jedem Fahrtag und meldet sich nur, wenn ein Zug ausfällt oder ein Umstieg knapp wird. Mit Plan B, ohne Anmeldung, ohne Werbung.</p>
 {cta("Arbeitsweg einrichten")}""")
+
+page("/ratgeber/regionalzug-verpasst-deutschlandticket.html", "Regionalzug verspätet mit Deutschlandticket – darf ich in den ICE?",
+ "Regionalzug zu spät oder ausgefallen und du hast nur das Deutschlandticket? Warum der ICE tabu ist, welche Ausnahmen es gibt, was du jetzt tun kannst und welche Entschädigung dir zusteht.", f"""    <h1>Regionalzug verspätet mit Deutschlandticket – darf ich in den ICE?</h1>
+    <p class="lead">Der RE fällt aus, auf dem Nachbargleis steht ein ICE in deine Richtung. Mit dem Deutschlandticket ist die Antwort meistens klar: Einsteigen kostet extra. Was du stattdessen tun kannst.</p>
+    <h2>Kurz: nein, du bleibst im Nahverkehr</h2>
+    <p>Mit einer normalen Nahverkehrsfahrkarte darfst du bei absehbar mindestens 20 Minuten Verspätung am Ziel auf einen Fernzug ausweichen, der nicht reservierungspflichtig ist. <b>Für das Deutschlandticket gilt das seit dem 7. Juni 2023 nicht mehr.</b> Du darfst mit einem anderen Nahverkehrszug weiterfahren – in IC, EC oder ICE nur mit eigenem Fernverkehrsticket, und das bekommst du nicht erstattet.</p>
+    <h2>Zwei Ausnahmen am späten Abend und in der Nacht</h2>
+    <p>Laut Bahn darfst du doch in den Fernzug, wenn</p>
+    <ul>
+      <li>der <b>letzte Zug des Tages</b> (bis 24 Uhr) ausfällt oder so spät ist, dass du nicht mehr weiterkommst, oder</li>
+      <li>du bei einer Ankunft <b>zwischen 0 und 5 Uhr</b> mindestens 60 Minuten später ankommen würdest.</li>
+    </ul>
+    <p>Auch dann kaufst du zuerst ein Fernverkehrsticket. Den Preis bekommst du über die Fahrgastrechte erstattet, bis 120 €.</p>
+    <h2>Was du in den nächsten 5 Minuten tun kannst</h2>
+    <ol>
+      <li><b>Andere Nahverkehrs-Verbindung suchen:</b> Oft gibt es eine zweite Linie, einen anderen RE oder S-Bahn plus Bus. In Umstiegsheld stellst du bei der Suche „Nur Nahverkehr“ ein oder wählst bei deiner Fahrt das Ticket „Deutschlandticket“ – dann zeigt dir die App auch als Plan B nur Wege ohne ICE und IC.</li>
+      <li><b>Rechnen, ob sich ein Fernverkehrsticket lohnt:</b> Fährt der nächste Nahverkehrszug erst in einer Stunde, kann ein Ticket für die kurze Strecke die bessere Wahl sein. Das zahlst du aber selbst.</li>
+      <li><b>Verspätung festhalten:</b> Screenshot der Anzeige oder der App, Uhrzeit notieren. Das hilft später beim Antrag.</li>
+    </ol>
+    <h2>Strecken, auf denen das Deutschlandticket im IC gilt</h2>
+    <p>Auf wenigen Abschnitten erkennen Bahn und Länder das Deutschlandticket auch im Fernzug an – dort darfst du immer einsteigen, ganz ohne Verspätung. 2027 sind das laut Bahn-Angaben, über die mehrere Medien berichtet haben:</p>
+    <ul>
+      <li>Dresden Hbf – Freiberg (Sachs) – Chemnitz Hbf</li>
+      <li>Bremen – Emden Außenhafen / Norddeich Mole</li>
+      <li>Rostock – Ribnitz-Damgarten West – Velgast – Stralsund</li>
+      <li>Rostock – Schwerin – Hamburg (nur ICE 1030 und 1031)</li>
+      <li>Stuttgart Hbf – Singen (Htw) – Konstanz (Gäubahn)</li>
+    </ul>
+    <p>Weggefallen sind zum Fahrplanwechsel im Dezember 2026 Erfurt – Gera und Dortmund – Dillenburg. Maßgeblich ist immer die <a href="https://www.bahn.de/service/individuelle-reise/fahrrad/nahverkehrsfreigabe" rel="noopener">Liste der Bahn</a>.</p>
+    <h2>Geld zurück</h2>
+    <ul>
+      <li>Ab <b>60 Minuten</b> Verspätung am Ziel gibt es pro Fall eine Pauschale von 1,50 € (2. Klasse).</li>
+      <li>Fälle kannst du sammeln – ausgezahlt wird erst ab 4 €, insgesamt höchstens 25 % des Ticketwerts.</li>
+      <li>Den Antrag stellst du innerhalb von drei Monaten beim Servicecenter Fahrgastrechte bzw. beim Verkehrsunternehmen, mit dem du gefahren bist.</li>
+      <li>Bei extremem Wetter oder Personen im Gleis gibt es seit Juni 2023 keine Entschädigung. Bei einem Streik des Bahnunternehmens schon.</li>
+    </ul>
+    <p class="stand">Stand: Dezember 2026. Alle Angaben ohne Gewähr – maßgeblich sind die Regeln bei <a href="https://www.bahn.de/faq/pk/angebot/regionale-angebote/deutschland-ticket/fahrgastrechte" rel="noopener">bahn.de</a> und die Hinweise der <a href="https://www.verbraucherzentrale.de/wissen/reise-mobilitaet/unterwegs-sein/erstattung-bei-zugverspaetung-so-gibts-geld-zurueck-12080" rel="noopener">Verbraucherzentrale</a>.</p>
+    <h2>Besser: es vorher wissen</h2>
+    <p>Umstiegsheld überwacht deine Fahrt mit Bus und Bahn und meldet sich, sobald ein Umstieg wackelt – mit Plan B, auf Wunsch nur im Nahverkehr. Mehr dazu: <a href="/ratgeber/anschluss-verpasst.html">Anschlusszug verpasst – was tun?</a></p>
+{cta("Fahrt mit Deutschlandticket anlegen")}""", date="2026-12-21")
+
+page("/ratgeber/deutschlandticket-anschluss-fernzug-verpasst.html", "Deutschlandticket + ICE-Ticket: Zubringer verspätet, Anschluss weg – was jetzt?",
+ "Mit dem Deutschlandticket zum Fernbahnhof, dort Sparpreis im ICE? Warum eine Verspätung im Regionalzug die Zugbindung nicht aufhebt und wie du dich vorher absicherst.", f"""    <h1>Deutschlandticket + ICE-Ticket: Zubringer verspätet, Anschluss weg</h1>
+    <p class="lead">Viele fahren mit dem Deutschlandticket zum Hauptbahnhof und buchen nur für den ICE ein Ticket. Das spart Geld – bis der Regionalzug zu spät kommt.</p>
+    <h2>Das Problem: zwei Tickets, keine durchgehenden Rechte</h2>
+    <p>Hast du beim Buchen angegeben, dass du ein Deutschlandticket hast, steht der Nahverkehrsteil nicht auf deinem Fernverkehrsticket. Dann sind es zwei getrennte Fahrten. Laut Bahn gilt:</p>
+    <ul>
+      <li>Es gibt <b>keine durchgehenden Fahrgastrechte</b> zwischen Nah- und Fernverkehr.</li>
+      <li>Verpasst du wegen des verspäteten Zubringers deinen ICE, <b>bleibt die Zugbindung</b> deines Sparpreises bestehen. Einen späteren Fernzug darfst du mit diesem Ticket nicht nehmen.</li>
+      <li>Kommst du mit U-Bahn, Tram oder Bus zum Bahnhof, gilt das genauso.</li>
+    </ul>
+    <p>Im schlimmsten Fall kaufst du also ein neues Ticket.</p>
+    <h2>So sicherst du dich ab</h2>
+    <ol>
+      <li><b>Zubringer mitbuchen:</b> Buch die Verbindung mit dem Nahverkehrsteil, also ohne den Deutschlandticket-Filter. Dann ist es eine durchgehende Fahrkarte: Verpasst du den ICE wegen des Zubringers, ist die <a href="/ratgeber/zugbindung-aufgehoben.html">Zugbindung aufgehoben</a> und du nimmst den nächsten Zug. Das kostet etwas mehr, schützt aber deinen Anschluss.</li>
+      <li><b>Puffer einplanen:</b> Wenn du getrennt buchst, nimm einen früheren Regionalzug. Umstiegsheld plant beim Anlegen der Fahrt so, dass der Umstieg auch mit Verspätung zu schaffen ist, und warnt dich, sobald es eng wird.</li>
+    </ol>
+    <h2>Wenn es schon passiert ist</h2>
+    <ul>
+      <li>Frag im Reisezentrum oder beim Zugpersonal nach. Manchmal hilft Kulanz – einen Anspruch darauf hast du aber nicht.</li>
+      <li>Entschädigung gibt es nur getrennt: fürs Deutschlandticket ab 60 Minuten Verspätung die Pauschale, fürs Fernverkehrsticket nur, wenn der Fernzug selbst zu spät war.</li>
+    </ul>
+    <p class="stand">Stand: Dezember 2026. Alle Angaben ohne Gewähr – maßgeblich sind die Regeln bei <a href="https://www.bahn.de/faq/dt-filter-fv-fahrgastrechte" rel="noopener">bahn.de</a>.</p>
+    <h2>Besser: es vorher wissen</h2>
+    <p>Umstiegsheld überwacht gerade den Umstieg vom Regionalzug in den Fernzug und meldet sich, wenn der Anschluss wackelt – mit Plan B. Mehr: <a href="/ratgeber/regionalzug-verpasst-deutschlandticket.html">Regionalzug verspätet mit Deutschlandticket</a></p>
+{cta("Fahrt anlegen und Anschluss im Blick behalten")}""", date="2026-12-21")
 
 page("/ratgeber/", "Ratgeber: entspannt pendeln mit Bus und Bahn",
  "Tipps rund ums Pendeln mit Bus und Bahn: Anschluss verpasst, Schichtdienst, Schulweg und Abholen am Bahnhof – mit deinen Rechten und praktischen Lösungen.", '''    <h1>Ratgeber</h1>

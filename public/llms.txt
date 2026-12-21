@@ -26,6 +26,8 @@ Wichtige Funktionen:
 - [Anschlusszug bei Verspätung erreichen](https://umstiegsheld.de/ratgeber/anschlusszug-erreichen.html): Tipps für knappe Umstiege
 - [Alternative Verbindung bei Verspätung oder Ausfall](https://umstiegsheld.de/ratgeber/alternative-verbindung-verspaetung.html): andere Züge, Strecken, S-Bahn oder Bus
 - [Zugbindung aufgehoben](https://umstiegsheld.de/ratgeber/zugbindung-aufgehoben.html): wann sie entfällt und was dann erlaubt ist
+- [Regionalzug verspätet mit Deutschlandticket](https://umstiegsheld.de/ratgeber/regionalzug-verpasst-deutschlandticket.html): warum der ICE meist tabu ist, Ausnahmen, Entschädigung
+- [Deutschlandticket + ICE-Ticket](https://umstiegsheld.de/ratgeber/deutschlandticket-anschluss-fernzug-verpasst.html): Zubringer verspätet, Anschluss weg – Zugbindung und Absicherung
 - [Bahnverbindung automatisch überwachen](https://umstiegsheld.de/ratgeber/bahnverbindung-ueberwachen.html): Bescheid bei Verspätung, Ausfall oder knappem Umstieg
 - [Stressfrei Bahn fahren](https://umstiegsheld.de/ratgeber/stressfrei-pendeln.html): Tipps für Bahnpendler
 - [Pendeln im Schichtdienst](https://umstiegsheld.de/ratgeber/schichtdienst-pendeln.html): Früh-, Spät- und Nachtschicht mit Bus und Bahn
