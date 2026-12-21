@@ -19,7 +19,8 @@ test("Umstiegszeit: Abschnitte am selben Gleis/Bahnsteig", () => {
 
 test("Umstiegszeit: Hbf außerhalb der festen Liste gilt als großer Knoten", () => {
   assert.ok(hubName("Erfurt Hbf")); assert.ok(hubName("Hamburg Hauptbahnhof")); assert.ok(!hubName("Hbfstraße")); assert.ok(!hubName("Bornholmer Str."));
-  assert.equal(transferMinutes("8010101", "1", "8010101", "9", false, true), 8);
+  assert.equal(transferMinutes("8099998", "1", "8099998", "9", false, true), 6, "Hbf ohne feste Liste: Mittelwert");
+  assert.equal(transferMinutes("8011160", "1", "8011160", "9"), 8, "große Knoten wie bisher");
   assert.equal(transferMinutes("8099999", "1", "8099999", "9"), 5, "ohne Hinweis wie bisher");
-  assert.equal(transferMinutes("8099999", "3", "8099999", "4", false, true), 4);
+  assert.equal(transferMinutes("8099999", "3", "8099999", "4", false, true), 3, "gleicher Bahnsteig bleibt 3");
 });

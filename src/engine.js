@@ -64,15 +64,16 @@ const islandOf = pl => { const n = trackNo(pl); return n != null && n > 0 ? Math
 // city: S-Bahn ↔ S-Bahn bzw. U-Bahn ↔ U-Bahn – kurze Züge, Bahnsteig gegenüber in 1–2 Min. (Thomas, 16.12.: Bornholmer Str. Gleis 4 → 3 „schaffe ich in 1 Min.“)
 // hub: großer Knoten auch ohne Eintrag in HUBS (z. B. jeder „Hbf“) – wird von evaluate() über den Namen erkannt
 export const hubName = n => /\b(Hbf|Hauptbahnhof)\b/i.test(String(n || ""));
+// Ein „Hbf“ außerhalb der festen Liste kann auch klein sein (Eberswalde Hbf, Brandenburg Hbf) – darum nur ein Mittelwert, nicht die 8 Min. der großen Knoten
 export function transferMinutes(arrEva, arrPl, depEva, depPl, city = false, hub = false) {
-  const big = HUBS.has(arrEva) || !!hub;
+  const big = HUBS.has(arrEva), mid = !big && !!hub;
   if (arrEva && depEva && arrEva !== depEva) return big ? 10 : 8;                  // anderer Bahnhofsteil, z. B. Berlin Hbf oben ↔ tief
   if (arrPl && depPl && arrPl === depPl) return city ? 2 : 3;                      // gleiches Gleis
   const ta = trackNo(arrPl), td = trackNo(depPl);
   if (ta != null && ta === td) return city ? 2 : 3;                                // gleiches Gleis, nur anderer Abschnitt („5a“ → „5“)
   const a = islandOf(arrPl), d = islandOf(depPl);
   if (a != null && a === d) return city ? 2 : big ? 4 : 3;                         // vermutlich gleicher Bahnsteig
-  return big ? 8 : 5;
+  return big ? 8 : mid ? 6 : 5;
 }
 
 // Zusätzlicher Puffer: Verspätungen wachsen eher, als dass sie schrumpfen
