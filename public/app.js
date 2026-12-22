@@ -2327,6 +2327,7 @@ function renderTrip(t, many) {
     ${pushOffBox(t)}
     ${SK ? "" : himCard(t)}
     ${fbTripCard(t)}
+    ${!AN && !SK ? regoCard(t) : ""}
     ${!AN && t.phase === "before" && !["RISK", "LOST"].includes(t.status) ? retCard(RET?.tripId === t.id) : ""}
     ${t.follow === true || SK || (AN && !pbBusy) ? "" : optionsBlock(t)}
     ${SK && STUCK_ORIG !== t.id ? "" : `<h3 class="sec-h">${SK ? "Ursprüngliche Fahrt" : "Fahrtverlauf"}</h3><div class="card flat chain-card">${timeline(t)}</div>`}
@@ -2391,7 +2392,7 @@ function renderTrip(t, many) {
   $app.querySelectorAll("[data-tk]").forEach(b => b.onclick = () => patch({ ticket: b.dataset.tk }));
   $app.querySelectorAll("[data-must]").forEach(b => b.onclick = e => { e.stopPropagation(); const v = b.dataset.must.split("|")[1]; patch({ mustLeg: v === "" ? null : +v }); });
   bindRoutineForm(t);
-  bindAccess(t); bindRet();
+  bindAccess(t); bindRet(); bindRego(t);
   $app.querySelectorAll("[data-optopen]").forEach(b => b.addEventListener("click", async () => { const only = "optonly" in b.dataset; OPT_OPEN = only || OPT_OPEN !== t.id ? t.id : null; render();
     if (only) $app.querySelector(".planb-box")?.scrollIntoView({ behavior: "smooth", block: "start" });
     // Noch keine Möglichkeiten (z. B. Fahrt erst in vielen Stunden): gleich selbst ab dem Start suchen, statt „Ich suche …“ stehen zu lassen
@@ -4599,6 +4600,7 @@ async function saveTrip(ticket) {
     const tell = pushState() === "on" || W.pushAsk ? "Ich melde mich, wenn du etwas tun solltest." : !pushHere() ? "Öffne Umstiegsheld unterwegs ab und zu – hier siehst du jede Änderung." : "Hier in der App siehst du jede Änderung – mit Mitteilungen auch unterwegs.";
     flash = twin && n <= 1 ? "Diese Fahrt überwachst du schon – ich habe sie nicht doppelt angelegt." : n > 1 ? `${n} Fahrten angelegt. ${tell}` : `Fahrt angelegt. ${tell}`;
     const optOut = W.pushNo, lg = W.legs || [];
+    if (n === 1 && newId && !twin && lg.length && !W.isReturn && !(ROUTINES || []).length && !later("rego")) REGO = newId;
     if (n === 1 && lg.length && !W.retNo && !W.quick) offerReturn({ tripId: newId, from: W.rFrom || placeOfStop(lg[0].from), to: W.rTo || placeOfStop(lg[lg.length - 1].to), after: Date.parse(lg[lg.length - 1].to.plan) });
     W = null; await loadTrips().catch(() => {}); openId = n > 1 ? null : newId; go("home"); if (!optOut) askPushSoon();
   } catch (e) { if (!W) return; W.busy = null; W.saving = false; W.error = e.message; render(); if (!$app.querySelector(".err")) alert(`Das hat nicht geklappt\n\n${e.message}`); }
@@ -4738,6 +4740,35 @@ document.addEventListener("click", e => { if (e.target.closest('[data-go="add"]'
 $app.innerHTML = `<div class="spinner"></div>`;
 // ---------- Rückfahrt: nach dem Anlegen anbieten (Start und Ziel getauscht) ----------
 let RET = null;   // { tripId?, routine?, from, to, after, reg? }
+// Admin-Auswertung 22.12.: Neue kommen kaum wieder (3 % nach 3 Tagen). Nach der ersten einzelnen Fahrt deshalb gleich fragen,
+// ob es ein fester Weg ist – dann prüft Umstiegsheld die Strecke an jedem Fahrtag von selbst, und es gibt einen Grund wiederzukommen.
+let REGO = null;   // Fahrt-ID, zu der die Karte „Fährst du das öfter?“ gezeigt wird
+const REGO_D = { for: null, days: [1, 2, 3, 4, 5] };
+function regoCard(t) {
+  if (REGO !== t.id || t.routine || t.follow || t.phase !== "before") return "";
+  if (REGO_D.for !== t.id) { const dow = ((new Date(new Date(t.legs[0].dep.plan).toLocaleDateString("en-CA", { timeZone: "Europe/Berlin" }) + "T12:00:00Z").getUTCDay() + 6) % 7) + 1;
+    REGO_D.for = t.id; REGO_D.days = dow <= 5 ? [1, 2, 3, 4, 5] : [dow]; }
+  uiev("rego_show", "rego:" + t.id);
+  return `<section class="card rego-card"><div class="k">Fährst du das öfter?</div>
+  <p style="margin:0 0 8px">Dann prüfe ich die Strecke an jedem Fahrtag von selbst und melde mich, bevor etwas schiefgeht – du musst sie nicht jedes Mal neu anlegen.</p>
+  ${dayChips(REGO_D.days, "data-regod")}
+  <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn small-btn" data-regogo>${esc(daysText(REGO_D.days))} um ${hm(t.legs[0].dep.plan)} überwachen</button><button class="btn quiet small-btn" data-regono>Nein, nur diesmal</button></div></section>`;
+}
+function bindRego(t) {
+  if (!t || REGO !== t.id) return;
+  $app.querySelectorAll("[data-regod]").forEach(b => b.onclick = () => { const d = +b.dataset.regod; REGO_D.days = REGO_D.days.includes(d) ? REGO_D.days.filter(x => x !== d) : [...REGO_D.days, d].sort(); render(); });
+  $app.querySelector("[data-regono]")?.addEventListener("click", () => { REGO = null; uiev("rego_no"); try { localStorage.setItem("rb_later_rego", String(Date.now() + LATER_MS)); } catch {} render(); });
+  $app.querySelector("[data-regogo]")?.addEventListener("click", async e => {
+    if (!REGO_D.days.length) return alert("Bitte mindestens einen Tag wählen.");
+    const btn = e.currentTarget; btn.disabled = true;   // vor dem await merken – danach ist currentTarget leer
+    const r = await rCall("/api/routines", { method: "POST", body: { tripId: t.id, name: "", days: REGO_D.days, holidays: true } });
+    if (!r) { btn.disabled = false; return; }
+    REGO = null; uiev("rego_ok");
+    await loadTrips().catch(() => {}); ROUTINES = await api("/api/routines").catch(() => ROUTINES);
+    flash = `„${r.name}“ wird jetzt ${daysText(r.days)} um ${r.dep} überwacht. Die Fahrt erscheint jeweils vorher hier.`; render();
+    if (pushState() !== "on") askPushSoon();   // ohne Mitteilungen hilft der feste Weg unterwegs nur halb
+  });
+}
 const distKm = (a, b) => Math.hypot((a.lat - b.lat) * 111.32, (a.lon - b.lon) * 111.32 * Math.cos(a.lat * Math.PI / 180));
 function offerReturn(o) {
   if (!o.from || !o.to || plainStop(o.from.name) === plainStop(o.to.name)) return;
@@ -4998,6 +5029,7 @@ if (linkCode) { history.replaceState(null, "", "/"); view = "settings"; DEV.join
 try { navigator.sendBeacon("/api/hit", "/"); } catch {}   // App geöffnet (Aufrufzahl auf der Betriebsseite)
 funnel("open");
 window.addEventListener("appinstalled", () => funnel("install"));
+if (isIOS && standalone) funnel("ios_home");   // iPhone/iPad: zum ersten Mal vom Home-Bildschirm geöffnet (appinstalled gibt es dort nicht)
 try { const c = JSON.parse(localStorage.getItem("rb_trips_cache") || "null"); if (c?.trips?.length && Date.now() - c.at < 12 * 3600e3) { trips = c.trips; render(); } } catch {}
 loadTrips().then(() => { render(); schedule(); takeShared(); checkPush(); syncFavs().then(() => { if (view === "add") render(); }); syncPrefs().then(ch => { if (ch) render(); });
   if (linkCode) setTimeout(() => joinDevice(linkCode), 300);
