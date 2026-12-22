@@ -695,7 +695,8 @@ export async function assess(env, trip, now, cache, opts = {}) {
       const woke = acute && alt[k]?.length && alt[k].every(a => !a.watch) && alt[k].some(a => a.legs?.length && Date.parse(a.depPlan || a.dep) - now <= 3 * 3600e3);   // eben noch ruhig (ohne Live), jetzt eng → sofort live prüfen
       const changed = altSt[k] !== t.status || (trip.obs?.[k]?.end?.name || "") !== (prev.endAt?.[k] || "");   // Lage verändert (z. B. gefährdet → klappt nicht, Zug endet vorher): gleich neu suchen
       // Schonbetrieb: ruhige Umstiege mit vorhandenen Möglichkeiten nicht neu suchen – die vorhandenen werden live weiter geprüft
-      const spare = SAVE && calm && has && !woke && !changed;
+      // … aber nur, solange noch eine davon erreichbar ist (sonst stünden nur abgefahrene Möglichkeiten da)
+      const spare = SAVE && calm && has && !woke && !changed && alt[k].some(a => Date.parse(a.depPlan || a.dep) > now + 2 * MIN);
       if (spare && now - (altAt[k] || 0) > every * MIN) count("pb_save");
       if (!spare && (!alt[k] || woke || changed || now - (altAt[k] || 0) > every * MIN)) { try { count("pb_auto"); alt[k] = await planB(env, trip, v, k, now); altAt[k] = now; altSt[k] = t.status;
         if (trip.ticket === "dticket") alt[k] = alt[k].filter(a => !(a.legs || []).some(isFVLeg)); /* Deutschlandticket: kein Fernverkehr vorschlagen */ } catch (e) { console.log("Plan B:", e.message); } }
@@ -741,6 +742,12 @@ export async function assess(env, trip, now, cache, opts = {}) {
   const last = v.legs[v.legs.length - 1];
   // Anschluss geplatzt und nichts übernommen: 30 Min. nach der Ankunft nicht mehr weiter prüfen (Thomas 17.12.: lief noch eine Stunde später)
   if ((v.phase === "done" && now > last.arr.rt + 30 * MIN) || (v.status === "LOST" && now > last.arr.rt + 30 * MIN) || now > last.arr.rt + 4 * 3600e3) trip.active = false;
+  // Fahrt vorbei: Ergebnis im Verlauf der regelmäßigen Fahrt festhalten („Dein Anschluss in Zahlen“) – hier, damit es auch bei
+  // einer Prüfung aus der App gilt (danach lädt der Prüflauf die Fahrt nicht mehr)
+  if (!trip.active && trip.state.routine && !trip.state.hst) {
+    await histLog(env, trip, now).catch(e => { console.log("Verlauf:", e.message); count("hist_err"); });
+    trip.state = { ...trip.state, hst: 1 };
+  }
   trip.ends_at = new Date(last.arr.rt).toISOString();
   return { v, msgs };
 }
@@ -844,8 +851,6 @@ async function runMonitor0(env, now) {
     if (t.state?.win && !t.state.win.picked && budgetLeft() > 60) await refreshWindow(env, t, now, opts => watchAlts(env, opts, now, +t.legs[0]?.minT || 0, cache), SAVE).catch(e => console.log("Zeitfenster:", e.message));
     if (!t.active) { await saveTrip(env, t).catch(() => {}); continue; }
     const { msgs } = await assess(env, t, now, cache, { auto: true });
-    // Fahrt vorbei: Ergebnis im Verlauf der regelmäßigen Fahrt festhalten („Dein Anschluss in Zahlen“)
-    if (!t.active && t.state?.routine && !t.state.hst) { await histLog(env, t, now).catch(e => { console.log("Verlauf:", e.message); count("hist_err"); }); t.state = { ...t.state, hst: 1 }; }
     if (!t.state?.follow?.trip && budgetLeft() > 40) { const hm = await himCheck(env, t, now).catch(e => (console.log("VBB-Störungen:", e.message), null)); if (hm) msgs.push(hm); }
     if (fMsgs.has(t.id)) msgs.unshift(fMsgs.get(t.id));
     // Mitverfolgende (z. B. wer abholt): nur Ausfälle, verpasste/gefährdete Anschlüsse, Entwarnung und eine geänderte Ankunft – keine Umsteige-Hinweise

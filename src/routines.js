@@ -234,7 +234,9 @@ export function histEntry(trip) {
   const st = trip.state || {}, legs = trip.legs || [], z = legs[legs.length - 1];
   if (!z || !(trip.obs || []).some(o => o?.dep?.live || o?.arr?.live || o?.dep?.rt || o?.arr?.rt)) return null;   // nie Echtzeit gesehen: nichts zu sagen
   const day = st.day || berlinDate(Date.parse(legs[0].from.plan));
-  const arrRt = Date.parse(trip.obs?.[legs.length - 1]?.arr?.rt || "") || Date.parse(z.to.plan);
+  // Ankunft: Prognose am Ziel, sonst die bekannte Abfahrtsverspätung der letzten Fahrt mitnehmen (wie evaluate) – nie „pünktlich“ raten
+  const ol = trip.obs?.[legs.length - 1] || {}, depLate = ol.dep?.rt ? Math.max(0, Date.parse(ol.dep.rt) - Date.parse(z.from.plan)) : 0;
+  const arrRt = Date.parse(ol.arr?.rt || "") || Date.parse(z.to.plan) + depLate;
   const walk = z.walkTo?.name ? (+z.walk || +z.walkTo.min || 0) : 0, orig = Date.parse(st.origArr || "");
   const late = Math.round(((Number.isFinite(orig) ? arrRt + walk * MIN - orig : arrRt - Date.parse(z.to.plan))) / MIN);
   const moved = !!(st.undo && st.origArr) || !!st.missed;
@@ -244,6 +246,8 @@ export function histEntry(trip) {
 export async function histLog(env, trip, now = Date.now()) {
   const rid = trip.state?.routine, e = histEntry(trip); if (!rid || !e) return null;
   const r = await db.get(env, "rb_routines", rid); if (!r) return null;
+  // der eingestellten Abfahrt zuordnen (nicht dem Zug des Tages: Fahrplan um 2 Min. verschoben oder Ersatzverbindung zählen mit)
+  e.dep = r.dep || e.dep;
   const h = (Array.isArray(r.hist) ? r.hist : []).filter(x => x.d !== e.d || x.dep !== e.dep);
   await db.update(env, "rb_routines", rid, { hist: [...h, e].slice(-HIST_MAX) });
   count(`hist_${e.r}`);
