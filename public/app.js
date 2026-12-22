@@ -4760,9 +4760,9 @@ function bindRego(t) {
   $app.querySelector("[data-regono]")?.addEventListener("click", () => { REGO = null; uiev("rego_no"); try { localStorage.setItem("rb_later_rego", String(Date.now() + LATER_MS)); } catch {} render(); });
   $app.querySelector("[data-regogo]")?.addEventListener("click", async e => {
     if (!REGO_D.days.length) return alert("Bitte mindestens einen Tag wählen.");
-    e.currentTarget.disabled = true;
+    const btn = e.currentTarget; btn.disabled = true;   // vor dem await merken – danach ist currentTarget leer
     const r = await rCall("/api/routines", { method: "POST", body: { tripId: t.id, name: "", days: REGO_D.days, holidays: true } });
-    if (!r) { e.currentTarget.disabled = false; return; }
+    if (!r) { btn.disabled = false; return; }
     REGO = null; uiev("rego_ok");
     await loadTrips().catch(() => {}); ROUTINES = await api("/api/routines").catch(() => ROUTINES);
     flash = `„${r.name}“ wird jetzt ${daysText(r.days)} um ${r.dep} überwacht. Die Fahrt erscheint jeweils vorher hier.`; render();
