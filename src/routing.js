@@ -18,8 +18,10 @@ const spaced = s => String(s || "").replace(/^([A-Za-z]+)(\d.*)$/, "$1 $2");
 // Die Suche läuft in Berlin/Brandenburg ohnehin zuerst über die VBB; sonst kommt „gerade nicht erreichbar“ statt weiterer Fehlversuche.
 // Vorrang für die Suche, die jemand gerade auslöst (18.12.: 54 × „antwortet gerade nicht“, weil eine 429 aus der Hintergrund-Überwachung
 // alle Suchen eine Minute sperrte): Hintergrund-Abrufe pausieren 60 s, Verbindungssuchen nur 15 s – und versuchen es bei 429 einmal kurz erneut.
-let MOTIS_PAUSE = 0, PLAN_PAUSE = 0;
-function motisBackoff(status) { if (status === 429 || status >= 500) { MOTIS_PAUSE = Date.now() + 60e3; PLAN_PAUSE = Date.now() + 15e3; count("motis_pause"); } }
+let MOTIS_PAUSE = 0, PLAN_PAUSE = 0, MOTIS_HOT = 0;
+function motisBackoff(status) { if (status === 429 || status >= 500) { MOTIS_PAUSE = Date.now() + 60e3; PLAN_PAUSE = Date.now() + 15e3; MOTIS_HOT = Date.now(); count("motis_pause"); } }
+// Schonbetrieb: Transitous in den letzten 10 Min. überlastet (429/5xx) → Plan-B-Suchen seltener
+export const motisStrained = (now = Date.now()) => now - MOTIS_HOT < 10 * 60e3;
 function motisPaused(plan = false) { if (Date.now() < (plan ? PLAN_PAUSE : MOTIS_PAUSE)) { count(plan ? "motis_skip_plan" : "motis_skip"); throw new Error("Verbindungssuche gerade überlastet – gleich noch einmal"); } }
 async function motis(env, params) {
   if (env.MOCK === "1") {

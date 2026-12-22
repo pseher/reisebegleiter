@@ -1094,6 +1094,19 @@ function regWhen() {
   for (let i = 0; i < 8; i++) { const d = new Date(); d.setDate(d.getDate() + i); d.setHours(h, m, 0, 0); const dow = ((d.getDay() + 6) % 7) + 1;
     if (R.days.includes(dow) && d.getTime() > Date.now() + 5 * MIN) { W.when = d.getTime() - (W.byArr ? 0 : 10 * MIN); break; } }
 }
+// „Dein Anschluss in Zahlen“: die letzten Fahrten dieser Strecke (Server merkt sich das Ergebnis jeder überwachten Fahrt)
+const HIST_WORD = { ok: "pünktlich", spaet: "später da", knapp: "knapp", weg: "Anschluss weg" };
+function histShort(h) { if (!h?.n) return ""; const good = h.ok + h.spaet; return ` · ${good} von ${h.n} geklappt`; }
+function histBlock(r) {
+  const h = r.hist; if (!h?.n) return "";
+  const dot = x => `<span class="hdot h-${x}" title="${esc(HIST_WORD[x] || x)}"></span>`;
+  const parts = ["ok", "spaet", "knapp", "weg"].filter(k => h[k]).map(k => `${h[k]}× ${HIST_WORD[k]}`).join(" · ");
+  const why = [h.badDow ? `meist ${h.badDow}` : "", h.badAt ? `meist in ${cleanStop(h.badAt)}` : ""].filter(Boolean).join(", ");
+  return `<div class="hist"><p class="small muted" style="margin:0 0 4px">Dein Anschluss in Zahlen – letzte ${h.n} ${h.n === 1 ? "Fahrt" : "Fahrten"}</p>
+    <div class="hdots" aria-hidden="true">${h.last.map(dot).join("")}</div>
+    <p class="small" style="margin:4px 0 0">${esc(parts)}${why ? `<br><span class="muted">Kritisch ${esc(why)}.</span>` : ""}</p>
+    ${h.tip ? `<p class="small explain" style="margin:6px 0 0">Hier wird es oft eng. Mit einer Verbindung früher wärst du entspannter – unter „Zeit oder Strecke ändern“.</p>` : ""}</div>`;
+}
 function routineRow(r) {
   const open = R_OPEN === r.id, nx = r.next, tm = r.week ? `${weekWord(r.week)} ${weekText(r.week)}` : r.win ? `${r.win[0]}–${r.win[1]}` : r.arrBy ? `Ankunft bis ${r.arrBy} (ab ${r.dep})` : r.dep;
   const nextTxt = nx ? `${dateWord(nx.date)}${nx.arrBy ? "," : ""} ${r.win ? tm : nx.arrBy ? `Ankunft ${nx.arrBy}` : r.week ? `ab ${nx.time || hm(nx.at)}` : hm(nx.at)}` : "";
@@ -1102,8 +1115,9 @@ function routineRow(r) {
   const t0 = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
   return `<div class="rrow ${open ? "open" : ""}" id="r-${r.id}"><button class="rhead" data-ropen="${r.id}" aria-expanded="${open}">
       <span class="tr-main"><b>${ic("repeat", "i-in")} ${esc(r.name)}</b><span class="small muted">${r.week ? "" : `${daysText(r.days)} · `}${esc(tm)} · ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))}</span>
-      <span class="small">${state}${off}</span></span>${chevI(open)}</button>
+      <span class="small">${state}${off}${esc(histShort(r.hist))}</span></span>${chevI(open)}</button>
     ${open ? `<div class="rbody">
+      ${histBlock(r)}
       ${nx && !r.paused ? `<p class="small explain">Am Fahrtag lege ich die Fahrt ${leadTxt(r)} vorher selbst an – du musst nichts tun. ${Date.parse(nx.at) - leadMs(r) <= Date.now() ? `Die Fahrt ${esc(nextTxt)} ist schon angelegt, du findest sie auf der Startseite.` : `Nächste: ${esc(nextTxt)}, Überwachung ab ${hm(new Date(Date.parse(nx.at) - leadMs(r)).toISOString())}.`}${r.win ? " Im Zeitfenster schlage ich dir die passenden Fahrten vor; die erste nehme ich, wenn du nichts wählst." : ""}${r.week ? " Die passende Verbindung suche ich an jedem Tag neu." : ""}</p>` : ""}
       ${r.week ? `<p class="small muted" style="margin:0 0 2px">Wochenplan (${r.week.mode === "arr" ? "Ankunft bis" : "Abfahrt ab"})</p>
       <table class="week-tab">${DOW.map((nm, i) => r.week.t[i + 1] ? `<tr><td style="padding-right:12px"><b>${nm}</b></td><td>${esc(r.week.t[i + 1])}</td></tr>` : "").join("")}</table>` : `

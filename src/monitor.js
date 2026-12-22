@@ -4,14 +4,14 @@ import { budgetStart, budgetEnd, budgetLeft, essential } from "./budget.js";
 import { evaluate, diff, transferMinutes, changesFV, overnight, platWord, isStreet, stopKey, sameStopKey, lineKey, femLine, shortName, sameWay, lineKind, denseCity, isMain } from "./engine.js";
 export { stopKey, femLine, sameWay };
 import { findJourney } from "./openboards.js";
-import { connections, resolveConnection, resolveLeg, rideOn, tripStops } from "./routing.js";
+import { connections, resolveConnection, resolveLeg, rideOn, tripStops, motisStrained } from "./routing.js";
 import { search as searchStationsSync, byEva } from "./stations.js";
 import * as db from "./db.js";
 import { sendPush } from "./push.js";
 import { busLive, abroadLive } from "./buslive.js";
 import { himCheck } from "./vbbhim.js";
-import { vbbBusy } from "./vbbhafas.js";
-import { makeDue, refreshWindow } from "./routines.js";
+import { vbbBusy, vbbStrained } from "./vbbhafas.js";
+import { makeDue, refreshWindow, histLog } from "./routines.js";
 import { eveningCheck } from "./evening.js";
 
 const MIN = 60e3;
@@ -26,6 +26,10 @@ const delayOf = (s, o) => (o?.rt ? Math.round((Date.parse(o.rt) - Date.parse(s.p
 // Bremse: VBB in der letzten Minute nahe der eigenen Grenze → ruhige Fahrten doppelt so selten prüfen
 let BUSY = false;
 export const setBusy = b => { BUSY = !!b; };
+// Schonbetrieb (22.12.: VBB-Kontingent leer, Transitous 383 Fehler am Morgen): Die eigenen Züge werden weiter normal geprüft,
+// nur die Suche nach Ausweichverbindungen für ruhige oder nur „gefährdete“ Umstiege wird seltener. Geplatzte Anschlüsse: unverändert.
+let SAVE = false;
+export const setSave = b => { SAVE = !!b; };
 export function checkEvery(trip, i, side, dist) {
   const base = intervalFor(dist); if (!base) return null;
   const legs = trip.legs, leg = legs[i], ob = trip.obs?.[i] || {}, own = +leg.minT || 0;
@@ -684,10 +688,17 @@ export async function assess(env, trip, now, cache, opts = {}) {
       // Gefundene Möglichkeiten werden ohnehin live mitgeprüft (DB-Tafeln) – neu gesucht wird seltener, um Transitous zu schonen.
       // Heute geht nichts mehr (alles über Nacht): daran ändert sich so schnell nichts.
       const has = alt[k]?.length > 0, night = t.status === "LOST" && has && overnight(alt[k], v.bookedArr);
-      const every = night ? 30 : t.status === "LOST" ? (has ? 8 : 4) : t.status === "RISK" ? (has ? 8 : 5) : t.arrRt - now < 90 * MIN ? 10 : 20;
+      // ruhig, aber knapp geplant: je weiter weg die Abfahrt, desto seltener (mehr als 2 Std. vorher: alle 30 Min.)
+      const calmEvery = t.arrRt - now < 90 * MIN ? 10 : firstDep - now > 2 * 3600e3 ? 30 : 20;
+      let every = night ? 30 : t.status === "LOST" ? (has ? 8 : 4) : t.status === "RISK" ? (has ? 8 : 5) : calmEvery;
+      if (SAVE && t.status !== "LOST") every *= 2;
       const woke = acute && alt[k]?.length && alt[k].every(a => !a.watch) && alt[k].some(a => a.legs?.length && Date.parse(a.depPlan || a.dep) - now <= 3 * 3600e3);   // eben noch ruhig (ohne Live), jetzt eng → sofort live prüfen
       const changed = altSt[k] !== t.status || (trip.obs?.[k]?.end?.name || "") !== (prev.endAt?.[k] || "");   // Lage verändert (z. B. gefährdet → klappt nicht, Zug endet vorher): gleich neu suchen
-      if (!alt[k] || woke || changed || now - (altAt[k] || 0) > every * MIN) { try { count("pb_auto"); alt[k] = await planB(env, trip, v, k, now); altAt[k] = now; altSt[k] = t.status;
+      // Schonbetrieb: ruhige Umstiege mit vorhandenen Möglichkeiten nicht neu suchen – die vorhandenen werden live weiter geprüft
+      // … aber nur, solange noch eine davon erreichbar ist (sonst stünden nur abgefahrene Möglichkeiten da)
+      const spare = SAVE && calm && has && !woke && !changed && alt[k].some(a => Date.parse(a.depPlan || a.dep) > now + 2 * MIN);
+      if (spare && now - (altAt[k] || 0) > every * MIN) count("pb_save");
+      if (!spare && (!alt[k] || woke || changed || now - (altAt[k] || 0) > every * MIN)) { try { count("pb_auto"); alt[k] = await planB(env, trip, v, k, now); altAt[k] = now; altSt[k] = t.status;
         if (trip.ticket === "dticket") alt[k] = alt[k].filter(a => !(a.legs || []).some(isFVLeg)); /* Deutschlandticket: kein Fernverkehr vorschlagen */ } catch (e) { console.log("Plan B:", e.message); } }
     } else if (t.status === "OK" || t.status === "DONE") { delete alt[k]; delete altAt[k]; delete altSt[k]; }
   }
@@ -721,10 +732,22 @@ export async function assess(env, trip, now, cache, opts = {}) {
   if (backMsg) msgs.push(backMsg);
   const endAt = Object.fromEntries((trip.obs || []).map((o, i) => [i, o?.end?.name || ""]).filter(([, n]) => n));
   const xf = opts.auto ? await xfLog(env, trip, v, prev, now).catch(e => (console.log("Umstiegszeit:", e.message), null)) : null;
-  trip.state = { ...prev, ...state, alt, altAt, altSt, here, endAt, status: v.status, at: now, ...(xf ? { xf } : {}) };   // übrige Merker (z. B. undo, geo, bind…) behalten
+  // „Dein Anschluss in Zahlen“: bei regelmäßigen Fahrten merken, wie kritisch es wurde (ab 30 Min. vor der Abfahrt – vorher sind Prognosen zu wackelig)
+  let wst = prev.wst || 0, wstAt = prev.wstAt || "";
+  if (prev.routine && v.legs[0].dep.rt - now < 30 * MIN && v.phase !== "done") {
+    const sv = v.status === "LOST" ? 3 : v.status === "RISK" ? 2 : 0;
+    if (sv > wst) { wst = sv; const tt = v.transfers.find(x => x.status === v.status); wstAt = String(tt?.at || "").slice(0, 60); }
+  }
+  trip.state = { ...prev, ...state, alt, altAt, altSt, here, endAt, status: v.status, at: now, ...(xf ? { xf } : {}), ...(wst ? { wst, wstAt } : {}) };   // übrige Merker (z. B. undo, geo, bind…) behalten
   const last = v.legs[v.legs.length - 1];
   // Anschluss geplatzt und nichts übernommen: 30 Min. nach der Ankunft nicht mehr weiter prüfen (Thomas 17.12.: lief noch eine Stunde später)
   if ((v.phase === "done" && now > last.arr.rt + 30 * MIN) || (v.status === "LOST" && now > last.arr.rt + 30 * MIN) || now > last.arr.rt + 4 * 3600e3) trip.active = false;
+  // Fahrt vorbei: Ergebnis im Verlauf der regelmäßigen Fahrt festhalten („Dein Anschluss in Zahlen“) – hier, damit es auch bei
+  // einer Prüfung aus der App gilt (danach lädt der Prüflauf die Fahrt nicht mehr)
+  if (!trip.active && trip.state.routine && !trip.state.hst) {
+    await histLog(env, trip, now).catch(e => { console.log("Verlauf:", e.message); count("hist_err"); });
+    trip.state = { ...trip.state, hst: 1 };
+  }
   trip.ends_at = new Date(last.arr.rt).toISOString();
   return { v, msgs };
 }
@@ -806,6 +829,7 @@ export async function runMonitor(env, now = Date.now()) {
 }
 async function runMonitor0(env, now) {
   BUSY = vbbBusy(env); if (BUSY) count("vbbh_slow");
+  SAVE = BUSY || motisStrained(now) || await vbbStrained(now).catch(() => false); if (SAVE) count("run_save");
   // Regelmäßige Fahrten: fällige Reisen anlegen, bevor überwacht wird
   const rMsgs = await makeDue(env, now, (opts, own) => watchAlts(env, opts, now, own || 0)).catch(e => { console.log("Regelmäßig:", e.message); return []; });
   const trips = await db.activeTrips(env), cache = new Map();
@@ -824,7 +848,7 @@ async function runMonitor0(env, now) {
   const noAt = st => JSON.stringify({ ...(st || {}), at: 0 });
   for (const t of trips) try {
     const before = noAt(t.state);
-    if (t.state?.win && !t.state.win.picked && budgetLeft() > 60) await refreshWindow(env, t, now, opts => watchAlts(env, opts, now, +t.legs[0]?.minT || 0, cache)).catch(e => console.log("Zeitfenster:", e.message));
+    if (t.state?.win && !t.state.win.picked && budgetLeft() > 60) await refreshWindow(env, t, now, opts => watchAlts(env, opts, now, +t.legs[0]?.minT || 0, cache), SAVE).catch(e => console.log("Zeitfenster:", e.message));
     if (!t.active) { await saveTrip(env, t).catch(() => {}); continue; }
     const { msgs } = await assess(env, t, now, cache, { auto: true });
     if (!t.state?.follow?.trip && budgetLeft() > 40) { const hm = await himCheck(env, t, now).catch(e => (console.log("VBB-Störungen:", e.message), null)); if (hm) msgs.push(hm); }
