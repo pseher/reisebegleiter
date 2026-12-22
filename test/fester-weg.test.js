@@ -1,0 +1,27 @@
+// Admin-Auswertung 22.12.: nach der ersten einzelnen Fahrt „Fährst du das öfter?“ anbieten und messen
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
+const admin = readFileSync(new URL("../public/admin.html", import.meta.url), "utf8");
+
+test("Karte „Fährst du das öfter?“ nur nach der ersten einzelnen Fahrt", () => {
+  assert.match(app, /REGO = newId/);
+  assert.match(app, /!\(ROUTINES \|\| \[\]\)\.length && !later\("rego"\)\) REGO = newId/);
+  assert.match(app, /regoCard\(t\)/);
+  assert.match(app, /body: \{ tripId: t\.id, name: "", days: REGO_D\.days, holidays: true \}/);
+  assert.match(app, /if \(pushState\(\) !== "on"\) askPushSoon\(\)/);
+});
+
+test("neue Zähler sind auf dem Server erlaubt und im Admin sichtbar", () => {
+  for (const k of ["rego_show", "rego_ok", "rego_no"]) {
+    assert.ok(k.length <= 12);
+    assert.match(worker, new RegExp(`"${k}"`));
+    assert.match(admin, new RegExp(`u_${k}`));
+  }
+  assert.match(worker, /"ios_home"/);
+  assert.match(app, /funnel\("ios_home"\)/);
+  assert.match(admin, /\["ios_home"/);
+});

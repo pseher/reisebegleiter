@@ -1643,8 +1643,8 @@ async function adminStats(req, env) {
 // „Frühestens los“: die bei der Suche gewählte Abfahrtszeit – Plan B schlägt nichts vor, das früher losfährt
 // (höchstens 12 Std. vor und nicht nach der ersten Abfahrt; sonst ignoriert)
 // Seiten für die Zählung: feste Namen, Ratgeber zusammengefasst – nichts Freies speichern
-const UIEV = new Set(["lost", "away", "ot_away", "ot_link", "ot_off", "ot_new", "tr_none", "tr_pick", "tr_stay", "tr_trip", "s_missing", "s_nopick", "demo_go"]);
-const FUNNEL = new Set(["open", "demo", "demo_end", "search", "pick", "trip", "push", "install", "push_ask", "push_no", "push_quiet", "push_skip", "ios_guide", "inst_tap", "inst_handoff"]);
+const UIEV = new Set(["lost", "away", "ot_away", "ot_link", "ot_off", "ot_new", "tr_none", "tr_pick", "tr_stay", "tr_trip", "s_missing", "s_nopick", "demo_go", "rego_show", "rego_ok", "rego_no"]);
+const FUNNEL = new Set(["open", "demo", "demo_end", "search", "pick", "trip", "push", "install", "push_ask", "push_no", "push_quiet", "push_skip", "ios_guide", "inst_tap", "inst_handoff", "ios_home"]);
 function hitKey(path) {
   const p = String(path || "").toLowerCase().replace(/\.html$/, "").replace(/\/+$/, "") || "/";
   if (p === "/" || p === "/index") return "start";
