@@ -8,7 +8,7 @@ let CTX = null, CTX_AT = 0;
 // Text der Hilfeseite ohne HTML (5 Min. gemerkt)
 export async function helpText(env, origin) {
   if (CTX && Date.now() - CTX_AT < 5 * 60e3) return CTX;
-  const r = await env.ASSETS.fetch(new Request(`${origin}/hilfe.html`)).catch(() => null);
+  const r = await env.ASSETS.fetch(new Request(`${origin}/hilfe`)).catch(() => null);
   const html = r?.ok ? await r.text() : "";
   const body = html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<head[\s\S]*?<\/head>/i, "")
     .replace(/<\/(summary|h2|h3|p|li|details)>/gi, "\n").replace(/<summary>/gi, "\n### ").replace(/<h2[^>]*>/gi, "\n## ").replace(/<li>/gi, "- ")

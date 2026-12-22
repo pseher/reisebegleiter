@@ -1,0 +1,22 @@
+# Alte .html-Adressen dauerhaft auf die Adressen ohne Endung (Suchmaschinen übernehmen das Ranking)
+/index.html / 301
+/ratgeber/index.html /ratgeber/ 301
+/ratgeber /ratgeber/ 301
+/app / 301
+/daten.html /daten 301
+/datenschutz.html /datenschutz 301
+/hilfe.html /hilfe 301
+/impressum.html /impressum 301
+/info.html /info 301
+/ueber.html /ueber 301
+/ratgeber/alternative-verbindung-verspaetung.html /ratgeber/alternative-verbindung-verspaetung 301
+/ratgeber/ankunft-teilen-abholen.html /ratgeber/ankunft-teilen-abholen 301
+/ratgeber/anschluss-verpasst.html /ratgeber/anschluss-verpasst 301
+/ratgeber/anschlusszug-erreichen.html /ratgeber/anschlusszug-erreichen 301
+/ratgeber/bahnverbindung-ueberwachen.html /ratgeber/bahnverbindung-ueberwachen 301
+/ratgeber/deutschlandticket-anschluss-fernzug-verpasst.html /ratgeber/deutschlandticket-anschluss-fernzug-verpasst 301
+/ratgeber/regionalzug-verpasst-deutschlandticket.html /ratgeber/regionalzug-verpasst-deutschlandticket 301
+/ratgeber/schichtdienst-pendeln.html /ratgeber/schichtdienst-pendeln 301
+/ratgeber/schulweg-bus-bahn.html /ratgeber/schulweg-bus-bahn 301
+/ratgeber/stressfrei-pendeln.html /ratgeber/stressfrei-pendeln 301
+/ratgeber/zugbindung-aufgehoben.html /ratgeber/zugbindung-aufgehoben 301

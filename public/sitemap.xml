@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://umstiegsheld.de/</loc><lastmod>2026-11-30</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>
-  <url><loc>https://umstiegsheld.de/info.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://umstiegsheld.de/hilfe.html</loc><lastmod>2026-11-30</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://umstiegsheld.de/ueber.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.5</priority></url>
-  <url><loc>https://umstiegsheld.de/daten.html</loc><lastmod>2026-11-30</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
-  <url><loc>https://umstiegsheld.de/impressum.html</loc><lastmod>2026-11-30</lastmod><changefreq>yearly</changefreq><priority>0.2</priority></url>
-  <url><loc>https://umstiegsheld.de/datenschutz.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.2</priority></url>
+  <url><loc>https://umstiegsheld.de/info</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://umstiegsheld.de/hilfe</loc><lastmod>2026-11-30</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ueber</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://umstiegsheld.de/daten</loc><lastmod>2026-11-30</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://umstiegsheld.de/impressum</loc><lastmod>2026-11-30</lastmod><changefreq>yearly</changefreq><priority>0.2</priority></url>
+  <url><loc>https://umstiegsheld.de/datenschutz</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.2</priority></url>
   <url><loc>https://umstiegsheld.de/ratgeber/</loc><lastmod>2026-12-21</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/regionalzug-verpasst-deutschlandticket.html</loc><lastmod>2026-12-21</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/deutschlandticket-anschluss-fernzug-verpasst.html</loc><lastmod>2026-12-21</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/anschluss-verpasst.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/schichtdienst-pendeln.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/schulweg-bus-bahn.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/ankunft-teilen-abholen.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/zugbindung-aufgehoben.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/anschlusszug-erreichen.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/alternative-verbindung-verspaetung.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/bahnverbindung-ueberwachen.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://umstiegsheld.de/ratgeber/stressfrei-pendeln.html</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/regionalzug-verpasst-deutschlandticket</loc><lastmod>2026-12-21</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/deutschlandticket-anschluss-fernzug-verpasst</loc><lastmod>2026-12-21</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/anschluss-verpasst</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/schichtdienst-pendeln</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/schulweg-bus-bahn</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/ankunft-teilen-abholen</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/zugbindung-aufgehoben</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/anschlusszug-erreichen</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/alternative-verbindung-verspaetung</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/bahnverbindung-ueberwachen</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://umstiegsheld.de/ratgeber/stressfrei-pendeln</loc><lastmod>2026-11-30</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
 </urlset>

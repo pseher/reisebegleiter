@@ -302,7 +302,7 @@ function drawHelp() {
     <p class="small muted" style="margin:0 0 8px">Du bist gerade bei: <b>${esc(H.ctx)}</b>. Frag einfach in deinen Worten.</p>
     <textarea id="hQ" maxlength="500" rows="3" placeholder="z. B. ${esc(H.ex[0])}">${esc(H.q)}</textarea>
     ${a || H.busy ? "" : `<div class="rchips" style="margin-top:6px">${H.ex.map(x => `<button class="rchip" data-hex>${esc(x)}</button>`).join("")}</div>`}
-    <p class="small muted help-ki" style="margin:6px 0 0">Antworten schreibt eine KI (Claude von Anthropic). Sie kann sich irren. Deine Frage wird mit deinem anonymen Konto gespeichert, um die Hilfe zu verbessern. Bitte keine Namen oder Adressen eingeben. <a href="/datenschutz.html#hilfe" target="_blank" rel="noopener">Mehr dazu</a></p>
+    <p class="small muted help-ki" style="margin:6px 0 0">Antworten schreibt eine KI (Claude von Anthropic). Sie kann sich irren. Deine Frage wird mit deinem anonymen Konto gespeichert, um die Hilfe zu verbessern. Bitte keine Namen oder Adressen eingeben. <a href="/datenschutz#hilfe" target="_blank" rel="noopener">Mehr dazu</a></p>
     <button class="btn big-btn" data-hgo ${H.busy ? "disabled" : ""} style="margin-top:8px">${H.busy ? "Einen Moment …" : "Frage stellen"}</button>
     ${H.err ? `<div class="help-ans err">${esc(H.err)}</div>` : ""}
     ${a ? `<div class="help-ans">${esc(a.a)}</div>
@@ -313,7 +313,7 @@ function drawHelp() {
         <textarea id="hNote" maxlength="1000" rows="2" placeholder="Was fehlt dir noch? (freiwillig)"></textarea>
         <button class="btn sec" data-hsend style="margin-top:6px">An Umstiegsheld senden</button>` : ""}
       ${H.sent ? `<p class="small ok-t">Danke, ist angekommen!</p>` : ""}` : ""}
-    <p class="small" style="margin:12px 0 0"><a href="/hilfe.html" target="_blank" rel="noopener">Alle Hilfe-Themen ansehen</a></p>
+    <p class="small" style="margin:12px 0 0"><a href="/hilfe" target="_blank" rel="noopener">Alle Hilfe-Themen ansehen</a></p>
     <button class="btn sec" data-hclose style="margin-top:12px">Hilfe schließen</button></div>`;
   el.querySelectorAll("[data-hclose]").forEach(b => b.onclick = () => closeHelp());
   const q = el.querySelector("#hQ"); q.oninput = () => { H.q = q.value; };
@@ -1719,7 +1719,7 @@ const fmtSpan = m => (m >= 60 ? `${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60
 // Umstiegszeit für die Suche: eingestellte Zeit, mit „Mehr Puffer“ 10 Min. mehr (mind. 15)
 const searchMin = () => { const base = W?.editId ? +W.minT || 0 : MINT; return W?.buf ? Math.max(15, Math.max(base, 5) + 10) : base; };
 // Fahrrad, Rollstuhl & Co. sind (noch) nicht berücksichtigt – dezent darauf hinweisen
-const SPECIAL = `<p class="small muted special-note">${ic("info", "i-in")} Fahrrad, Rollstuhl, Kinderwagen oder großes Gepäck? Das berücksichtige ich noch nicht – bitte bei der Bahn bzw. deinem Verkehrsverbund prüfen. <a href="/hilfe.html">Mehr</a></p>`;
+const SPECIAL = `<p class="small muted special-note">${ic("info", "i-in")} Fahrrad, Rollstuhl, Kinderwagen oder großes Gepäck? Das berücksichtige ich noch nicht – bitte bei der Bahn bzw. deinem Verkehrsverbund prüfen. <a href="/hilfe">Mehr</a></p>`;
 // Knopf „Diese Verbindung nehmen“: nur die empfohlene Möglichkeit gefüllt, nicht machbare ohne Knopf
 const gone = a => !!a?.dep && a.kind !== "stay" && !a.stay && !a.cut && Date.parse(a.dep) - (a.walkStart || 0) * MIN < Date.now() - 30e3;   // schon abgefahren (bzw. zu Fuß nicht mehr zu schaffen)
 const infeasible = a => gone(a) || !!(a.watch && (a.watch.cancelled || !a.watch.ok));
@@ -2497,7 +2497,7 @@ function renderSettings() {
     ${appCard()}
     <section class="card" id="fb"><div class="k">Rückmeldung</div><p class="small muted" style="margin:0 0 10px">Was gefällt dir, was fehlt? Ich lese alles – ohne Namen, nur mit deinem Text.</p>${fbFreeCard()}</section>
     <section class="card" id="about"><div class="k">Über &amp; Rechtliches</div>
-      <ul class="list links">${[["/info", "So funktioniert’s"], ["/hilfe.html", "Hilfe"], ["/ratgeber/", "Ratgeber"], ["/ueber.html", "Über Umstiegsheld"], ["/daten.html", "Daten &amp; Quellen"], ["/datenschutz.html#ki", "KI-Hinweis"], ["/datenschutz.html", "Datenschutz"], ["/impressum.html", "Impressum"]].map(([u, l]) => `<li><a href="${u}">${l}</a></li>`).join("")}</ul>
+      <ul class="list links">${[["/info", "So funktioniert’s"], ["/hilfe", "Hilfe"], ["/ratgeber/", "Ratgeber"], ["/ueber", "Über Umstiegsheld"], ["/daten", "Daten &amp; Quellen"], ["/datenschutz#ki", "KI-Hinweis"], ["/datenschutz", "Datenschutz"], ["/impressum", "Impressum"]].map(([u, l]) => `<li><a href="${u}">${l}</a></li>`).join("")}</ul>
       ${AUTH ? `<div class="danger-zone"><button class="btn danger mini" id="accDel">Alle meine Daten löschen</button><p class="small muted" style="margin:4px 0 0">Löscht deine Fahrten, regelmäßigen Fahrten, Orte, Favoriten und Hilfe-Fragen – auf allen verbundenen Geräten. Das lässt sich nicht rückgängig machen.</p></div>` : ""}</section>
 `;
   foldSettings({ "Darstellung": { auto: "Automatisch", light: "Hell", dark: "Dunkel" }[THEME] || "", "Meine übliche Umstiegszeit": MINT ? `${MINT} Min.` : "wie geplant",
@@ -3909,7 +3909,7 @@ function renderWizard() {
       ${W.quick ? "" : W.editId ? (W.nowNew ? `<h1>Neue Verbindung ab hier</h1><p class="small muted">Tippe bei „Von“ auf <b>Mein Standort</b>. Das Ziel kannst du ändern, wenn du woanders hin willst. Ticket und Umstiegszeit bleiben.</p>` : W.startNew ? `<h1>Von wo startest du?</h1><p class="small muted">Ziel bleibt ${esc(cleanStop(W.rTo?.name || ""))}. Ticket und Umstiegszeit bleiben.</p>` : `<h1>Neue Verbindung für deine Fahrt</h1><p class="small muted">Ändere Uhrzeit, Datum, Start oder Ziel und wähle dann die passende Verbindung. Ticket und Umstiegszeit bleiben.</p>`) : !W.impOpen ? `<h1>${W.regIntent ? "Von wo nach wo?" : "Wohin geht es?"}</h1>` : `<section class="card import">
         <h1 style="margin-top:0">Gebuchte Fahrt überwachen</h1>
         <p class="small muted" style="margin-top:0">Gib mir dein Ticket (PDF), einen Screenshot aus dem DB Navigator oder den geteilten Link/Text. Ich lese die Verbindung heraus und überwache sie für dich.</p>
-        <p class="small muted" style="margin-top:-4px">Das Auslesen macht eine KI (Claude). Bitte prüf das Ergebnis kurz. <a href="/datenschutz.html#ki">Mehr dazu</a></p>
+        <p class="small muted" style="margin-top:-4px">Das Auslesen macht eine KI (Claude). Bitte prüf das Ergebnis kurz. <a href="/datenschutz#ki">Mehr dazu</a></p>
         <div class="row"><label class="btn" style="margin:4px 0">Foto, Screenshot oder PDF<input type="file" id="impFile" accept="image/*,application/pdf" multiple hidden></label>
           <button class="btn sec" id="impTextBtn" style="margin:4px 0">Link oder Text einfügen</button></div>
         ${W.showText ? `<textarea id="impText" rows="5" placeholder="Hier den geteilten Text oder die Buchungsbestätigung einfügen">${esc(W.impText || "")}</textarea>

@@ -15,26 +15,26 @@ Wichtige Funktionen:
 
 ## Seiten
 
-- [So funktioniert's](https://umstiegsheld.de/info.html): Überblick über die App und ihre Funktionen
-- [Hilfe](https://umstiegsheld.de/hilfe.html): Fahrten und regelmäßige Fahrten anlegen, Mitteilungen, Installation als App
-- [Über Umstiegsheld](https://umstiegsheld.de/ueber.html): Hintergrund, Unabhängigkeit, Lizenz
-- [Daten & Quellen](https://umstiegsheld.de/daten.html): woher Fahrplan- und Echtzeitdaten kommen
+- [So funktioniert's](https://umstiegsheld.de/info): Überblick über die App und ihre Funktionen
+- [Hilfe](https://umstiegsheld.de/hilfe): Fahrten und regelmäßige Fahrten anlegen, Mitteilungen, Installation als App
+- [Über Umstiegsheld](https://umstiegsheld.de/ueber): Hintergrund, Unabhängigkeit, Lizenz
+- [Daten & Quellen](https://umstiegsheld.de/daten): woher Fahrplan- und Echtzeitdaten kommen
 
 ## Ratgeber
 
-- [Anschlusszug verpasst – was tun?](https://umstiegsheld.de/ratgeber/anschluss-verpasst.html): schnell weiterkommen, Zugbindung, Fahrgastrechte
-- [Anschlusszug bei Verspätung erreichen](https://umstiegsheld.de/ratgeber/anschlusszug-erreichen.html): Tipps für knappe Umstiege
-- [Alternative Verbindung bei Verspätung oder Ausfall](https://umstiegsheld.de/ratgeber/alternative-verbindung-verspaetung.html): andere Züge, Strecken, S-Bahn oder Bus
-- [Zugbindung aufgehoben](https://umstiegsheld.de/ratgeber/zugbindung-aufgehoben.html): wann sie entfällt und was dann erlaubt ist
-- [Regionalzug verspätet mit Deutschlandticket](https://umstiegsheld.de/ratgeber/regionalzug-verpasst-deutschlandticket.html): warum der ICE meist tabu ist, Ausnahmen, Entschädigung
-- [Deutschlandticket + ICE-Ticket](https://umstiegsheld.de/ratgeber/deutschlandticket-anschluss-fernzug-verpasst.html): Zubringer verspätet, Anschluss weg – Zugbindung und Absicherung
-- [Bahnverbindung automatisch überwachen](https://umstiegsheld.de/ratgeber/bahnverbindung-ueberwachen.html): Bescheid bei Verspätung, Ausfall oder knappem Umstieg
-- [Stressfrei Bahn fahren](https://umstiegsheld.de/ratgeber/stressfrei-pendeln.html): Tipps für Bahnpendler
-- [Pendeln im Schichtdienst](https://umstiegsheld.de/ratgeber/schichtdienst-pendeln.html): Früh-, Spät- und Nachtschicht mit Bus und Bahn
-- [Schulweg mit Bus und Bahn](https://umstiegsheld.de/ratgeber/schulweg-bus-bahn.html): sicherer Schulweg mit gemeinsamem Plan B
-- [Abholen am Bahnhof](https://umstiegsheld.de/ratgeber/ankunft-teilen-abholen.html): Ankunft live teilen statt warten
+- [Anschlusszug verpasst – was tun?](https://umstiegsheld.de/ratgeber/anschluss-verpasst): schnell weiterkommen, Zugbindung, Fahrgastrechte
+- [Anschlusszug bei Verspätung erreichen](https://umstiegsheld.de/ratgeber/anschlusszug-erreichen): Tipps für knappe Umstiege
+- [Alternative Verbindung bei Verspätung oder Ausfall](https://umstiegsheld.de/ratgeber/alternative-verbindung-verspaetung): andere Züge, Strecken, S-Bahn oder Bus
+- [Zugbindung aufgehoben](https://umstiegsheld.de/ratgeber/zugbindung-aufgehoben): wann sie entfällt und was dann erlaubt ist
+- [Regionalzug verspätet mit Deutschlandticket](https://umstiegsheld.de/ratgeber/regionalzug-verpasst-deutschlandticket): warum der ICE meist tabu ist, Ausnahmen, Entschädigung
+- [Deutschlandticket + ICE-Ticket](https://umstiegsheld.de/ratgeber/deutschlandticket-anschluss-fernzug-verpasst): Zubringer verspätet, Anschluss weg – Zugbindung und Absicherung
+- [Bahnverbindung automatisch überwachen](https://umstiegsheld.de/ratgeber/bahnverbindung-ueberwachen): Bescheid bei Verspätung, Ausfall oder knappem Umstieg
+- [Stressfrei Bahn fahren](https://umstiegsheld.de/ratgeber/stressfrei-pendeln): Tipps für Bahnpendler
+- [Pendeln im Schichtdienst](https://umstiegsheld.de/ratgeber/schichtdienst-pendeln): Früh-, Spät- und Nachtschicht mit Bus und Bahn
+- [Schulweg mit Bus und Bahn](https://umstiegsheld.de/ratgeber/schulweg-bus-bahn): sicherer Schulweg mit gemeinsamem Plan B
+- [Abholen am Bahnhof](https://umstiegsheld.de/ratgeber/ankunft-teilen-abholen): Ankunft live teilen statt warten
 
 ## Optional
 
-- [Impressum](https://umstiegsheld.de/impressum.html)
-- [Datenschutz](https://umstiegsheld.de/datenschutz.html)
+- [Impressum](https://umstiegsheld.de/impressum)
+- [Datenschutz](https://umstiegsheld.de/datenschutz)
