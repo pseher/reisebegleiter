@@ -134,10 +134,10 @@ export async function windowConns(env, r, date, fromMs) {
 }
 const toLegs = async (env, c, minT, r) => withDoors((await resolveConnection(env, c.legs)).map(({ live, ...l }) => ({ ...l, minT: minT || 0 })), c, r?.tpl?.[0]?.from, r?.tpl?.[r.tpl.length - 1]?.to);
 // Reise im Fenster aktuell halten: verpasste Abfahrt → nächste Fahrt im Fenster, Liste der übrigen erneuern (alle 5 Min.)
-export async function refreshWindow(env, t, now, watch) {
+export async function refreshWindow(env, t, now, watch, save = false) {
   const w = t.state?.win; if (!w || w.picked) return false;
-  // neu durchsuchen: alle 5 Min., solange die Abfahrt noch mehr als 30 Min. entfernt ist nur alle 10 Min. (spart Suchanfragen am Morgen)
-  const dep0 = Date.parse(t.legs[0].from.plan), every = dep0 - now > 30 * MIN ? 10 : 5, stale = !w.at || now - w.at > every * MIN, gone = now > dep0 + MIN;
+  // neu durchsuchen: alle 5 Min., solange die Abfahrt noch mehr als 30 Min. entfernt ist nur alle 10 Min. (spart Suchanfragen am Morgen); im Schonbetrieb doppelt so selten
+  const dep0 = Date.parse(t.legs[0].from.plan), every = (dep0 - now > 30 * MIN ? 10 : 5) * (save ? 2 : 1), stale = !w.at || now - w.at > every * MIN, gone = now > dep0 + MIN;
   if (!stale && !gone) return false;
   const r = { tpl: [{ from: w.from0 || t.legs[0].from, to: w.to0 || t.legs[t.legs.length - 1].to }], win_from: w.from, win_to: w.to, min_t: +t.legs[0].minT || 0 };
   const list = await windowConns(env, r, w.date, now - MIN);
@@ -226,6 +226,43 @@ export async function makeDue(env, now = Date.now(), watch = null) {
   return msgs;
 }
 
+// ---------- „Dein Anschluss in Zahlen“ ----------
+// Nach jeder überwachten Fahrt einer regelmäßigen Strecke: Ergebnis merken (nur diese Strecke, keine Ortsdaten in den Statistiken).
+// r: ok (pünktlich) · spaet (ab 5 Min. später am Ziel) · knapp (Umstieg war gefährdet, hat aber geklappt) · weg (Anschluss geplatzt bzw. umgestiegen)
+export const HIST_MAX = 20;
+export function histEntry(trip) {
+  const st = trip.state || {}, legs = trip.legs || [], z = legs[legs.length - 1];
+  if (!z || !(trip.obs || []).some(o => o?.dep?.live || o?.arr?.live || o?.dep?.rt || o?.arr?.rt)) return null;   // nie Echtzeit gesehen: nichts zu sagen
+  const day = st.day || berlinDate(Date.parse(legs[0].from.plan));
+  const arrRt = Date.parse(trip.obs?.[legs.length - 1]?.arr?.rt || "") || Date.parse(z.to.plan);
+  const walk = z.walkTo?.name ? (+z.walk || +z.walkTo.min || 0) : 0, orig = Date.parse(st.origArr || "");
+  const late = Math.round(((Number.isFinite(orig) ? arrRt + walk * MIN - orig : arrRt - Date.parse(z.to.plan))) / MIN);
+  const moved = !!(st.undo && st.origArr) || !!st.missed;
+  const r = st.wst >= 3 || moved ? "weg" : st.wst >= 2 ? "knapp" : late >= 5 ? "spaet" : "ok";
+  return { d: day, w: isoDow(day), dep: wallTime(Date.parse(st.undo?.legs?.[0]?.from?.plan || legs[0].from.plan)), r, late: Math.max(-30, Math.min(240, late)), ...(st.wstAt && r !== "ok" && r !== "spaet" ? { at: st.wstAt } : {}) };
+}
+export async function histLog(env, trip, now = Date.now()) {
+  const rid = trip.state?.routine, e = histEntry(trip); if (!rid || !e) return null;
+  const r = await db.get(env, "rb_routines", rid); if (!r) return null;
+  const h = (Array.isArray(r.hist) ? r.hist : []).filter(x => x.d !== e.d || x.dep !== e.dep);
+  await db.update(env, "rb_routines", rid, { hist: [...h, e].slice(-HIST_MAX) });
+  count(`hist_${e.r}`);
+  return e;
+}
+// Zusammenfassung für die App: die letzten 10 Fahrten zur aktuellen Abfahrtszeit
+const DOWN = ["", "montags", "dienstags", "mittwochs", "donnerstags", "freitags", "samstags", "sonntags"];
+export function histSummary(r) {
+  const all = Array.isArray(r.hist) ? r.hist : [];
+  const h = (r.week || r.win_to ? all : all.filter(x => !x.dep || x.dep === r.dep)).slice(-10);
+  if (!h.length) return null;
+  const c = { ok: 0, spaet: 0, knapp: 0, weg: 0 }; h.forEach(x => { c[x.r] = (c[x.r] || 0) + 1; });
+  const bad = h.filter(x => x.r === "knapp" || x.r === "weg"), most = (arr, key) => { const m = new Map(); arr.forEach(x => x[key] && m.set(x[key], (m.get(x[key]) || 0) + 1));
+    const [k, n] = [...m].sort((a, b) => b[1] - a[1])[0] || []; return n >= 2 && n >= bad.length / 2 ? k : null; };
+  const dow = most(bad, "w");
+  return { n: h.length, ...c, last: h.map(x => x.r), badDow: dow ? DOWN[dow] : null, badAt: most(bad, "at"),
+    tip: h.length >= 6 && bad.length >= 3 && bad.length / h.length >= 0.3 };
+}
+
 // Anzeige in der App
 const pl = s => ({ name: s.name, eva: s.eva || "", ...(s.lat != null ? { lat: s.lat, lon: s.lon } : {}), ...(s.stopId ? { stopId: s.stopId } : {}) });
 const countR = () => count("t_routine");
@@ -236,7 +273,8 @@ export function routineView(r, now = Date.now()) {
     from: r.tpl[0].from.name, to: r.tpl[r.tpl.length - 1].to.name, label: r.week ? (r.week.mode === "arr" ? "je Tag: Ankunft bis …" : "je Tag: Abfahrt ab …") : r.win_to ? `alle Fahrten zwischen ${r.win_from} und ${r.win_to}` : r.tpl.map(l => l.label).join(" → "),
     next: n, lead: leadOf(r) / 60e3, ...(r.paused && r.auto_pause ? { auto: r.auto_pause } : {}), ...(!r.paused && r.idle_ask ? { idleAsk: r.idle_ask } : {}), today, todayOff: offReason({ ...r, paused: false }, today), skip: (r.skip || []).filter(d => d >= today),
     // für „Alle Fahrten ändern“ (Start/Ziel vorbelegen) und die Umstiege in der Übersicht
-    fromPl: pl(r.tpl[0].from), toPl: pl(r.tpl[r.tpl.length - 1].to), via: r.win_to || r.week ? [] : r.tpl.slice(1).map(l => ({ at: l.from.name, label: l.label, platform: l.from.platform || "" })), minT: r.min_t || 0 };
+    fromPl: pl(r.tpl[0].from), toPl: pl(r.tpl[r.tpl.length - 1].to), via: r.win_to || r.week ? [] : r.tpl.slice(1).map(l => ({ at: l.from.name, label: l.label, platform: l.from.platform || "" })), minT: r.min_t || 0,
+    hist: histSummary(r) };
 }
 
 // Ruhende Konten (Peter, 17.12.): regelmäßige Fahrten nicht ewig weiter prüfen, wenn sie niemand mehr nutzt.

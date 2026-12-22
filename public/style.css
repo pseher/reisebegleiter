@@ -1232,3 +1232,11 @@ body.pb-open { overflow: hidden; }
 .fix-line { color: var(--muted); }
 .fix-i { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); font-weight: 600; cursor: pointer; }
 body.kb-open main { padding-bottom: 60vh; }
+
+/* „Dein Anschluss in Zahlen“ (feste Wege): letzte Fahrten als Punkte, älteste links */
+.hist { margin: 0 0 10px; }
+.hdots { display: flex; gap: 5px; flex-wrap: wrap; }
+.hdot { width: 14px; height: 14px; border-radius: 50%; background: var(--ok); }
+.hdot.h-spaet { background: var(--watch); }
+.hdot.h-knapp { background: var(--risk); }
+.hdot.h-weg { background: var(--lost); }

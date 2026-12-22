@@ -26,9 +26,18 @@ let PAUSE = 0, ERR = [];
 const fail = now => { if (budgetHit()) return; ERR = ERR.filter(t => t > now - 5 * MIN); ERR.push(now); if (ERR.length >= 5) { PAUSE = now + 10 * MIN; ERR = []; count("vbbh_pause"); } };
 // „Kontingent erschöpft“ (429 / API_QUOTA): sofort Pause statt weiter anzuklopfen – 5 Min., bei Wiederholung länger (bis 30 Min.).
 // In der Zeit springen die Ersatzquellen ein (Transitous, DB-Tafeln).
-let QPAUSE = 5 * MIN;
-const quota = now => { QPAUSE = now - PAUSE < 15 * MIN ? Math.min(30 * MIN, QPAUSE * 2) : 5 * MIN; PAUSE = now + QPAUSE; ERR = []; count("vbbh_quota_pause"); };
-export const hafasReset = () => { PAUSE = 0; ERR = []; QPAUSE = 5 * MIN; SHARED.clear(); USE.m = 0; USE.n = 0; USE.prev = 0; };
+let QPAUSE = 5 * MIN, LASTQ = 0;
+// Schonbetrieb (22.12.: Kontingent am Morgen 20× leer): nach einer Kontingent-Pause 45 Min. sparsamer suchen.
+// Merker auch im Cloudflare-Cache, damit andere Worker-Instanzen (jede Minute ein neuer Lauf) ihn sehen.
+const QFLAG = "https://cache.umstiegsheld.de/flag/vbb-quota", STRAIN_MS = 45 * MIN;
+const quota = now => { QPAUSE = now - PAUSE < 15 * MIN ? Math.min(30 * MIN, QPAUSE * 2) : 5 * MIN; PAUSE = now + QPAUSE; ERR = []; LASTQ = now; count("vbbh_quota_pause");
+  cachePut(QFLAG, { at: now }, STRAIN_MS / 1000).catch(() => {}); };
+export async function vbbStrained(now = Date.now()) {
+  if (now - LASTQ < STRAIN_MS) return true;
+  const f = await cacheGet(QFLAG).catch(() => null);
+  return !!(f?.at && now - f.at < STRAIN_MS);
+}
+export const hafasReset = () => { PAUSE = 0; ERR = []; QPAUSE = 5 * MIN; LASTQ = 0; SHARED.clear(); USE.m = 0; USE.n = 0; USE.prev = 0; };
 
 // Gemeinsamer Zwischenspeicher für alle Nutzer: gleiche Abfrage (ohne Schlüssel) innerhalb der Haltbarkeit → eine VBB-Abfrage.
 // Erst im Speicher dieser Worker-Instanz, dann im Cloudflare-Cache (gilt über Instanzen hinweg, wo verfügbar).
