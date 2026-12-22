@@ -43,3 +43,13 @@ test("Unbekannte Adressen: 404-Seite statt Startseite", () => {
   assert.match(readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8"), /not_found_handling = "404-page"/);
   assert.match(read("404.html"), /name="robots" content="noindex"/);
 });
+
+test("Startseite: ausführliche Beschreibung für Crawler nur im noscript-Block", () => {
+  const s = read("index.html"), ns = s.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] || "";
+  const words = ns.replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length;
+  assert.ok(words >= 220, `nur ${words} Wörter`);
+  assert.match(ns, /<h1>Umstiegsheld – Anschluss-Wächter für Bus und Bahn<\/h1>/);
+  assert.match(ns, /Für die App bitte JavaScript einschalten/);
+  assert.match(ns, /href="\/info"/);
+  assert.equal((s.match(/<noscript>/g) || []).length, 1);
+});
