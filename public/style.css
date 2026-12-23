@@ -1246,3 +1246,7 @@ body.kb-open main { padding-bottom: 60vh; }
 /* ---- Testrunde 23.12. ---- */
 .dlg-tickets { max-height: calc(100dvh - 32px); overflow-y: auto; }
 .dlg-tickets .list { margin: 0; border: 1px solid var(--line); border-radius: 12px; }
+/* Ergebnisliste: Dauer immer in einer Zeile neben den Linien, Knöpfe nebeneinander */
+.cl-dur { white-space: nowrap; align-self: center; }
+.chg-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; } .chg-row:empty { display: none; }
+.chg-row .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 8px 12px; font-size: 0.9375rem; white-space: nowrap; }

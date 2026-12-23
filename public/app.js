@@ -3681,20 +3681,20 @@ function connList(list) {
     const wS = (!ph || ph === "none") && c.walkStart >= 1 ? Math.round(c.walkStart) : 0, wE = (!ph || ph === "none") && c.walkEnd >= 1 ? Math.round(c.walkEnd) : 0;
     const shw = (iso, m) => new Date(Date.parse(iso) + m * MIN).toISOString(), bigDep = wS ? shw(tripDep, -wS) : tripDep, bigArr = wE ? shw(arr, wE) : arr, bigMins = mins + wS + wE;
     const nextDay = !sameDay(Date.parse(bigArr), Date.parse(bigDep)) ? ` <span class="small muted">(${new Date(bigArr).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})</span>` : "";
-    // Reiseband: jede Teilstrecke als Balken in ihrer Länge – Umstiege und Wartezeiten auf einen Blick
-    const band = (!ph || ph === "none") && L.length && mins > 0 ? (() => { const t0 = Date.parse(L[0].from.plan), span = Date.parse(lastL.to.plan) - t0 || 1;
+    // Reiseband: jede Teilstrecke als Balken in ihrer Länge – Umstiege und Wartezeiten auf einen Blick. Nur mit Umstieg: bei Direktfahrten wäre es ein
+    // Balken ohne Aussage (Testrunde 23.12.)
+    const band = (!ph || ph === "none") && L.length > 1 && mins > 0 ? (() => { const t0 = Date.parse(L[0].from.plan), span = Date.parse(lastL.to.plan) - t0 || 1;
       return `<span class="band" style="grid-column:1/3" aria-hidden="true">${L.map(l => { const a = (Date.parse(l.from.plan) - t0) / span * 100, w = Math.max(2, (Date.parse(l.to.plan) - Date.parse(l.from.plan)) / span * 100);
         return `<i class="${/WALK/i.test(l.mode || "") ? "walk" : isStreet(l) ? "street" : ""}" style="left:${a.toFixed(1)}%;width:${w.toFixed(1)}%"></i>`; }).join("")}</span>`; })() : "";
     // Weniger Text (Thomas, 16.12.: „Für mich ist das zu viel Text“, SBB als Vorbild): Zeiten, Band, Linien als Zeichen, ab wo – Umstieg nur, wenn er knapp ist
     const plain = !ph || ph === "none";
-    const lines = `<span class="cl-lines" style="grid-column:1/3">${labels.map(x => (x === "…" ? `<span class="cl-sep">…</span>` : `<span class="cl-l">${x}</span>`)).join(`<span class="cl-sep">›</span>`)}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>`;
+    const lines = `<span class="cl-lines">${labels.map(x => (x === "…" ? `<span class="cl-sep">…</span>` : `<span class="cl-l">${x}</span>`)).join(`<span class="cl-sep">›</span>`)}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>`;
     const fromRow = plain ? `<span class="small muted" style="grid-column:1/3">ab ${esc(cleanStop(first.from.name))} ${hm(dep)}${wS ? ` · ${wS} Min. zu Fuß${mTag(c.walkStartM)}` : ""}</span>` : "";
     const gapLv = tight ? gapLevel(tight.g, own, tight.w, tight.loc) : "ok";
     return `<li><button data-c="${i}" class="${mine || cur || stay ? "fav-hit" : ""}">${stay ? `<span class="small fav-tag">${ic("check", "i-in")} Sitzen bleiben in der ${esc(W.inTrain.label)}</span>` : cur ? `<span class="small fav-tag">● Deine bisherige Fahrt</span>` : mine ? `<span class="small fav-tag">${ic("star", "i-in")} Deine übliche Verbindung</span>` : ""}<div class="train" style="grid-template-columns:1fr auto">
-      <span class="t">${hm(bigDep)}${!ph || ph === "none" ? dTagMin(late) : ""} → ${hm(bigArr)}${!ph || ph === "none" ? dTagMin(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
-      <span class="pl">${dur(bigMins)}</span>
+      <span class="t" style="grid-column:1/3">${hm(bigDep)}${!ph || ph === "none" ? dTagMin(late) : ""} → ${hm(bigArr)}${!ph || ph === "none" ? dTagMin(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
       ${band}
-      ${lines}
+      ${lines}<span class="pl cl-dur">${dur(bigMins)}</span>
       ${plain ? fromRow : wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß` : ""}${wE ? ` · danach ${wE} Min. zu Fuß` : ""}</span>` : ""}
       ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
       ${(() => { const m = connWhy(c); return m ? `<span class="small why-line" style="grid-column:1/3">⚠ ${esc(m)}</span>` : ""; })()}
@@ -4044,7 +4044,7 @@ function renderWizard() {
     const sub = !K ? `${W.byArr ? "Ankunft bis" : "Abfahrt ab"} ${fullDate(W.when)}${REGIONAL ? " · nur Nahverkehr" : ""}` : ph === "pre" ? `zum ${esc(K.first.label)} um ${hm(K.first.dep)}` : ph === "post" ? `ab ${fullDate(W.postWhen || K.earliest)}` : "";
     const stepNote = K && K.pre && K.post ? `<p class="small" style="margin:0 2px 6px"><b>${ph === "pre" ? "Teil 1 von 2" : "Teil 2 von 2"}:</b> ${ph === "pre" ? `bis ${esc(cleanStop(K.first.at.name))}` : `ab ${esc(cleanStop(K.last.to || ""))}`}</p>` : "";
     const title = ph === "none" ? `${esc(W.rFrom.name)} → ${esc(W.rTo.name)}` : `${esc(sFrom.name)} → ${esc(sTo.name)}`;
-    $app.innerHTML = `${head}<h1>${title}</h1>${W.mode === "route" && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgRoute" style="margin:0 0 6px">${ic("edit", "i-in")}Start oder Ziel ändern</button>` : ""}${!K && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgTime" style="margin:0 0 6px 6px">${ic("clock", "i-in")}Andere Zeit</button>` : ""}<p class="muted small">${(W.editId ? W.minT : MINT) ? `Umstiege mind. ${W.editId ? W.minT : MINT} Min. · ` : ""}${sub}</p>
+    $app.innerHTML = `${head}<h1>${title}</h1><div class="chg-row">${W.mode === "route" && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgRoute">${ic("edit", "i-in")}Start oder Ziel ändern</button>` : ""}${!K && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgTime">${ic("clock", "i-in")}Andere Zeit</button>` : ""}</div><p class="muted small">${(W.editId ? W.minT : MINT) ? `Umstiege mind. ${W.editId ? W.minT : MINT} Min. · ` : ""}${sub}</p>
       ${ph === "post" && K.pre ? "" : keepPicker()}${stepNote}
       ${ph === "none" ? "" : `${err}${W.conns && (ph === "pre" ? true : !K && W.when > Date.now() + 5 * MIN) ? `<button class="btn sec mini" id="earlierC">↑ Frühere Verbindungen</button>` : ""}
       ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `${ic("check", "i-in")} Mehr Puffer (mind. ${searchMin()} Min.)` : `${ic("clock", "i-in")} Mehr Puffer beim Umsteigen`}</button>
