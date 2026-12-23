@@ -2485,7 +2485,7 @@ function appCard() {
         ${isIOS ? `<p class="small muted">Die App auf dem iPhone startet leer. Deine Fahrten nimmst du mit: bei „Deine Geräte“ einen Code anzeigen und in der App eingeben.</p>` : ""}`}
     ${ps === "on" ? `<button class="btn sec" id="pushTest">Test-Mitteilung senden</button>`
       : ps === "off" ? `<button class="btn" id="pushOn">Mitteilungen einschalten</button>${standalone || isIOS ? "" : `<p class="small muted">Geht auch im Browser – als App ist es aber zuverlässiger.</p>`}`
-      : ps === "blocked" ? `<p class="small"><b>So erlaubst du Mitteilungen:</b> ${unblockHow()}</p><button class="btn sec" data-reload>Erledigt – neu prüfen</button>` : ""}
+      : ps === "blocked" ? `<p class="small"><b>So erlaubst du Mitteilungen:</b></p>${unblockHtml()}<button class="btn sec" data-reload>Erledigt – neu prüfen</button>` : ""}
     ${!pushHere() || ps === "on" || ps === "blocked" ? "" : `<p class="small muted" style="margin-top:8px">Kommt nach dem Einschalten keine Test-Mitteilung? Dann sind Mitteilungen für ${standalone ? "die App" : `${esc(BROWSER)}`} evtl. in den Android-/Handy-Einstellungen aus.</p>`}</section>`;
 }
 // Einstellungen: jeder Bereich eingeklappt, Überschrift antippen zum Ausklappen (mit kurzer Zusammenfassung rechts).
@@ -2775,13 +2775,23 @@ function installHow() {
   if (isAndroid) return "Oben rechts auf ⋮ tippen → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“. Danach über das neue Symbol öffnen.";
   return "In der Adresszeile rechts auf das Symbol „App installieren“ (Monitor mit Pfeil) klicken – oder im Menü ⋮ → „Umstiegsheld installieren“.";
 }
-function unblockHow() {
-  if (isIOS) return "iPhone-Einstellungen → „Mitteilungen“ → „Umstiegsheld“ → „Mitteilungen erlauben“ einschalten.";
-  if (BROWSER === "Samsung Internet") return "Samsung Internet öffnen → Menü ☰ → „Einstellungen“ → „Benachrichtigungen“ → bei umstiegsheld.de erlauben. Oder in der Adresszeile auf das Info-Symbol tippen → „Benachrichtigungen“.";
-  if (BROWSER === "Firefox") return "Firefox öffnen → Menü ⋮ → „Einstellungen“ → „Website-Berechtigungen“ → „Benachrichtigungen“ → umstiegsheld.de erlauben (oder in Firefox auf das Schloss links in der Adresszeile tippen).";
-  if (standalone && isAndroid) return "Lange auf das Umstiegsheld-Symbol drücken → „App-Info“ (ⓘ) → „Benachrichtigungen“ → einschalten.";
-  return "Auf das Schloss bzw. Regler-Symbol links in der Adresszeile tippen → „Berechtigungen“ bzw. „Website-Einstellungen“ → „Benachrichtigungen“ → „Zulassen“. Danach die Seite neu laden.";
+// Blockierte Mitteilungen erlauben: immer genau drei Schritte, dazu ein kleines Bild, wo man zuerst tippt (Testrunde 23.12., Annelie)
+function unblockSteps() {
+  if (isIOS) return ["app", "Die iPhone-Einstellungen öffnen und auf „Mitteilungen“ tippen.", "In der Liste „Umstiegsheld“ antippen.", "„Mitteilungen erlauben“ einschalten."];
+  if (standalone && isAndroid) return ["app", "Auf dem Startbildschirm lange auf das Umstiegsheld-Symbol drücken.", "„App-Info“ oder ⓘ antippen, dann „Benachrichtigungen“.", "Den Schalter einschalten."];
+  if (BROWSER === "Samsung Internet") return ["menu", "Unten auf das Menü ☰ tippen, dann auf „Einstellungen“.", "„Benachrichtigungen“ antippen.", "Bei umstiegsheld.de den Schalter einschalten."];
+  if (BROWSER === "Firefox") return ["bar", "Links neben der Adresse auf das Schloss tippen.", "„Benachrichtigung“ antippen.", "„Erlauben“ wählen und die Seite neu laden."];
+  return ["bar", "Links neben der Adresse auf das kleine Symbol tippen (Schloss oder zwei Regler).", "„Berechtigungen“ antippen, dann „Benachrichtigungen“.", "„Zulassen“ wählen und die Seite neu laden."];
 }
+function unblockPic(k) {
+  const ring = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--risk)" stroke-width="3"/>`, svg = (label, body) => `<svg class="ub-pic" viewBox="0 0 280 76" role="img" aria-label="${label}">${body}</svg>`;
+  if (k === "bar") return svg("Adresszeile des Browsers, das Symbol links neben der Adresse ist eingekreist", `<rect x="6" y="16" width="268" height="44" rx="22" fill="var(--bg)" stroke="var(--line)" stroke-width="1.5"/>
+    <g stroke="var(--ink)" stroke-width="2" stroke-linecap="round" fill="var(--card)"><path d="M23 33h18M23 43h18"/><circle cx="36" cy="33" r="3"/><circle cx="28" cy="43" r="3"/></g>${ring(32, 38, 19)}<text x="62" y="44" font-size="16" fill="var(--ink)">umstiegsheld.de</text>`);
+  if (k === "menu") return svg("Untere Leiste des Browsers, das Menü rechts ist eingekreist", `<rect x="6" y="16" width="268" height="44" rx="10" fill="var(--bg)" stroke="var(--line)" stroke-width="1.5"/>
+    <g stroke="var(--muted)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M42 31l-7 7 7 7M96 31l7 7-7 7M150 45V36l9-7 9 7v9z"/></g><path d="M236 31h18M236 38h18M236 45h18" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round"/>${ring(245, 38, 19)}`);
+  return svg("Symbol von Umstiegsheld", `<image href="/icon.svg" x="116" y="14" width="48" height="48"/>${ring(140, 38, 34)}`);
+}
+const unblockHtml = () => { const [k, ...s] = unblockSteps(); return `${unblockPic(k)}<ol class="ub-steps">${s.map(x => `<li>${x}</li>`).join("")}</ol>`; };
 // Hinweise zu Mitteilungen erst, wenn es etwas zu überwachen gibt (Fahrt, regelmäßige Fahrt, übernommener Link)
 const hasSomething = () => trips.length > 0 || ROUTINES.length > 0;
 const recHint = () => `<section class="card hint-card"><div class="k">${REC.lost ? "Neuen Code erstellen" : "Fahrten absichern"}</div>
@@ -2871,7 +2881,7 @@ function pushCard() {
   const perm = "Notification" in window ? Notification.permission : "default";
   if (isIOS && !standalone) return `<div class="banner info hint small row" style="align-items:center"><span><b>Für Mitteilungen unterwegs:</b> In Safari „Teilen“ → „Zum Home-Bildschirm“, dann Umstiegsheld von dort öffnen.
     Die App startet leer – deine Fahrten nimmst du so mit: hier unter Einstellungen „Gerät hinzufügen“, in der App „Code eingeben“.</span><button class="btn sec small-btn" data-go="settings" style="flex:0 0 auto;width:auto;margin:0">Code anzeigen</button></div>`;
-  if (perm === "denied") return `<div class="banner info small"><b>Mitteilungen sind blockiert.</b> So erlaubst du sie: ${unblockHow()}</div>`;
+  if (perm === "denied") return `<div class="banner info small"><b>Mitteilungen sind blockiert.</b> So erlaubst du sie:${unblockHtml()}</div>`;
   return `<div class="banner info push-ask row" style="align-items:center"><span style="flex:3"><b>Bescheid bekommen,</b> wenn dein Bus oder Zug ausfällt oder sich verspätet?</span><button class="btn small-btn" id="pushOn" style="flex:0 0 auto;width:auto;margin:0">Einschalten</button></div>`;
 }
 
@@ -3039,7 +3049,7 @@ function bindCommon() {
   if (p) p.onclick = () => enablePush().then(render).catch(e => alert(e.message));
   $app.querySelector("[data-pushlater]")?.addEventListener("click", e => { PUSH_LATER.add(e.currentTarget.dataset.pushlater); render(); });
   $app.querySelectorAll("[data-pushfix]").forEach(b => b.onclick = () => b.dataset.pushfix === "blocked"
-    ? alert(`Mitteilungen sind blockiert\n\nSo schaltest du sie ein: ${unblockHow()}`)
+    ? infoDlg("Mitteilungen einschalten", unblockHtml())
     : enablePush().then(() => { flash = "Warnungen sind an – ich melde mich, wenn etwas nicht klappt."; render(); }).catch(e => alert(e.message)));
 }
 
@@ -3209,6 +3219,8 @@ async function otherTrain(t) {
   await useTrain();
 }
 // Suche ohne Start/Ziel (Testrunde 19.12., 5 von 6): genau sagen, was fehlt – getippt, aber keinen Vorschlag angetippt ist der häufigste Fall
+const SAME_ENDS = "Start und Ziel sind gleich. Bitte eins davon ändern.";
+const sameEnds = () => !!W.rFrom && !!W.rTo && pkPlaceKey(W.rFrom) === pkPlaceKey(W.rTo);
 function missingEndsMsg() {
   const t = k => (W.typed?.[k] || "").trim();
   const typed = [["rf", "rFrom"], ["rt", "rTo"]].filter(([k, key]) => !W[key] && t(k)).map(([k]) => `„${t(k)}“`);
@@ -3706,6 +3718,7 @@ function connList(list) {
 
 function renderWizard() {
   if (!W) startWizard();
+  if (W.step === "conns" && !keepInfo() && sameEnds()) { W.step = "route"; W.error = SAME_ENDS; }   // auch bei „Schnell weg“ und Zielvorschlägen gar nicht erst suchen
   const n = W.legs.length, head = `<p class="steps">${W.editId ? "Fahrt ändern" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : n ? `Teilstrecke ${n + 1}` : W.nearTile ? "Abfahrten hier" : "Neue Fahrt"}</p>`;
   const back = `<button id="wBack" hidden aria-hidden="true"></button>`;   // Zurück steht oben in der Kopfleiste
   if (W.busy) { $app.innerHTML = `<p class="steps">${W.editId ? "Fahrt ändern" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : "Neue Fahrt"}</p><h1>${esc(W.busy)}</h1><div class="spinner"></div>`; return; }
@@ -4009,6 +4022,7 @@ function renderWizard() {
     $app.querySelector("[data-optsopen]")?.addEventListener("click", () => { W.optsOpen = !W.optsOpen; render(); });
     document.getElementById("go").onclick = () => {
       if (!W.rFrom || !W.rTo) { W.error = missingEndsMsg(); uiev(W.typed?.rf?.trim() || W.typed?.rt?.trim() ? "s_nopick" : "s_missing"); render(); document.querySelector(".err, .error")?.scrollIntoView({ block: "center" }); return; }
+      if (sameEnds()) { W.error = SAME_ENDS; render(); document.querySelector(".err, .error")?.scrollIntoView({ block: "center" }); return; }
       if (W.regIntent && W.reg?.kind === "win") return saveWindowRoutine();
       if (W.regIntent && W.reg?.kind === "week") return saveWeekRoutine();     // Wochenplan: Verbindung wird je Tag gesucht   // Zeitfenster: keine einzelne Verbindung nötig
       if (W.quick) W.when = keepWhen();
@@ -4937,11 +4951,17 @@ async function shareLive(t, btn) {
   } catch (e) { alert(`Teilen ging nicht\n\n${e.message}`); }
   finally { if (btn) btn.disabled = false; }
 }
+// Aktuelle Lage für „Verbindung zum Übernehmen“ – die Zeilen darüber nennen die Planzeiten (Testrunde 23.12., Wilfried)
+function shareLate(t) {
+  const a = t.legs[0].dep, z = t.legs[t.legs.length - 1].arr, d = x => Math.round((Date.parse(x.rt || x.plan) - Date.parse(x.plan)) / MIN), gone = t.legs.find(l => l.dep.cancelled || l.arr.cancelled);
+  if (gone) return `Achtung: ${gone.label} fällt laut Live-Daten aus (Stand ${hm(new Date().toISOString())}).`;
+  return d(a) < 3 && d(z) < 3 ? "" : `Aktuell (Stand ${hm(new Date().toISOString())}): ab ${hm(a.rt || a.plan)}${d(a) >= 1 ? ` (+${d(a)} Min.)` : ""}, an ${hm(z.rt || z.plan)}${d(z) >= 1 ? ` (+${d(z)} Min.)` : ""}`;
+}
 async function shareConn(t, btn) {
   if (btn) btn.disabled = true;
   try {
     const { url } = await api(`/api/trips/${t.id}/share`, { method: "POST" });
-    const L = tripLines(t.legs), text = `${L.head}\n${L.when}\n${t.legs.map(legLine).join("\n")}\n\nIn Umstiegsheld übernehmen und überwachen lassen:`;
+    const L = tripLines(t.legs), now = shareLate(t), text = `${L.head}\n${L.when}\n${t.legs.map(legLine).join("\n")}${now ? `\n${now}` : ""}\n\nIn Umstiegsheld übernehmen und überwachen lassen:`;
     await sendText(L.head, text, url);
   } catch (e) { alert(`Teilen ging nicht\n\n${e.message}`); }
   finally { if (btn) btn.disabled = false; }

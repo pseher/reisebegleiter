@@ -483,6 +483,7 @@ async function api(req, env, url) {
   }
 
   // Geteilte Verbindung abrufen – ohne Konto, damit auch neue Nutzer sie sehen können
+  if (/^\/api\/shared\//.test(p) && !/^\/api\/shared\/[A-Za-z0-9_-]{8,16}$/.test(p)) return fail(404, "Diesen Link gibt es nicht (mehr).");   // unvollständig kopiert
   const mg = /^\/api\/shared\/([A-Za-z0-9_-]{8,16})$/.exec(p);
   if (mg && method === "GET") {
     const sh = await db.get(env, "rb_shares", mg[1]).catch(() => null);
