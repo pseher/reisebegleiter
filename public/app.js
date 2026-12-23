@@ -4776,7 +4776,9 @@ async function enablePush(quiet = false) {
   if ((Notification.permission === "granted" ? "granted" : await askPerm()) !== "granted") throw new Error("Ohne Erlaubnis kann ich dich unterwegs nicht benachrichtigen.");
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(cfg.vapid) });
+  // Morgentest 23.12.: rohe englische Browsermeldung („Registration failed - permission denied“) nicht zeigen
+  if (!sub) try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(cfg.vapid) }); }
+    catch { throw new Error("Dein Browser lässt gerade keine Mitteilungen zu. Prüf in den Einstellungen des Browsers, ob Mitteilungen für umstiegsheld.de erlaubt sind, und versuch es dann noch einmal."); }
   await api("/api/push", { method: "POST", body: sub.toJSON() });
   localStorage.setItem("rb_push", "1"); funnel("push");
   if (!quiet) await api("/api/push/test", { method: "POST" }).catch(() => {});
