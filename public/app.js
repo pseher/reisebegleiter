@@ -1142,9 +1142,9 @@ function routineRow(r) {
   const state = r.paused ? `<span class="badge">pausiert</span>` : nx ? `nächste: <b>${esc(nextTxt)}</b>` : "keine Fahrt in den nächsten 3 Wochen";
   const off = !r.paused && r.todayOff && r.todayOff !== "kein Fahrtag" ? ` · heute nicht (${esc(r.todayOff)})` : "";
   const t0 = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
-  return `<div class="rrow ${open ? "open" : ""}" id="r-${r.id}"><button class="rhead" data-ropen="${r.id}" aria-expanded="${open}">
+  return `<div class="rrow ${open ? "open" : ""}" id="r-${r.id}"><div class="rhead-row"><button class="rhead" data-ropen="${r.id}" aria-expanded="${open}">
       <span class="tr-main"><b>${ic("repeat", "i-in")} ${esc(r.name)}</b><span class="small muted">${r.week ? "" : `${daysText(r.days)} · `}${esc(tm)} · ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))}</span>
-      <span class="small">${state}${off}${esc(histShort(r.hist))}</span></span>${chevI(open)}</button>
+      <span class="small">${state}${off}${esc(histShort(r.hist))}</span></span>${chevI(open)}</button><button class="rshare" data-rshare="${r.id}" aria-label="„${esc(r.name)}“ teilen" title="Teilen">${ic("share")}</button></div>
     ${open ? `<div class="rbody">
       ${histBlock(r)}
       ${nx && !r.paused ? `<p class="small explain">Am Fahrtag lege ich die Fahrt ${leadTxt(r)} vorher selbst an – du musst nichts tun. ${Date.parse(nx.at) - leadMs(r) <= Date.now() ? `Die Fahrt ${esc(nextTxt)} ist schon angelegt, du findest sie auf der Startseite.` : `Nächste: ${esc(nextTxt)}, Überwachung ab ${hm(new Date(Date.parse(nx.at) - leadMs(r)).toISOString())}.`}${r.win ? " Im Zeitfenster schlage ich dir die passenden Fahrten vor; die erste nehme ich, wenn du nichts wählst." : ""}${r.week ? " Die passende Verbindung suche ich an jedem Tag neu." : ""}</p>` : ""}
@@ -1160,7 +1160,7 @@ function routineRow(r) {
       <button class="btn sec mini" data-rrange="${r.id}" style="margin:6px 0 0">Diese Tage aussetzen</button>
       ${r.skip.length ? `<p class="small" style="margin:6px 0 0">Ausgesetzt: ${skipChips(r)}</p>` : ""}
       <button class="btn sec" data-rchange="${r.id}" style="margin:14px 0 8px">${r.week ? "Wochenplan oder Strecke ändern" : "Zeit oder Strecke ändern"}</button>
-      <div class="acts-row"><button class="btn sec mini act2" data-rshare="${r.id}">${ic("share")}Teilen</button><span class="sp"></span>${moreBtn(`r:${r.id}`, [{ attr: `data-rname="${r.id}"`, icon: "edit", label: "Umbenennen" }, { attr: `data-rpause="${r.id}"`, icon: r.paused ? "refresh" : "clock", label: r.paused ? "Wieder überwachen" : "Pausieren" }, { attr: `data-rdel="${r.id}"`, icon: "trash", label: "Löschen", danger: true }])}</div>
+      <div class="acts-row"><span class="sp"></span>${moreBtn(`r:${r.id}`, [{ attr: `data-rname="${r.id}"`, icon: "edit", label: "Umbenennen" }, { attr: `data-rpause="${r.id}"`, icon: r.paused ? "refresh" : "clock", label: r.paused ? "Wieder überwachen" : "Pausieren" }, { attr: `data-rdel="${r.id}"`, icon: "trash", label: "Löschen", danger: true }])}</div>
       </div>` : ""}</div>`;
 }
 // Ausgesetzte Tage: aufeinanderfolgende Tage als Zeitraum zusammenfassen
@@ -2367,11 +2367,9 @@ function renderTrip(t, many) {
       <div class="row cmp-act"><button class="btn" data-undo="${t.id}" data-first="1" data-back="1">Zurück zum alten Weg</button></div></section>` : ""}
     ${AN ? AN_REC : t.follow === true || SK ? "" : (() => { const r = recNow(t); return r ? recCard(t, r) : nextCard(t.next, t); })()}
     ${!AN && !SK && t.follow !== true && t.next?.kind === "lost" ? (b => (b ? `<section class="card">${b}</section>` : ""))(comingBox(t)) : ""}
-    ${pushOffBox(t)}
+    ${oneCard(t, !!AN, !!SK)}
     ${SK ? "" : himCard(t)}
     ${fbTripCard(t)}
-    ${!AN && !SK ? regoCard(t) : ""}
-    ${!AN && t.phase === "before" && !["RISK", "LOST"].includes(t.status) ? retCard(RET?.tripId === t.id) : ""}
     ${t.follow === true || SK || (AN && !pbBusy) ? "" : optionsBlock(t)}
     ${SK && STUCK_ORIG !== t.id ? "" : `<h3 class="sec-h">${SK ? "Ursprüngliche Fahrt" : "Fahrtverlauf"}</h3><div class="card flat chain-card">${timeline(t)}</div>`}
     <p class="foot">${fresh ? `Zuletzt geprüft ${hm(fresh)}` : "Noch nicht geprüft"}${noLive ? " · nur Fahrplan" : ""}</p>
@@ -3039,6 +3037,7 @@ function bindCommon() {
   });
   const p = document.getElementById("pushOn");
   if (p) p.onclick = () => enablePush().then(render).catch(e => alert(e.message));
+  $app.querySelector("[data-pushlater]")?.addEventListener("click", e => { PUSH_LATER.add(e.currentTarget.dataset.pushlater); render(); });
   $app.querySelectorAll("[data-pushfix]").forEach(b => b.onclick = () => b.dataset.pushfix === "blocked"
     ? alert(`Mitteilungen sind blockiert\n\nSo schaltest du sie ein: ${unblockHow()}`)
     : enablePush().then(() => { flash = "Warnungen sind an – ich melde mich, wenn etwas nicht klappt."; render(); }).catch(e => alert(e.message)));
@@ -4633,8 +4632,8 @@ async function saveTrip(ticket) {
     const n = (W.multi || [W.legs]).length;
     const tell = pushState() === "on" || W.pushAsk ? "Ich melde mich, wenn du etwas tun solltest." : !pushHere() ? "Öffne Umstiegsheld unterwegs ab und zu – hier siehst du jede Änderung." : "Hier in der App siehst du jede Änderung – mit Mitteilungen auch unterwegs.";
     flash = twin && n <= 1 ? "Diese Fahrt überwachst du schon – ich habe sie nicht doppelt angelegt." : n > 1 ? `${n} Fahrten angelegt. ${tell}` : `Fahrt angelegt. ${tell}`;
-    const optOut = W.pushNo, lg = W.legs || [];
-    if (n === 1 && newId && !twin && lg.length && !W.isReturn && !(ROUTINES || []).length && !later("rego")) REGO = newId;
+    const optOut = W.pushNo, lg = W.legs || [], askedRep = !!repeatBlock();   // „Öfter so fahren?“ stand schon bei „Passt das so?“ – nicht noch einmal fragen
+    if (n === 1 && !askedRep && newId && !twin && lg.length && !W.isReturn && !(ROUTINES || []).length && !later("rego")) REGO = newId;
     if (n === 1 && lg.length && !W.retNo && !W.quick) offerReturn({ tripId: newId, from: W.rFrom || placeOfStop(lg[0].from), to: W.rTo || placeOfStop(lg[lg.length - 1].to), after: Date.parse(lg[lg.length - 1].to.plan) });
     W = null; await loadTrips().catch(() => {}); openId = n > 1 ? null : newId; go("home"); if (!optOut) askPushSoon();
   } catch (e) { if (!W) return; W.busy = null; W.saving = false; W.error = e.message; render(); if (!$app.querySelector(".err")) alert(`Das hat nicht geklappt\n\n${e.message}`); }
@@ -4659,7 +4658,7 @@ async function askPush() {
   const notNow = () => { try { localStorage.setItem("rb_later_pushask", String(Date.now() + LATER_MS)); } catch {} };
   if (ps === "off") {
     const ok = await ask("Soll ich dir Bescheid geben?\n\nFällt etwas aus, verspätet sich oder wird ein Umstieg knapp, schicke ich dir eine Mitteilung aufs Handy. Du kannst das jederzeit wieder ausschalten.", { ok: "Ja, gern", cancel: "Jetzt nicht" });
-    if (!ok) { funnel("push_skip"); notNow(); try { const n = +(localStorage.getItem("rb_pushask_no") || 0) + 1; localStorage.setItem("rb_pushask_no", String(n)); if (n >= 2) localStorage.setItem("rb_later_pushask", String(Date.now() + 3650 * 864e5)); } catch {} return; }   // zweimal nein → nicht mehr fragen (Schalter bleibt in der Fahrt und in den Einstellungen)
+    if (!ok) { funnel("push_skip"); notNow(); try { const n = +(localStorage.getItem("rb_pushask_no") || 0) + 1; localStorage.setItem("rb_pushask_no", String(n)); if (n >= 2) localStorage.setItem("rb_later_pushask", String(Date.now() + 3650 * 864e5)); } catch {} if (view === "home") render(); return; }   // zweimal nein → nicht mehr fragen (Schalter bleibt in der Fahrt und in den Einstellungen)
     try { await enablePush(); flash = "Mitteilungen sind an – ich melde mich, wenn etwas nicht klappt."; } catch (e) { notNow(); alert(`Mitteilungen gehen gerade nicht\n\n${e.message}`); }
     return render();
   }
@@ -4734,11 +4733,21 @@ function infoDlg(title, html) {
 }
 const askPushSoon = () => setTimeout(() => askPush().catch(() => {}), 700);
 // Auf einer laufenden oder bald startenden Fahrt: deutlich sagen, wenn Warnungen aufs Handy aus sind – mit einem Knopf zum Einschalten
-function pushOffBox(t) {
+// Nach dem Anlegen nur eine Karte auf einmal (Testrunde 23.12., Charlotte): erst Mitteilungen, dann „Fährst du das öfter?“ bzw. Rückfahrt.
+// Sind die Fragen beantwortet, bleibt nur der Hinweis stehen, dass Warnungen aus sind.
+const PUSH_LATER = new Set();
+function oneCard(t, an, sk) {
+  const rego = !an && !sk && REGO === t.id && !t.routine && !t.follow && t.phase === "before";
+  const ret = !an && t.phase === "before" && !["RISK", "LOST"].includes(t.status) && RET?.tripId === t.id;
+  const seen = PUSH_LATER.has(t.id) || (pushState() === "off" && later("pushask"));   // im Fenster schon „Jetzt nicht“ getippt
+  const push = (rego || ret) && seen ? "" : pushOffBox(t, rego || ret);
+  return push || (rego ? regoCard(t) : ret ? retCard(true) : "");
+}
+function pushOffBox(t, more = false) {
   if (!t || t.phase === "done" || t.follow === true || !pushHere() || !("Notification" in window)) return "";
   const ps = pushState(); if (ps === "on") return "";
   return `<div class="banner warnbox small row push-off" style="align-items:center;gap:10px"><span style="flex:1 1 12em">🔕 <b>Warnungen aufs Handy sind aus.</b> Klappt etwas nicht, erfährst du es nur, wenn du die App öffnest.</span>
-    <button class="btn mini" data-pushfix="${ps}">${ps === "blocked" ? "So einschalten" : "Einschalten"}</button></div>`;
+    <button class="btn mini" data-pushfix="${ps}">${ps === "blocked" ? "So einschalten" : "Einschalten"}</button>${more ? `<button class="link small push-later" data-pushlater="${t.id}">Später</button>` : ""}</div>`;
 }
 // Browser nach der Erlaubnis fragen – und anonym zählen, was dabei herauskommt (abgelehnt / ohne Antwort, z. B. nur „leise“ Glocke in Chrome)
 function askPerm() {

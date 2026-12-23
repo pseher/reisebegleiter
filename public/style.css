@@ -1250,3 +1250,7 @@ body.kb-open main { padding-bottom: 60vh; }
 .cl-dur { white-space: nowrap; align-self: center; }
 .chg-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; } .chg-row:empty { display: none; }
 .chg-row .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 8px 12px; font-size: 0.9375rem; white-space: nowrap; }
+/* Fahrtansicht: „Später“ in der Mitteilungs-Karte; Teilen direkt an der regelmäßigen Fahrt */
+.push-off { flex-wrap: wrap; } .push-later { flex: 0 0 auto; min-height: 40px; padding: 0 6px; }
+.rshare { flex: 0 0 52px; background: none; border: 0; border-left: 1px solid var(--line); color: var(--accent); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.rshare .ic { width: 22px; height: 22px; }
