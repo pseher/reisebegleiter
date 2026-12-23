@@ -254,24 +254,26 @@ page("/ratgeber/alternative-verbindung-verspaetung", "Alternative Zugverbindung 
 
 page("/ratgeber/umsteigen-berlin-hbf", "Umsteigen in Berlin Hbf: Wie viel Zeit brauche ich?",
  "Umsteigen in Berlin Hauptbahnhof: Welche Gleise oben und tief liegen, wie viele Minuten du einplanen solltest – auch mit Koffer – und was bei Verspätung hilft.", f'''    <h1>Umsteigen in Berlin Hbf: Wie viel Zeit brauche ich?</h1>
-    <p class="lead">Kurz gesagt: 5 bis 10 Minuten, wenn beide Züge auf derselben Ebene halten. Für den Wechsel zwischen oben und tief plan besser 20 Minuten ein.</p>
+    <p class="lead">Kurz gesagt: 5 bis 15 Minuten, wenn beide Züge auf derselben Ebene halten. Für den Wechsel zwischen oben und tief plan besser 20 Minuten ein.</p>
     <h2>Oben oder tief? Das entscheidet alles</h2>
     <p>In Berlin Hauptbahnhof kreuzen sich zwei Strecken übereinander. Dazwischen liegen mehrere Ebenen mit Geschäften, Treppen, Rolltreppen und Aufzügen.</p>
     <ul>
       <li><b>Oben:</b> Gleise 11 bis 14 für Fern- und Regionalzüge in Ost-West-Richtung, Gleise 15 und 16 für die S-Bahn auf der Stadtbahn.</li>
       <li><b>Tief:</b> Gleise 1 bis 8 für Fern- und Regionalzüge in Nord-Süd-Richtung. In der Auskunft steht dann oft „Berlin Hbf (tief)“.</li>
+      <li><b>S15:</b> Die S-Bahn-Linie S15 hält seit Juni 2026 an einem eigenen Behelfsbahnsteig (Gleis 22), direkt neben der U5. Er ist über eine Brücke (Passerelle) mit dem übrigen Bahnhof verbunden, ein Aufzug führt hinauf.</li>
     </ul>
-    <p>Schau also vor der Fahrt auf beide Gleisnummern: Sind beide einstellig oder beide zweistellig, bleibst du auf einer Ebene.</p>
+    <p>Schau also vor der Fahrt auf beide Gleisnummern: Gleise 1 bis 8 liegen tief, Gleise 11 bis 16 oben. Liegen beide in derselben Gruppe, bleibst du auf einer Ebene.</p>
     <h2>So viel Zeit solltest du einplanen</h2>
     <ul>
-      <li><b>Gleiche Ebene, anderes Gleis:</b> Die Bahn nennt für benachbarte Gleise etwa 5 bis 10 Minuten.</li>
+      <li><b>Tief, benachbarte Gleise</b> (z. B. 3 und 4): Die Bahn nennt meist 5 bis 10 Minuten, bei weiter auseinanderliegenden Gleisen (z. B. 8 und 5) je nach Andrang 10 bis 15 Minuten.</li>
+      <li><b>Oben, anderer Bahnsteig:</b> Die Bahn nennt 10 bis 15 Minuten.</li>
       <li><b>Oben ↔ tief:</b> Die Bahn empfiehlt mindestens 20 Minuten.</li>
-      <li><b>S-Bahn ↔ Fernzug oben:</b> gleiche Ebene, aber ein anderer Bahnsteig. Du gehst also eine Ebene hinunter und wieder hinauf.</li>
+      <li><b>S-Bahn ↔ Fernzug oben:</b> gleiche Ebene, aber ein anderer Bahnsteig. Du gehst also eine Ebene hinunter und wieder hinauf – rechne mit 10 bis 15 Minuten.</li>
       <li><b>S-Bahn (Gleis 15/16) ↔ Fernzug tief:</b> Das ist der lange Weg, rechne wie bei oben ↔ tief.</li>
     </ul>
     <h2>Mit Koffer, Kinderwagen oder Rollstuhl</h2>
     <ol>
-      <li>Rechne mit dem Aufzug und mit Wartezeit davor. Ob die Aufzüge laufen, zeigt die <a href="https://www.bahnhof.de/berlin-hauptbahnhof/aufzuege" rel="noopener">Bahnhofsseite der Bahn</a>.</li>
+      <li>Rechne mit dem Aufzug und mit Wartezeit davor. Die Aufzüge stehen jeweils in der Mitte der Bahnsteige. Ob sie laufen, zeigt die <a href="https://www.bahnhof.de/berlin-hauptbahnhof/aufzuege" rel="noopener">Bahnhofsseite der Bahn</a>.</li>
       <li>Nimm bei der Suche lieber eine Verbindung mit mehr Puffer, vor allem wenn danach lange nichts fährt.</li>
       <li>Brauchst du Hilfe beim Umsteigen, melde sie vorab bei der Mobilitätsservice-Zentrale der Bahn an.</li>
     </ol>
@@ -283,7 +285,7 @@ page("/ratgeber/umsteigen-berlin-hbf", "Umsteigen in Berlin Hbf: Wie viel Zeit b
       <li>Prüf, ob dein Anschluss selbst verspätet ist.</li>
       <li>Leg dir einen Plan B zurecht. Mit einem Sparpreis kann die <a href="/ratgeber/zugbindung-aufgehoben">Zugbindung aufgehoben</a> sein, wenn du den Anschluss wegen einer Verspätung verpasst.</li>
     </ul>
-    <p class="stand">Stand: Dezember 2026, Angaben ohne Gewähr. Gleise und Zeiten nach <a href="https://www.bahnhof.de/berlin-hauptbahnhof/umsteigen-berlin-hbf" rel="noopener">bahnhof.de</a> und <a href="https://de.wikivoyage.org/wiki/Berlin_Hauptbahnhof" rel="noopener">Wikivoyage</a>. Bei Bauarbeiten kann es Abweichungen geben.</p>
+    <p class="stand">Stand: Dezember 2026, Angaben ohne Gewähr. Gleise und Zeiten nach <a href="https://www.bahnhof.de/berlin-hauptbahnhof/umsteigen-berlin-hbf" rel="noopener">bahnhof.de</a>, S15 nach <a href="https://www.vbb.de/news/neue-s-bahn-linie-s15-startet-am-15-juni-2026/" rel="noopener">VBB</a>, dazu <a href="https://de.wikivoyage.org/wiki/Berlin_Hauptbahnhof" rel="noopener">Wikivoyage</a>. Bei Bauarbeiten kann es Abweichungen geben.</p>
     <h2>So hilft Umstiegsheld</h2>
     <p>Trag deine Fahrt ein, und Umstiegsheld behält den Umstieg in Berlin im Auge: mit Gleisen, Verspätungen und einer Mitteilung, wenn es eng wird – samt Plan B.</p>
 {cta("Umstieg in Berlin überwachen lassen")}''', date="2026-12-23")
