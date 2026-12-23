@@ -882,6 +882,35 @@ function flixNote() {
   return `<div class="banner info small"><b>Mit Flixtrain ginge es besser:</b> ab ${hm(L[0].from.plan)}, an ${hm(L[L.length - 1].to.plan)} – ${esc(h.why)}. Flixtrain ist ein eigenes Unternehmen: DB-Tickets (auch Sparpreis, Deutschlandticket) gelten dort nicht.
     <div style="margin-top:8px"><button class="btn sec mini" id="flixOn">Flixtrain-Verbindungen zeigen</button></div></div>`;
 }
+// Ticketfrage – überall dieselben Antworten in derselben Reihenfolge; „Weiß ich nicht“ steht oben, damit man ohne Scrollen weiterkommt (Testrunde 23.12.)
+const TICKETS = [["flex", "Weiß ich nicht", "Kein Problem – dann gibt es keine Hinweise zur Zugbindung."],
+  ["spar", "Sparpreis / Super Sparpreis", "Mit Zugbindung – ich sage dir, wann sie voraussichtlich aufgehoben ist."],
+  ["flex", "Flexpreis", "Freie Zugwahl auf der Strecke."], ["dticket", "Deutschlandticket", "Auch Schüler- oder Jobticket. Gilt nur im Nahverkehr."], ["bc100", "BahnCard 100", "Freie Zugwahl."]];
+// Deutschlandticket + Fernzug: ehrlich warnen (im ICE/IC gilt es nicht)
+async function dticketOk(ticket, legs) {
+  const fv = legs.filter(isFVc).map(l => l.label);
+  return ticket !== "dticket" || !fv.length || (await ask(`Deutschlandticket gilt nicht im ${fv[0]}\n\nIm Fernverkehr (${[...new Set(fv)].join(", ")}) brauchst du ein anderes Ticket.`, { ok: "Anderes Ticket wählen", alt: "Trotzdem so überwachen", cancel: null })) === "alt";
+}
+// Geteilte Fahrt übernehmen: jeder hat sein eigenes Ticket. Gefragt wird nur bei Fernzügen der Bahn (nur dort gibt es Zugbindung); Schließen = weiß nicht
+async function askTicket(legs) {
+  if (!legs.some(isDBFV)) return "flex";
+  for (;;) {
+    const k = await new Promise(res => {
+      const w = document.createElement("div"), opened = Date.now(); w.className = "dlg-wrap";
+      w.innerHTML = `<div class="dlg dlg-tickets" role="dialog" aria-modal="true" aria-labelledby="tkT"><h2 id="tkT">Welches Ticket hast du?</h2>
+        <p>Mit Sparpreis oder Gruppenticket darfst du oft nur in den gebuchten Zug. Dann sage ich dir, wann du ausnahmsweise einen anderen nehmen darfst.</p>
+        <ul class="list">${TICKETS.map(([t, n, d]) => `<li><button data-tk0="${t}"><b>${n}</b><br><span class="small muted">${d}</span></button></li>`).join("")}</ul></div>`;
+      const done = v => { w.remove(); document.removeEventListener("keydown", key, true); removeEventListener("popstate", pop); res(v); };
+      const pop = () => done("flex"), key = e => {
+        if (e.key === "Escape") { e.preventDefault(); done("flex"); }
+        else if (e.key === "Tab") { const f = [...w.querySelectorAll("button")], i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus(); } };
+      w.addEventListener("click", e => { if (Date.now() - opened < 300) return; const b = e.target.closest("[data-tk0]"); if (b) done(b.dataset.tk0); else if (e.target === w) done("flex"); });
+      document.addEventListener("keydown", key, true); addEventListener("popstate", pop, { once: true });
+      document.body.appendChild(w); w.querySelector("button").focus();
+    });
+    if (await dticketOk(k, legs)) return k;
+  }
+}
 function toTicket() {
   const all = (W.multi || [W.legs]).flat();
   if (W.quick || !all.some(isDBFV)) return saveTrip(W.regIntent && REGIONAL ? "dticket" : W.oldTicket || "flex");
@@ -4265,18 +4294,9 @@ function renderWizard() {
   }
 
   else if (W.step === "ticket") {
-    const O = { spar: ["spar", "Sparpreis / Super Sparpreis", "Mit Zugbindung – ich sage dir, wann sie voraussichtlich aufgehoben ist."],
-      flex: ["flex", "Flexpreis", "Freie Zugwahl auf der Strecke."], dticket: ["dticket", "Deutschlandticket", "Auch Schüler- oder Jobticket. Gilt nur im Nahverkehr."], bc100: ["bc100", "BahnCard 100", "Freie Zugwahl."],
-      none: ["flex", "Weiß ich nicht", "Kein Problem – dann gibt es keine Hinweise zur Zugbindung."] };
-    // überall dieselbe Reihenfolge
-    const opts = ["spar", "flex", "dticket", "bc100", "none"].map(k => O[k]);
     $app.innerHTML = `<p class="steps">Fast fertig</p><h1>Welches Ticket hast du – oder willst du kaufen?</h1><p class="muted small">Mit Sparpreis darfst du nur in den gebuchten Zug – ich sage dir, wann du ausnahmsweise einen anderen nehmen darfst. Hier wird nichts gekauft; den Knopf „Ticket kaufen“ zur Bahn findest du danach in der Fahrt.</p>
-      ${err}<ul class="list">${opts.map(([k, t, d]) => `<li><button data-t="${k}"><b>${t}</b>${W.ticketGuess === k && t !== "Weiß ich nicht" ? ` <span class="chip-t">erkannt</span>` : ""}<br><span class="small muted">${d}</span></button></li>`).join("")}</ul>${back}`;
-    $app.querySelectorAll("[data-t]").forEach(b => b.onclick = async () => {
-      // Deutschlandticket + Fernzug: ehrlich warnen (im ICE/IC gilt es nicht)
-      const fv = W.legs.filter(isFVc).map(l => l.label);
-      if (b.dataset.t === "dticket" && fv.length && (await ask(`Deutschlandticket gilt nicht im ${fv[0]}\n\nIm Fernverkehr (${[...new Set(fv)].join(", ")}) brauchst du ein anderes Ticket.`, { ok: "Anderes Ticket wählen", alt: "Trotzdem so überwachen", cancel: null })) !== "alt") return;
-      saveTrip(b.dataset.t); });
+      ${err}<ul class="list">${TICKETS.map(([k, t, d]) => `<li><button data-t="${k}"><b>${t}</b>${W.ticketGuess === k && t !== "Weiß ich nicht" ? ` <span class="chip-t">erkannt</span>` : ""}<br><span class="small muted">${d}</span></button></li>`).join("")}</ul>${back}`;
+    $app.querySelectorAll("[data-t]").forEach(b => b.onclick = async () => { if (await dticketOk(b.dataset.t, W.legs)) saveTrip(b.dataset.t); });
   }
 
   const bk = document.getElementById("wBack");
@@ -4989,8 +5009,9 @@ async function takeSharedTrip(code) {
   const L = tripLines(sh.legs);
   const yes = await ask(`Verbindung übernehmen?\n\n${L.head}\n${L.when}\n\n${sh.legs.map(legLine).join("\n")}\n\nJemand hat dir diese Verbindung geschickt. Ich überwache sie dann auch für dich und melde mich, wenn etwas nicht klappt.`, { ok: "Bei mir überwachen", cancel: "Nein danke" });
   if (!yes) return;
+  const ticket = await askTicket(sh.legs);
   try {
-    const r = await api("/api/trips", { method: "POST", body: { legs: sh.legs.map(l => ({ ...l, minT: MINT })), ticket: "flex", src: "share" } });
+    const r = await api("/api/trips", { method: "POST", body: { legs: sh.legs.map(l => ({ ...l, minT: MINT })), ticket, src: "share" } });
     flash = r.existed ? "Diese Verbindung überwachst du schon." : "Übernommen – ich überwache die Verbindung jetzt für dich.";
     await loadTrips(); openId = r.id; sheetId = null; go("home"); askPushSoon();
   } catch (e) { alert(/schon überwacht/.test(e.message) ? `Schon vorhanden\n\n${e.message}` : `Übernehmen ging nicht\n\n${e.message}`); }

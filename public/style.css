@@ -1242,3 +1242,7 @@ body.kb-open main { padding-bottom: 60vh; }
 .hdot.h-spaet { background: var(--watch); }
 .hdot.h-knapp { background: var(--risk); }
 .hdot.h-weg { background: var(--lost); }
+
+/* ---- Testrunde 23.12. ---- */
+.dlg-tickets { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.dlg-tickets .list { margin: 0; border: 1px solid var(--line); border-radius: 12px; }
