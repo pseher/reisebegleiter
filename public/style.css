@@ -1164,6 +1164,8 @@ li[data-late] { border-left: 4px solid #d98a00; }
 .tiles4.tiles-sm .tile b { font-size: .95rem; }
 .inst-line { margin: 12px 2px 4px; }
 .trust-line { margin: 4px 2px 10px; }
+/* Bis die App geladen ist: Platz freihalten, sonst springt die Fußzeile */
+#app:has(> noscript) { min-height: 100vh; }
 .inst-line .link, .inapp-line .link { display: inline; padding: 0; min-height: 0; vertical-align: baseline; line-height: inherit; }
 .inst-line, .inapp-line { line-height: 1.45; }
 .btn.quiet.join-sm { font-size: .85rem; color: var(--muted); font-weight: 500; }
