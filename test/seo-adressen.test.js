@@ -53,3 +53,21 @@ test("Startseite: ausführliche Beschreibung für Crawler nur im noscript-Block"
   assert.match(ns, /href="\/info"/);
   assert.equal((s.match(/<noscript>/g) || []).length, 1);
 });
+
+test("Ratgeber: jeder Artikel hat 5 Links unter „Mehr im Ratgeber“, wird von anderen Artikeln verlinkt und steht in Übersicht, Sitemap und llms.txt", () => {
+  const arts = pages.filter(f => f.startsWith("ratgeber/") && !f.endsWith("index.html")).map(f => "/" + f.replace(/\.html$/, "")), incoming = {};
+  for (const a of arts) {
+    const more = read(fileFor(a)).split("<h2>Mehr im Ratgeber</h2>")[1] || "", links = [...more.matchAll(/href="(\/ratgeber\/[^"]+)"/g)].map(m => m[1]);
+    assert.equal(new Set(links).size, 5, a);
+    for (const l of links) { assert.notEqual(l, a); assert.ok(arts.includes(l), l); (incoming[l] ||= []).push(a); }
+    for (const f of ["ratgeber/index.html", "sitemap.xml", "llms.txt"]) assert.ok(read(f).includes(a), `${a} fehlt in ${f}`);
+  }
+  for (const a of arts) assert.ok(incoming[a]?.length, `kein Artikel verlinkt ${a}`);
+});
+
+test("Startseite bleibt schlank: kein zusätzlicher sichtbarer Abschnitt, nur Platzhalter gegen den Layout-Sprung", () => {
+  assert.doesNotMatch(read("app.js"), /freshAbout|about-home/);
+  const css = read("style.css");
+  assert.doesNotMatch(css, /\.about-home/);
+  assert.match(css, /#app:has\(> noscript\) \{ min-height: 100vh; \}/);
+});
