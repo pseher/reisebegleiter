@@ -198,6 +198,8 @@ const cleanLeg = l => ({ jid: l.jid, ...(l.tid ? { tid: String(l.tid).slice(0, 2
   to: { eva: String(l.to.eva || ""), name: l.to.name.slice(0, 80), plan: l.to.plan, platform: String(l.to.platform || "").slice(0, 8), ...coord(l.to), ...sid(l.to), ...(l.to.estimated ? { estimated: true } : {}), ...(l.to.abroad ? { abroad: true } : {}) }, ...(l.must ? { must: true } : {}), ...(l.walkTo?.name ? { walkTo: doorOf(l.walkTo) } : {}), ...(l.walkFrom?.name ? { walkFrom: doorOf(l.walkFrom) } : {}) });
 // Tür-zu-Tür-Fußweg: Name, Koordinate (für „Weg zeigen“), Minuten
 const doorOf = d => ({ name: String(d.name).slice(0, 80), ...geo(d), ...(+d.min > 0 ? { min: Math.min(60, Math.round(+d.min)) } : {}), ...(+d.m > 0 ? { m: Math.min(20000, Math.round(+d.m)) } : {}) });
+// Teilen-Links sind ohne Konto lesbar: Fußweg-Enden (dein Standort, deine Adresse) bleiben draußen – nur Züge/Busse, Halte, Zeiten, Gleise
+const noDoors = ({ walkFrom, walkTo, ...l }) => l;
 
 // Prüfung neuer Teilstrecken (Anlegen und Ändern)
 function tidyLegs(legs) {
@@ -797,7 +799,7 @@ async function api(req, env, url) {
     let id = t.state?.share?.sig === sig ? t.state.share.id : null;
     if (!id || !(await db.get(env, "rb_shares", id).catch(() => null))) {
       id = b64u(crypto.getRandomValues(new Uint8Array(8)));
-      const legs = t.legs.map(l => { const c = cleanLeg(l); delete c.minT; return c; });
+      const legs = t.legs.map(l => { const c = noDoors(cleanLeg(l)); delete c.minT; return c; });
       await db.insert(env, "rb_shares", { id, legs, ends_at: t.legs[t.legs.length - 1].to.plan });
       t.state = { ...(t.state || {}), share: { id, sig } };
       await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() });
@@ -1388,7 +1390,7 @@ async function api(req, env, url) {
     const r = await db.get(env, "rb_routines", mrs[1]);
     if (!r || r.account_id !== dev.account_id) return fail(404, "Regelmäßige Fahrt nicht gefunden");
     const id = b64u(crypto.getRandomValues(new Uint8Array(8)));
-    const tpl = r.tpl.map(({ jid, tid, ...l }) => ({ ...l, jid: "" }));
+    const tpl = r.tpl.map(({ jid, tid, ...l }) => ({ ...noDoors(l), jid: "" }));
     await db.insert(env, "rb_shares", { id, legs: tpl, ends_at: new Date(Date.now() + 60 * 864e5).toISOString(),
       routine: { days: r.days, dep: r.dep, week: r.week || null, win_from: r.win_from || null, win_to: r.win_to || null, holidays: r.holidays !== false, ticket: r.ticket, min_t: r.min_t || 0 } });
     count("sh_new_r");
