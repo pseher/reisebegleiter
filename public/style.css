@@ -1257,3 +1257,6 @@ body.kb-open main { padding-bottom: 60vh; }
 /* Blockierte Mitteilungen: Bild und drei Schritte */
 .ub-pic { display: block; width: 100%; max-width: 280px; height: auto; margin: 8px auto 4px; }
 .ub-steps { margin: 6px 0 0; padding-left: 24px; font-size: 1rem; line-height: 1.45; } .ub-steps li { margin: 8px 0; padding-left: 4px; } .ub-steps li::marker { font-weight: 700; color: var(--accent); }
+/* Startseite: kurze Fußzeile, der Rest unter „Mehr“ */
+.foot-more { display: contents; } .foot-more summary { display: inline-block; list-style: none; cursor: pointer; padding: 11px 6px; font-size: 0.875rem; text-decoration: underline; text-underline-offset: 2px; }
+.foot-more summary::-webkit-details-marker { display: none; } .foot-more > div { flex: 1 0 100%; }
