@@ -1535,7 +1535,7 @@ async function api(req, env, url) {
     const acc = raw.length === 16 ? await db.accountByRecover(env, await sha(`rb-rec|${raw}`)) : null;
     if (!acc) { count("rec_fail");
       const replaced = raw.length === 16 && await db.accountByOldRec(env, await sha(`rb-rec|${raw}`)).catch(() => null);
-      return fail(400, replaced ? "Dieser Code wurde ersetzt, als Geräte verbunden wurden. Auf einem verbundenen Gerät unter Einstellungen → „Konto sichern“ einen neuen Code erstellen."
+      return fail(400, replaced ? "Dieser Code wurde ersetzt, als Geräte verbunden wurden. Auf einem verbundenen Gerät unter Einstellungen → „Fahrten sichern“ einen neuen Code erstellen."
         : "Der Code stimmt nicht. Bitte genau so eingeben, wie er gespeichert ist (Groß-/Kleinschreibung egal)."); }
     if (acc.id === dev.account_id) return fail(400, "Dieses Gerät gehört schon zu dem Konto.");
     // Was auf diesem Gerät schon angelegt ist, kommt mit ins zurückgeholte Konto
