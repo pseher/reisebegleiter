@@ -192,7 +192,8 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-go]"
 
 let ROUTINES = [], OFFLINE = null;
 try { ROUTINES = JSON.parse(localStorage.getItem("rb_routines_cache") || "[]") || []; } catch {}   // Anzahl stimmt auch im Funkloch
-const offlineBox = () => (OFFLINE ? `<div class="banner info small"><b>Keine Verbindung.</b> Du siehst den Stand von ${hm(new Date(OFFLINE).toISOString())} Uhr – Zeiten können sich geändert haben.</div>` : "");
+const offlineBox = () => (OFFLINE ? `<div class="banner info small"><b>Keine Verbindung.</b> Du siehst den Stand von ${hm(new Date(OFFLINE).toISOString())} Uhr – Zeiten können sich geändert haben.</div>`
+  : navigator.onLine === false ? `<div class="banner info small"><b>Keine Internetverbindung.</b> Zum Suchen und Anlegen brauche ich Netz.</div>` : "");   // auch ohne gespeicherte Fahrt (Testrunde 23.12., Bastian)
 // Suche dauert länger als die Wartezeit der App: der Server rechnet weiter und speichert das Ergebnis – dann einfach nachladen statt Fehler
 async function searchSlow(id, e) {
   if (!/zu lange/.test(e?.message || "")) return alert(e.message);
@@ -212,8 +213,8 @@ async function loadTrips() {
   }
 }
 // Netz weg/wieder da (Testrunde 21.12., Bastian): sofort zeigen, nicht erst beim nächsten Nachladen
-addEventListener("offline", () => { if (!OFFLINE && trips.length) { OFFLINE = loadedAt || Date.now(); if (view === "home") render(); } });
-addEventListener("online", async () => { if (!OFFLINE) return; await loadTrips().catch(() => {}); if (view === "home") render(); });
+addEventListener("offline", () => { if (!OFFLINE && trips.length) OFFLINE = loadedAt || Date.now(); if (view === "home") render(); });
+addEventListener("online", async () => { if (OFFLINE) await loadTrips().catch(() => {}); if (view === "home") render(); });
 const offStamp = () => `Keine Verbindung · Stand ${hm(new Date(OFFLINE).toISOString())}`;
 function schedule() {
   clearTimeout(timer);
@@ -1677,8 +1678,9 @@ function planBCard(t) {
   const here = farAway(t) ? "" : `<button class="chip here-chip" data-here="${t.id}">${PIN} Ab meinem Standort suchen</button>`;
   if (calm) {
     // Plan ist knapp, aber gerade in Ordnung: ruhig zeigen, dass es Ausweichmöglichkeiten gibt
-    const n = tr.alt.length, good = tr.alt.filter(a => a.watch?.ok && a.watch.live && !a.watch.legs.some(l => l.delay >= 3)).length, liveN = tr.alt.filter(a => a.watch?.live).length, open = openCmp === `calm:${t.id}`;
-    const sum = tr.alt.some(a => a.watch) ? `${n} Ausweichmöglichkeit${n > 1 ? "en" : ""} im Blick – ${!liveN ? "noch ohne Live-Daten" : good === n ? (n > 1 ? "alle pünktlich" : "pünktlich") : `${good} davon pünktlich`}.` : `${n} Ausweichmöglichkeit${n > 1 ? "en" : ""} gefunden. Live prüfe ich sie, sobald es eng wird.`;
+    const shown = cand.map(x => x.a), n = shown.length, good = shown.filter(a => a.watch?.ok && a.watch.live && !a.watch.legs.some(l => l.delay >= 3)).length, liveN = shown.filter(a => a.watch?.live).length, open = openCmp === `calm:${t.id}`;
+    // Gezählt wird, was die Liste auch zeigt (Morgentest 23.12.: „4 gefunden“, nur 2 zu sehen)
+    const sum = !n ? "Ich prüfe weiter und melde mich, wenn es nicht mehr reicht." : shown.some(a => a.watch) ? `${n} Ausweichmöglichkeit${n > 1 ? "en" : ""} im Blick – ${!liveN ? "noch ohne Live-Daten" : good === n ? (n > 1 ? "alle pünktlich" : "pünktlich") : `${good} davon pünktlich`}.` : `${n} Ausweichmöglichkeit${n > 1 ? "en" : ""} gefunden. Live prüfe ich sie, sobald es eng wird.`;
     const nowGap = tr.gap != null && tr.gap !== tr.planGap ? ` – gerade sind es ${tr.gap} Min.` : "";
     return `<section class="card calm"><div class="k">Falls es knapp wird</div><p class="small" style="margin:0">Dein Umstieg in ${esc(cleanStop(tr.at))} ist mit ${tr.planGap} Min. knapp geplant${nowGap}. ${esc(sum)}</p>
       <button class="btn sec mini" data-cmp="calm:${t.id}">${open ? "Möglichkeiten zuklappen" : "Möglichkeiten zeigen"}</button></section>${open ? `<div class="pb-list">${zb}${rows}</div>` : ""}`;
@@ -1856,7 +1858,7 @@ function recCard(t, r) {
   const works = a.watch?.ok !== false && !(a.legs || []).some(l => l.cancelled);
   return `<section class="card rec-now ${works ? "rec-good" : `s-${t.status}`}"><div class="k">${gone ? `${esc(cutL.label)} fällt aus – so geht es weiter` : cut ? `${esc(cutL.label)} kommt nicht bis ${esc(cleanStop(tr.at))} – so geht es weiter` : t.status === "LOST" ? "Dein Anschluss klappt nicht – jetzt besser" : "Sicherer: anderer Weg"}</div>
     <div class="rn-t"><b>${hm(a.dep)}</b> <span>ab ${esc(cleanStop(a.legs?.[0]?.from?.name || (a.from === "start" ? t.legs[0].dep.name : a.at)))}${a.depPl ? ` · ${esc(platWord(first, a.depPl))}` : ""}</span></div>
-    ${a.walkStart >= 1 ? `<div class="small"><b>Los um ${hm(new Date(Date.parse(a.dep) - a.walkStart * MIN).toISOString())}</b> · ${a.walkStart} Min. zu Fuß ${toStopWord(first)}</div>` : ""}
+    ${a.walkStart >= 1 ? `<div class="small"><b>Los um ${hm(new Date(leaveAt(a.dep, a.walkStart)).toISOString())}</b> · ${a.walkStart} Min. zu Fuß ${toStopWord(first)}</div>` : ""}
     <div class="pa-lines">${altLines(a)}</div>
     <div class="small">Ankunft <b>${hm(a.arr || a.dep)}</b> ${esc(cleanStop(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}${a.reach ? ` · ${esc(a.reach)}` : ""}</div>
     <div class="row cmp-act"><button class="btn" data-adopt="${t.id}|${r.k}|${r.ai}" data-zb="${a.zb ? "1" : ""}" data-adopt-text="${esc(`${a.label}: ab ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">Die nehme ich</button>
@@ -2504,12 +2506,13 @@ function foldSettings(sum = {}) {
     k.replaceWith(b);
   });
 }
+const wipeLocal = () => { try { Object.keys(localStorage).filter(k => k.startsWith("rb_")).forEach(k => localStorage.removeItem(k)); } catch {} };
 function renderSettings() {
   const perm = "Notification" in window ? Notification.permission : "nicht unterstützt";
   const on = perm === "granted" && localStorage.getItem("rb_push") === "1";
   const unsafe = (REC.has === false || REC.lost) && trips.length + ROUTINES.length > 0 && !SET_OPEN.has("recovery");
   $app.innerHTML = `<h1>Einstellungen</h1>
-    ${unsafe ? `<div class="banner warnbox row" style="align-items:center;gap:10px">${ic("warn")}<span style="flex:1"><b>Konto noch nicht gesichert.</b> Bei Handywechsel oder gelöschten Browserdaten wären deine Fahrten weg.</span><button class="btn sec mini" data-recgo style="flex:0 0 auto">Jetzt sichern</button></div>` : ""}
+    ${unsafe ? `<div class="banner warnbox row" style="align-items:center;gap:10px">${ic("warn")}<span style="flex:1"><b>Fahrten noch nicht gesichert.</b> Bei Handywechsel oder gelöschten Browserdaten wären deine Fahrten weg.</span><button class="btn sec mini" data-recgo style="flex:0 0 auto">Jetzt sichern</button></div>` : ""}
     <section class="card"><div class="k">Darstellung</div>
       <div class="chips">${[["auto", "Automatisch"], ["light", "Hell"], ["dark", "Dunkel"]].map(([k, l]) => `<button class="chip" data-theme-set="${k}" aria-pressed="${THEME === k}">${l}</button>`).join("")}</div>
       <p class="small muted">Automatisch folgt der Einstellung deines Geräts.</p></section>
@@ -2525,11 +2528,11 @@ function renderSettings() {
     <section class="card" id="fb"><div class="k">Rückmeldung</div><p class="small muted" style="margin:0 0 10px">Was gefällt dir, was fehlt? Ich lese alles – ohne Namen, nur mit deinem Text.</p>${fbFreeCard()}</section>
     <section class="card" id="about"><div class="k">Über &amp; Rechtliches</div>
       <ul class="list links">${[["/info", "So funktioniert’s"], ["/hilfe", "Hilfe"], ["/ratgeber/", "Ratgeber"], ["/ueber", "Über Umstiegsheld"], ["/daten", "Daten &amp; Quellen"], ["/datenschutz#ki", "KI-Hinweis"], ["/datenschutz", "Datenschutz"], ["/impressum", "Impressum"]].map(([u, l]) => `<li><a href="${u}">${l}</a></li>`).join("")}</ul>
-      ${AUTH ? `<div class="danger-zone"><button class="btn danger mini" id="accDel">Alle meine Daten löschen</button><p class="small muted" style="margin:4px 0 0">Löscht deine Fahrten, regelmäßigen Fahrten, Orte, Favoriten und Hilfe-Fragen – auf allen verbundenen Geräten. Das lässt sich nicht rückgängig machen.</p></div>` : ""}</section>
+      <div class="danger-zone"><button class="btn danger mini" id="accDel">Alle meine Daten löschen</button><p class="small muted" style="margin:4px 0 0">${AUTH ? "Löscht deine Fahrten, regelmäßigen Fahrten, Orte, Favoriten und Hilfe-Fragen – auf allen verbundenen Geräten. Das lässt sich nicht rückgängig machen." : "Bisher liegt nichts auf dem Server. Gelöscht werden die Einstellungen auf diesem Gerät."}</p></div></section>
 `;
   foldSettings({ "Darstellung": { auto: "Automatisch", light: "Hell", dark: "Dunkel" }[THEME] || "", "Meine übliche Umstiegszeit": MINT ? `${MINT} Min.` : "wie geplant",
     places: PLACES.length ? `${PLACES.length} ${PLACES.length === 1 ? "Ort" : "Orte"}` : "noch keine",
-    recovery: REC.has === true && !REC.lost ? "gesichert" : REC.has === false || REC.lost ? "noch nicht gesichert" : "", appcard: on ? "Mitteilungen an" : !pushHere() ? "Mitteilungen hier nicht möglich" : "Mitteilungen aus" });
+    recovery: REC.has === true && !REC.lost ? "gesichert" : REC.has === false || REC.lost ? "noch nicht gesichert" : "", appcard: on ? "Mitteilungen an" : !pushHere() ? "Mitteilungen hier nicht möglich" : pushState() === "blocked" ? "Mitteilungen blockiert" : "Mitteilungen aus" });
   $app.querySelectorAll("[data-theme-set]").forEach(b => b.onclick = () => { THEME = b.dataset.themeSet; try { localStorage.setItem("rb_theme", THEME); } catch {} applyTheme(); render(); });
   $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
   $app.querySelector("#eveTick")?.addEventListener("click", e => { EVE = !EVE; e.currentTarget.setAttribute("aria-pressed", EVE); e.currentTarget.textContent = EVE ? "an" : "aus"; try { localStorage.setItem("rb_eve", EVE ? "1" : "0"); } catch {} api("/api/prefs", { method: "PUT", body: { eve: EVE } }).catch(() => {}); });
@@ -2540,10 +2543,14 @@ function renderSettings() {
   $app.querySelector("[data-setpladd]")?.addEventListener("click", () => plEdit(null));
   $app.querySelector("[data-recgo]")?.addEventListener("click", () => { SET_OPEN.add("recovery"); render(); document.getElementById("recovery")?.scrollIntoView({ block: "start" }); });
   document.getElementById("accDel")?.addEventListener("click", async () => {   // Testrunde 21.12. (Dennis): Recht auf Löschung mit einem Knopf
+    if (!AUTH) {   // noch nichts angelegt: nur, was auf dem Gerät liegt – dafür kein Konto anlegen (Testrunde 23.12., Dennis)
+      if (!(await ask("Einstellungen auf diesem Gerät löschen?\n\nAuf dem Server ist von dir nichts gespeichert.", { ok: "Löschen", danger: true }))) return;
+      wipeLocal(); await alert("Erledigt – auf diesem Gerät ist nichts mehr gespeichert."); return location.replace("/");
+    }
     if (!(await ask("Alle deine Daten löschen?\n\nFahrten, regelmäßige Fahrten, Orte, Favoriten, Hilfe-Fragen und alle Geräte-Verbindungen werden sofort gelöscht – auch auf deinen anderen Geräten. Ein Wiederherstellungscode gilt danach nicht mehr.", { ok: "Alles löschen", danger: true }))) return;
     try { await api("/api/account", { method: "DELETE", body: { sure: true } }); } catch (e) { return alert(e.message); }
     try { const sub = await (await navigator.serviceWorker?.ready)?.pushManager?.getSubscription(); await sub?.unsubscribe(); } catch {}
-    try { Object.keys(localStorage).filter(k => k.startsWith("rb_")).forEach(k => localStorage.removeItem(k)); } catch {}
+    wipeLocal();
     alert("Erledigt – deine Daten sind gelöscht."); location.replace("/");
   });
   bindDevices(); bindRecovery();
@@ -2551,12 +2558,12 @@ function renderSettings() {
   bindCommon();
 }
 
-// ---------- Konto sichern: Wiederherstellungscode (hilft, wenn Browserdaten gelöscht werden oder das Handy weg ist) ----------
+// ---------- Fahrten sichern: Wiederherstellungscode (hilft, wenn Browserdaten gelöscht werden oder das Handy weg ist) ----------
 const REC = { has: null, asked: false };
 const loadRec = () => { if (!AUTH || REC.asked) return; REC.asked = true; api("/api/recovery").then(r => { REC.has = r.has; REC.at = r.at; REC.lost = r.lost; if (view === "settings" || view === "home") render(); }).catch(() => { REC.asked = false; }); };
 function recoveryCard() {
   loadRec();
-  return `<section class="card" id="recovery"><div class="k">Konto sichern</div>
+  return `<section class="card" id="recovery"><div class="k">Fahrten sichern</div>
     <p class="small" style="margin-top:0">Umstiegsheld kennt dich nur über dieses Gerät. Löschst du die Browserdaten oder ist das Handy weg, sind deine Fahrten sonst nicht mehr erreichbar. Mit einem Wiederherstellungscode holst du alles auf jedem Gerät zurück.</p>
     ${REC.lost ? `<p class="small warn-t" style="margin:6px 0"><b>Dein bisheriger Code gilt nicht mehr</b>, weil Geräte verbunden wurden. Bitte einen neuen erstellen.</p>` : ""}
     ${REC.has ? `<p class="small" style="margin:6px 0"><b class="ok-t">✓ Code erstellt</b>${REC.at ? ` am ${dayShort(REC.at).replace(/\.$/, "")}` : ""}. Hast du ihn nicht mehr, erstelle einen neuen – der alte gilt dann nicht mehr.</p>
@@ -2664,14 +2671,14 @@ async function joinDevice(raw) {
   if (/[A-Z]/.test(rec) || rec.length > 6) return restoreAccount(rec);
   const code = String(raw || "").replace(/\D/g, "");
   if (code.length !== 6) { DEV.err = "Der Code vom anderen Gerät hat 6 Ziffern, der Wiederherstellungscode 16 Zeichen."; return render(); }
-  if (!(await ask(`Dieses Gerät verbinden?\n\n${trips.length ? "Deine Fahrten und Favoriten von hier kommen dazu – danach" : "Danach"} siehst du auf beiden Geräten dasselbe.${REC.has === false ? "" : "\n\nWichtig: Hast du einen Wiederherstellungscode erstellt (Einstellungen → „Konto sichern“), gilt er danach nicht mehr – dann bitte einen neuen erstellen."}`, { ok: "Verbinden" }))) return;
+  if (!(await ask(`Dieses Gerät verbinden?\n\n${trips.length ? "Deine Fahrten und Favoriten von hier kommen dazu – danach" : "Danach"} siehst du auf beiden Geräten dasselbe.${REC.has === false ? "" : "\n\nWichtig: Hast du einen Wiederherstellungscode erstellt (Einstellungen → „Fahrten sichern“), gilt er danach nicht mehr – dann bitte einen neuen erstellen."}`, { ok: "Verbinden" }))) return;
   DEV.busy = true; DEV.err = ""; render();
   try {
     const jr = await api("/api/link/join", { method: "POST", body: { code } });
     Object.assign(DEV, { join: false, input: "", busy: false, list: null });
     await syncFavs(true); await syncPrefs(); await loadTrips().catch(() => {}); ROUTINES = await api("/api/routines").catch(() => ROUTINES);   // Orte, Einstellungen, Pakete vom Konto
     REC.has = false; REC.lost = !!jr.recReset; REC.asked = true; try { localStorage.removeItem("rb_later_rec"); } catch {}
-    flash = `Verbunden. Du siehst jetzt deine Fahrten und Favoriten von allen Geräten.${jr.recReset ? " Bisherige Wiederherstellungscodes gelten nicht mehr – bitte unter Einstellungen → „Konto sichern“ einen neuen erstellen." : ""}`;
+    flash = `Verbunden. Du siehst jetzt deine Fahrten und Favoriten von allen Geräten.${jr.recReset ? " Bisherige Wiederherstellungscodes gelten nicht mehr – bitte unter Einstellungen → „Fahrten sichern“ einen neuen erstellen." : ""}`;
     openId = null; go("home");
   } catch (e) { DEV.busy = false; DEV.err = e.message; render(); }
 }
@@ -2725,7 +2732,9 @@ let INSTALLED = (() => { try { return localStorage.getItem("rb_installed") === "
 if (!standalone && navigator.getInstalledRelatedApps) navigator.getInstalledRelatedApps().then(a => { if (a.length && !INSTALLED && !INSTALL) { INSTALLED = true; try { localStorage.setItem("rb_installed", "1"); } catch {} if (view === "home" && !openId) render(); } }).catch(() => {});   // „nicht installiert“ zeigt nur beforeinstallprompt sicher an
 async function doInstall() {
   funnel("inst_tap");
-  if (!INSTALL && !isIOS && !INAPP) for (let i = 0; i < 6 && !INSTALL; i++) await new Promise(r => setTimeout(r, 250));   // Chrome meldet sich manchmal erst nach dem Laden
+  const lb = $app.querySelector("[data-finstall] .inst-go"), txt = lb?.textContent;
+  if (!INSTALL && !isIOS && !INAPP) { if (lb) lb.textContent = "Moment …";   // sofort sichtbar, dass der Tipp ankam (Testrunde 23.12.)
+    for (let i = 0; i < 6 && !INSTALL; i++) await new Promise(r => setTimeout(r, 250)); if (lb) lb.textContent = txt; }   // Chrome meldet sich manchmal erst nach dem Laden
   if (await promptInstall()) return;   // Chrome, Edge, Samsung … : der Browser fragt direkt
   if (isIOS && !INAPP && hasSomething()) return iosGuide();   // Fahrten schon da: Anleitung mit Code zum Mitnehmen
   if (INAPP && (isAndroid || isIOS)) {   // Instagram & Co.: erst in den richtigen Browser springen, dort geht es weiter
@@ -2801,7 +2810,7 @@ const recHint = () => `<section class="card hint-card"><div class="k">${REC.lost
 const browserGrid = () => (isAndroid ? `<div class="br-grid">${openerBtns("btn sec small-btn")}</div>` : `<p class="small" style="margin:6px 0 0">Zum Beispiel in Firefox, Edge oder Chrome.</p>`);
 function hintCard() {
   if (!hasSomething()) return "";
-  const recOr = () => { loadRec(); return REC.has === false && (REC.lost || !later("rec")) ? recHint() : ""; };   // danach: Konto sichern
+  const recOr = () => { loadRec(); return REC.has === false && (REC.lost || !later("rec")) ? recHint() : ""; };   // danach: Fahrten sichern
   if (INAPP && !standalone) return "";   // Instagram-Browser & Co.: die Karte oben sagt schon, was zu tun ist
   if (isIOS && !standalone) return later("ios") ? recOr() : "";   // iPhone-Karte steht schon oben – nur ein Hinweis auf einmal
   if (pushState() === "on") return recOr();
@@ -3046,11 +3055,11 @@ function bindCommon() {
     await loadTrips().catch(() => {}); render();
   });
   const p = document.getElementById("pushOn");
-  if (p) p.onclick = () => enablePush().then(render).catch(e => alert(e.message));
+  if (p) p.onclick = () => enablePush().then(render).catch(pushFail);
   $app.querySelector("[data-pushlater]")?.addEventListener("click", e => { PUSH_LATER.add(e.currentTarget.dataset.pushlater); render(); });
   $app.querySelectorAll("[data-pushfix]").forEach(b => b.onclick = () => b.dataset.pushfix === "blocked"
     ? infoDlg("Mitteilungen einschalten", unblockHtml())
-    : enablePush().then(() => { flash = "Warnungen sind an – ich melde mich, wenn etwas nicht klappt."; render(); }).catch(e => alert(e.message)));
+    : enablePush().then(() => { flash = "Warnungen sind an – ich melde mich, wenn etwas nicht klappt."; render(); }).catch(pushFail));
 }
 
 // ---------- Reise anlegen (Assistent) ----------
@@ -3185,14 +3194,20 @@ async function startEdit(t, mode) {
   go("add");
 }
 // „Ich sitze in einer Bahn“ (Thomas 18.12.): Standort → Bahnen, die gerade hier fahren → antippen → ab deren nächstem Halt weiterplanen
+// Ohne Standort (oder ohne Treffer) nicht in der Sackgasse enden: weiter über die Abfahrtstafel (Morgentest 24.12.)
+async function trainByBoard(why) {
+  if (!W || W.regIntent || W.editId) { alert(why); return null; }   // dort gibt es keine Abfahrtstafel
+  if (await ask(`${why}\n\nDu kannst deine Bahn auch aus der Abfahrtstafel wählen: Gib den nächsten Halt ein und tipp dort auf deine Bahn.`, { ok: "Zur Abfahrtstafel" }) && W) { W.quick = false; W.mode = "train"; W.step = "station"; W.nearAuto = false; W.error = ""; render(); }
+  return null;
+}
 async function pickTrain() {
-  if (!navigator.geolocation) { alert("Dein Gerät gibt keinen Standort heraus."); return null; }
+  if (!navigator.geolocation) return trainByBoard("Dein Gerät gibt keinen Standort heraus.");
   const pos = await new Promise(res => navigator.geolocation.getCurrentPosition(res, e => res({ err: e }), { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }));
-  if (pos.err) { alert(pos.err.code === 1 ? "Dafür brauche ich deinen Standort. Erlaube ihn in den Einstellungen deines Browsers." : "Standort gerade nicht verfügbar. Such bitte ab der nächsten Haltestelle."); return null; }
+  if (pos.err) return trainByBoard(pos.err.code === 1 ? "Ohne Standort sehe ich nicht, in welcher Bahn du sitzt." : "Dein Standort ist gerade nicht verfügbar.");
   let list;
   try { list = await api(`/api/trainsnear?lat=${pos.coords.latitude.toFixed(5)}&lon=${pos.coords.longitude.toFixed(5)}`); } catch (e) { alert(e.message); return null; }
   if (!list?.length) uiev("tr_none");
-  if (!list?.length) { alert("Ich finde gerade keine Bahn bei dir. Such bitte ab der nächsten Haltestelle."); return null; }
+  if (!list?.length) return trainByBoard("Ich finde gerade keine Bahn bei dir.");
   return new Promise(done => {
     const ov = document.createElement("div"); ov.className = "picker"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "In welcher Bahn sitzt du?");
     ov.innerHTML = `<div class="pkr-top"><button class="pk-close" data-tclose aria-label="Schließen">${ic("x")}</button><b>In welcher Bahn sitzt du?</b></div>
@@ -3238,7 +3253,7 @@ const sameDay = (a, b) => startOfDay(a) === startOfDay(b);
 const hhmm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 function whenPicker(key) {
   const v = W[key], now = Date.now();
-  const tn = W.timeNote ? `<p class="small warn-t" style="margin:4px 2px 0">${esc(W.timeNote)}</p>` : "";
+  const tn = W.timeNote ? `<div class="banner warnbox small" role="status">${esc(W.timeNote)} <button class="link small" data-q="0">Doch ab jetzt</button></div>` : "";
   const label = sameDay(v, now) ? "Heute" : sameDay(v, now + 864e5) ? "Morgen" : new Date(v).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" });
   const quick = [[0, "Jetzt"], [30, "+30 Min."], [60, "+1 Std."], [120, "+2 Std."]];   // kurze Schnellwahl
   let cal = "";
@@ -3275,12 +3290,13 @@ function bindWhen(key, changed) {
   own("[data-calm]").forEach(b => b.onclick = () => { const d = new Date(W.calM); d.setDate(1); d.setMonth(d.getMonth() + +b.dataset.calm); W.calM = d.getTime(); render(); });
   own("[data-day]").forEach(b => b.onclick = () => {
     const d = new Date(+b.dataset.day), t = new Date(W[key]); d.setHours(t.getHours(), t.getMinutes());
-    W.cal = null; set(Math.max(d.getTime(), Date.now()));
+    W.cal = null; W.timeNote = ""; set(Math.max(d.getTime(), Date.now()));
   });
   const hs = document.getElementById("whenH"), ms = document.getElementById("whenM");
   // Uhrzeit heute schon vorbei (z. B. 07:15 um 22:30)? Dann ist morgen gemeint – und das sage ich dazu
   const onT = () => { const d = new Date(W[key]); d.setHours(+hs.value, +ms.value, 0, 0);
-    if (d.getTime() < Date.now() - 5 * MIN && sameDay(d.getTime(), Date.now())) { d.setDate(d.getDate() + 1); W.timeNote = `${hhmm(d.getTime())} ist heute schon vorbei – ich nehme morgen.`; } else W.timeNote = "";
+    if (W.timeNote && sameDay(d.getTime(), Date.now() + 864e5)) d.setDate(d.getDate() - 1);   // „morgen“ kam nur von mir: neue Uhrzeit wieder zuerst für heute prüfen
+    if (d.getTime() < Date.now() - 5 * MIN && sameDay(d.getTime(), Date.now())) { d.setDate(d.getDate() + 1); W.timeNote = `${hhmm(d.getTime())} Uhr ist heute schon vorbei. Ich suche für morgen, ${new Date(d).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })}.`; } else W.timeNote = "";
     set(d.getTime()); };
   if (hs) { hs.onchange = onT; ms.onchange = onT; }
 }
@@ -3690,7 +3706,7 @@ function connList(list) {
       return [moved ? "" : Math.abs(dd) < 1 ? "gleiche Abfahrt" : dd < 0 ? `${fmtSpan(-dd)} früher los` : `${fmtSpan(dd)} später los`, Math.abs(da) < 2 ? "gleich am Ziel" : da < 0 ? `${fmtSpan(-da)} früher am Ziel` : `${fmtSpan(da)} später am Ziel`].filter(Boolean).join(" · "); })() : "";
     // Tür zu Tür: große Zahlen ab/bis Adresse, Haltestellenzeiten darunter
     const wS = (!ph || ph === "none") && c.walkStart >= 1 ? Math.round(c.walkStart) : 0, wE = (!ph || ph === "none") && c.walkEnd >= 1 ? Math.round(c.walkEnd) : 0;
-    const shw = (iso, m) => new Date(Date.parse(iso) + m * MIN).toISOString(), bigDep = wS ? shw(tripDep, -wS) : tripDep, bigArr = wE ? shw(arr, wE) : arr, bigMins = mins + wS + wE;
+    const shw = (iso, m) => new Date(Date.parse(iso) + m * MIN).toISOString(), bigDep = wS ? new Date(leaveAt(tripDep, wS)).toISOString() : tripDep, bigArr = wE ? shw(arr, wE) : arr, bigMins = mins + (wS ? wS + accBuf() : 0) + wE;   // dieselbe Los-Zeit wie in der Fahrt (Morgentest 23.12.)
     const nextDay = !sameDay(Date.parse(bigArr), Date.parse(bigDep)) ? ` <span class="small muted">(${new Date(bigArr).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})</span>` : "";
     // Reiseband: jede Teilstrecke als Balken in ihrer Länge – Umstiege und Wartezeiten auf einen Blick. Nur mit Umstieg: bei Direktfahrten wäre es ein
     // Balken ohne Aussage (Testrunde 23.12.)
@@ -3964,7 +3980,7 @@ function renderWizard() {
         const qT = W.rFrom && !W.rTo ? `${quickPlaces("rt", 3, pkPlaceKey(W.rFrom))}${dests.slice(0, W.quick ? 3 : 0).map((d, i) => qChip(`data-qd="${i}"`, `${ic("clock", "i-in")}${esc(cleanStop(d.name))}`)).join("")}` : "";
         const swap = W.rFrom || W.rTo ? `<button class="swap-btn" data-swap aria-label="Start und Ziel tauschen" title="Start und Ziel tauschen (Rückfahrt)">${ic("swap")}</button>` : "";
         return `<div class="route-card">${pickField("rf", "Von", W.rFrom, undefined, "", "", qF)}${pickField("rt", "Nach", W.rTo, undefined, "", swap, qT)}</div>`; })()}
-      ${W.regIntent && W.reg ? "" : (() => { const open = (W.whenOpen ?? !!W.editId) || !!W.cal || !!W.timeNote, v = W.when || Date.now();
+      ${W.regIntent && W.reg ? "" : (() => { const open = (W.whenOpen ?? (!!W.editId || !!W.timeNote)) || !!W.cal, v = W.when || Date.now();
         const txt = Math.abs(v - Date.now()) < 2 * MIN && !W.byArr ? "jetzt" : `${sameDay(v, Date.now()) ? "heute" : sameDay(v, Date.now() + 864e5) ? "morgen" : new Date(v).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" })}, ${hm(new Date(v).toISOString())}`;
         return `<div class="opts${open ? " open" : ""}"><button class="opts-head" data-whenopen aria-expanded="${open}">${ic("clock")}<span>${W.byArr ? "Ankunft bis" : "Abfahrt"}</span><span class="muted small">${txt}</span><svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
           ${open ? `<div class="seg tmode" role="group" aria-label="Zeit gilt für" style="margin:2px 0 6px;grid-template-columns:1fr 1fr"><button data-tmode="dep" aria-pressed="${!W.byArr}"><b>Abfahrt ab</b></button><button data-tmode="arr" aria-pressed="${!!W.byArr}"><b>Ankunft bis</b></button></div>${whenPicker("when")}` : ""}</div>`; })()}
@@ -3978,7 +3994,7 @@ function renderWizard() {
     document.getElementById("impOpen")?.addEventListener("click", () => { W.impOpen = true; render(); scrollTo(0, 0); });
     $app.querySelectorAll("[data-qd]").forEach(b => b.onclick = () => { W.rTo = dests[+b.dataset.qd]; W.error = ""; W.when = keepWhen(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
     $app.querySelectorAll("[data-pl]").forEach(b => b.onclick = () => { W.rTo = placeObj(PLACES[+b.dataset.pl]); W.error = ""; W.when = keepWhen(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
-    const setEnd = (key, st) => { W[key === "rf" ? "rFrom" : "rTo"] = st; if (key === "rf") W.inTrain = null; if (W.typed) delete W.typed[key]; W.retNote = ""; W.error = "";
+    const setEnd = (key, st) => { W[key === "rf" ? "rFrom" : "rTo"] = st; if (key === "rf") W.inTrain = null; if (W.typed) delete W.typed[key]; W.retNote = ""; W.error = ""; if (key === "rf" && W.autoNext) W.autoEnds = true; W.autoNext = false;
       if (W.quick && key === "rt" && W.rFrom) { W.when = keepWhen(); W.conns = null; W.step = "conns"; } render(); };
     $app.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { const key = b.dataset.pick, other = key === "rf" ? W.rTo : W.rFrom;
       const r = await openPicker({ title: key === "rf" ? "Von" : W.quick ? "Wohin?" : "Nach", here: key === "rf", skipKey: other ? pkPlaceKey(other) : "" });
@@ -4013,12 +4029,13 @@ function renderWizard() {
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
     });
     $app.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => { W[b.dataset.clear === "rf" ? "rFrom" : "rTo"] = null; render(); });
-    if (W.autoTo && !W.rTo) { W.autoTo = false; setTimeout(() => $app.querySelector('[data-pick="rt"]')?.click(), 60); }   // nach der Demo: „Wohin?“ gleich offen
+    // Nach der Demo: erst „Von“, danach „Nach“ gleich offen (Testrunde 23.12.) – schließt man die Auswahl, geht nichts von selbst wieder auf
+    if (W.autoEnds) { const k = !W.rFrom ? "rf" : !W.rTo ? "rt" : ""; W.autoEnds = false; W.autoNext = k === "rf"; if (k) setTimeout(() => $app.querySelector(`[data-pick="${k}"]`)?.click(), 60); }
     $app.querySelector("[data-swap]")?.addEventListener("click", () => { [W.rFrom, W.rTo] = [W.rTo, W.rFrom]; W.retNote = ""; W.error = ""; render(); });
     bindWhen("when", () => {});
     $app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { setMinT(+b.dataset.mt); render(); });
     document.getElementById("regEdit")?.addEventListener("click", () => { W.step = "regsetup"; render(); });
-    $app.querySelector("[data-whenopen]")?.addEventListener("click", e => { const open = e.currentTarget.getAttribute("aria-expanded") === "true"; W.whenOpen = !open; if (open) { W.cal = null; W.timeNote = ""; } render(); });
+    $app.querySelector("[data-whenopen]")?.addEventListener("click", e => { const open = e.currentTarget.getAttribute("aria-expanded") === "true"; W.whenOpen = !open; if (open) W.cal = null; render(); });
     $app.querySelector("[data-optsopen]")?.addEventListener("click", () => { W.optsOpen = !W.optsOpen; render(); });
     document.getElementById("go").onclick = () => {
       if (!W.rFrom || !W.rTo) { W.error = missingEndsMsg(); uiev(W.typed?.rf?.trim() || W.typed?.rt?.trim() ? "s_nopick" : "s_missing"); render(); document.querySelector(".err, .error")?.scrollIntoView({ block: "center" }); return; }
@@ -4058,7 +4075,7 @@ function renderWizard() {
     const stepNote = K && K.pre && K.post ? `<p class="small" style="margin:0 2px 6px"><b>${ph === "pre" ? "Teil 1 von 2" : "Teil 2 von 2"}:</b> ${ph === "pre" ? `bis ${esc(cleanStop(K.first.at.name))}` : `ab ${esc(cleanStop(K.last.to || ""))}`}</p>` : "";
     const title = ph === "none" ? `${esc(W.rFrom.name)} → ${esc(W.rTo.name)}` : `${esc(sFrom.name)} → ${esc(sTo.name)}`;
     $app.innerHTML = `${head}<h1>${title}</h1><div class="chg-row">${W.mode === "route" && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgRoute">${ic("edit", "i-in")}Start oder Ziel ändern</button>` : ""}${!K && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgTime">${ic("clock", "i-in")}Andere Zeit</button>` : ""}</div><p class="muted small">${(W.editId ? W.minT : MINT) ? `Umstiege mind. ${W.editId ? W.minT : MINT} Min. · ` : ""}${sub}</p>
-      ${ph === "post" && K.pre ? "" : keepPicker()}${stepNote}
+      ${W.timeNote && !K && sameDay(W.when, Date.now() + 864e5) ? `<div class="banner warnbox small" role="status">${esc(W.timeNote)}</div>` : ""}${ph === "post" && K.pre ? "" : keepPicker()}${stepNote}
       ${ph === "none" ? "" : `${err}${W.conns && (ph === "pre" ? true : !K && W.when > Date.now() + 5 * MIN) ? `<button class="btn sec mini" id="earlierC">↑ Frühere Verbindungen</button>` : ""}
       ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `${ic("check", "i-in")} Mehr Puffer (mind. ${searchMin()} Min.)` : `${ic("clock", "i-in")} Mehr Puffer beim Umsteigen`}</button>
         ${W.buf ? `<p class="small muted" style="margin:4px 2px 10px">Oft dieselbe Ankunft, nur früher los. Deine eingestellte Umstiegszeit für die Überwachung bleibt.</p>` : ""}` : ""}
@@ -4542,7 +4559,7 @@ async function earlierFeeder(legs, c) {
     const head = await api("/api/resolve", { method: "POST", body: { legs: n.legs } });
     const old = legs[0], nw = head[0];
     W.liveBad = "";
-    W.fixNote = `Mit ${nice(old)} um ${hm(old.from.rt || old.from.plan)} kämst du zu spät zum ${nice(main)} (ab ${hm(main.from.rt || main.from.plan)}). Ich habe einen früheren Weg genommen: ${nice(nw)} um ${hm(nw.from.rt || nw.from.plan)}${n.walkStart ? ` – los um ${hm(new Date(Date.parse(nw.from.rt || nw.from.plan) - n.walkStart * MIN).toISOString())}` : ""}.`;
+    W.fixNote = `Mit ${nice(old)} um ${hm(old.from.rt || old.from.plan)} kämst du zu spät zum ${nice(main)} (ab ${hm(main.from.rt || main.from.plan)}). Ich habe einen früheren Weg genommen: ${nice(nw)} um ${hm(nw.from.rt || nw.from.plan)}${n.walkStart ? ` – los um ${hm(new Date(leaveAt(nw.from.rt || nw.from.plan, n.walkStart)).toISOString())}` : ""}.`;
     if (head.length) head[head.length - 1] = { ...head[head.length - 1], walk: Math.max(head[head.length - 1].walk || 0, n.walkEnd || 0) };
     return { legs: [...head, ...legs.slice(i)], c: { ...c, walkStart: n.walkStart || 0, walkStartM: n.walkStartM } };
   } catch { return null; }
@@ -4673,7 +4690,7 @@ async function askPush() {
   if (ps === "off") {
     const ok = await ask("Soll ich dir Bescheid geben?\n\nFällt etwas aus, verspätet sich oder wird ein Umstieg knapp, schicke ich dir eine Mitteilung aufs Handy. Du kannst das jederzeit wieder ausschalten.", { ok: "Ja, gern", cancel: "Jetzt nicht" });
     if (!ok) { funnel("push_skip"); notNow(); try { const n = +(localStorage.getItem("rb_pushask_no") || 0) + 1; localStorage.setItem("rb_pushask_no", String(n)); if (n >= 2) localStorage.setItem("rb_later_pushask", String(Date.now() + 3650 * 864e5)); } catch {} if (view === "home") render(); return; }   // zweimal nein → nicht mehr fragen (Schalter bleibt in der Fahrt und in den Einstellungen)
-    try { await enablePush(); flash = "Mitteilungen sind an – ich melde mich, wenn etwas nicht klappt."; } catch (e) { notNow(); alert(`Mitteilungen gehen gerade nicht\n\n${e.message}`); }
+    try { await enablePush(); flash = "Mitteilungen sind an – ich melde mich, wenn etwas nicht klappt."; } catch (e) { notNow(); if (pushState() === "blocked") return pushFail(e); alert(`Mitteilungen gehen gerade nicht\n\n${e.message}`); }
     return render();
   }
   notNow();
@@ -4732,7 +4749,7 @@ function demoPlay() {
   const done = () => { w.remove(); if (demoGone() && view === "home") render(); };   // einmal durchlaufen → Karte weg
   w.addEventListener("click", e => {
     if (e.target === w || e.target.closest("[data-no]")) return done();
-    if (e.target.closest("[data-next]")) { if (i < steps.length - 1) { i++; draw(); if (i === steps.length - 1) { demoHide(); funnel("demo_end"); } } else { done(); uiev("demo_go"); startWizard(); W.autoTo = true; go("add"); } }
+    if (e.target.closest("[data-next]")) { if (i < steps.length - 1) { i++; draw(); if (i === steps.length - 1) { demoHide(); funnel("demo_end"); } } else { done(); uiev("demo_go"); startWizard(); W.autoEnds = true; go("add"); } }
   });
   draw(); document.body.appendChild(w); w.querySelector("[data-next]").focus();
 }
@@ -4770,6 +4787,8 @@ function askPerm() {
     .catch(() => { funnel("push_quiet"); return "default"; });
 }
 const unb64u = s => { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+// Einschalten hat nicht geklappt: Anzeige sofort erneuern (sonst bleibt „noch aus“ stehen) und bei „blockiert“ gleich zeigen, wie man es erlaubt (Morgentest 23.12.)
+function pushFail(e) { render(); return pushState() === "blocked" ? infoDlg("Mitteilungen sind blockiert", unblockHtml()) : alert(e.message); }
 async function enablePush(quiet = false) {
   const cfg = await api("/api/config");
   if (!cfg.vapid) throw new Error("Mitteilungen sind auf dem Server noch nicht eingerichtet.");
