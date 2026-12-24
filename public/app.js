@@ -882,6 +882,35 @@ function flixNote() {
   return `<div class="banner info small"><b>Mit Flixtrain ginge es besser:</b> ab ${hm(L[0].from.plan)}, an ${hm(L[L.length - 1].to.plan)} – ${esc(h.why)}. Flixtrain ist ein eigenes Unternehmen: DB-Tickets (auch Sparpreis, Deutschlandticket) gelten dort nicht.
     <div style="margin-top:8px"><button class="btn sec mini" id="flixOn">Flixtrain-Verbindungen zeigen</button></div></div>`;
 }
+// Ticketfrage – überall dieselben Antworten in derselben Reihenfolge; „Weiß ich nicht“ steht oben, damit man ohne Scrollen weiterkommt (Testrunde 23.12.)
+const TICKETS = [["flex", "Weiß ich nicht", "Kein Problem – dann gibt es keine Hinweise zur Zugbindung."],
+  ["spar", "Sparpreis / Super Sparpreis", "Mit Zugbindung – ich sage dir, wann sie voraussichtlich aufgehoben ist."],
+  ["flex", "Flexpreis", "Freie Zugwahl auf der Strecke."], ["dticket", "Deutschlandticket", "Auch Schüler- oder Jobticket. Gilt nur im Nahverkehr."], ["bc100", "BahnCard 100", "Freie Zugwahl."]];
+// Deutschlandticket + Fernzug: ehrlich warnen (im ICE/IC gilt es nicht)
+async function dticketOk(ticket, legs) {
+  const fv = legs.filter(isFVc).map(l => l.label);
+  return ticket !== "dticket" || !fv.length || (await ask(`Deutschlandticket gilt nicht im ${fv[0]}\n\nIm Fernverkehr (${[...new Set(fv)].join(", ")}) brauchst du ein anderes Ticket.`, { ok: "Anderes Ticket wählen", alt: "Trotzdem so überwachen", cancel: null })) === "alt";
+}
+// Geteilte Fahrt übernehmen: jeder hat sein eigenes Ticket. Gefragt wird nur bei Fernzügen der Bahn (nur dort gibt es Zugbindung); Schließen = weiß nicht
+async function askTicket(legs) {
+  if (!legs.some(isDBFV)) return "flex";
+  for (;;) {
+    const k = await new Promise(res => {
+      const w = document.createElement("div"), opened = Date.now(); w.className = "dlg-wrap";
+      w.innerHTML = `<div class="dlg dlg-tickets" role="dialog" aria-modal="true" aria-labelledby="tkT"><h2 id="tkT">Welches Ticket hast du?</h2>
+        <p>Mit Sparpreis oder Gruppenticket darfst du oft nur in den gebuchten Zug. Dann sage ich dir, wann du ausnahmsweise einen anderen nehmen darfst.</p>
+        <ul class="list">${TICKETS.map(([t, n, d]) => `<li><button data-tk0="${t}"><b>${n}</b><br><span class="small muted">${d}</span></button></li>`).join("")}</ul></div>`;
+      const done = v => { w.remove(); document.removeEventListener("keydown", key, true); removeEventListener("popstate", pop); res(v); };
+      const pop = () => done("flex"), key = e => {
+        if (e.key === "Escape") { e.preventDefault(); done("flex"); }
+        else if (e.key === "Tab") { const f = [...w.querySelectorAll("button")], i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus(); } };
+      w.addEventListener("click", e => { if (Date.now() - opened < 300) return; const b = e.target.closest("[data-tk0]"); if (b) done(b.dataset.tk0); else if (e.target === w) done("flex"); });
+      document.addEventListener("keydown", key, true); addEventListener("popstate", pop, { once: true });
+      document.body.appendChild(w); w.querySelector("button").focus();
+    });
+    if (await dticketOk(k, legs)) return k;
+  }
+}
 function toTicket() {
   const all = (W.multi || [W.legs]).flat();
   if (W.quick || !all.some(isDBFV)) return saveTrip(W.regIntent && REGIONAL ? "dticket" : W.oldTicket || "flex");
@@ -1113,9 +1142,9 @@ function routineRow(r) {
   const state = r.paused ? `<span class="badge">pausiert</span>` : nx ? `nächste: <b>${esc(nextTxt)}</b>` : "keine Fahrt in den nächsten 3 Wochen";
   const off = !r.paused && r.todayOff && r.todayOff !== "kein Fahrtag" ? ` · heute nicht (${esc(r.todayOff)})` : "";
   const t0 = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
-  return `<div class="rrow ${open ? "open" : ""}" id="r-${r.id}"><button class="rhead" data-ropen="${r.id}" aria-expanded="${open}">
+  return `<div class="rrow ${open ? "open" : ""}" id="r-${r.id}"><div class="rhead-row"><button class="rhead" data-ropen="${r.id}" aria-expanded="${open}">
       <span class="tr-main"><b>${ic("repeat", "i-in")} ${esc(r.name)}</b><span class="small muted">${r.week ? "" : `${daysText(r.days)} · `}${esc(tm)} · ${esc(cleanStop(r.from))} → ${esc(cleanStop(r.to))}</span>
-      <span class="small">${state}${off}${esc(histShort(r.hist))}</span></span>${chevI(open)}</button>
+      <span class="small">${state}${off}${esc(histShort(r.hist))}</span></span>${chevI(open)}</button><button class="rshare" data-rshare="${r.id}" aria-label="„${esc(r.name)}“ teilen" title="Teilen">${ic("share")}</button></div>
     ${open ? `<div class="rbody">
       ${histBlock(r)}
       ${nx && !r.paused ? `<p class="small explain">Am Fahrtag lege ich die Fahrt ${leadTxt(r)} vorher selbst an – du musst nichts tun. ${Date.parse(nx.at) - leadMs(r) <= Date.now() ? `Die Fahrt ${esc(nextTxt)} ist schon angelegt, du findest sie auf der Startseite.` : `Nächste: ${esc(nextTxt)}, Überwachung ab ${hm(new Date(Date.parse(nx.at) - leadMs(r)).toISOString())}.`}${r.win ? " Im Zeitfenster schlage ich dir die passenden Fahrten vor; die erste nehme ich, wenn du nichts wählst." : ""}${r.week ? " Die passende Verbindung suche ich an jedem Tag neu." : ""}</p>` : ""}
@@ -1131,7 +1160,7 @@ function routineRow(r) {
       <button class="btn sec mini" data-rrange="${r.id}" style="margin:6px 0 0">Diese Tage aussetzen</button>
       ${r.skip.length ? `<p class="small" style="margin:6px 0 0">Ausgesetzt: ${skipChips(r)}</p>` : ""}
       <button class="btn sec" data-rchange="${r.id}" style="margin:14px 0 8px">${r.week ? "Wochenplan oder Strecke ändern" : "Zeit oder Strecke ändern"}</button>
-      <div class="acts-row"><button class="btn sec mini act2" data-rshare="${r.id}">${ic("share")}Teilen</button><span class="sp"></span>${moreBtn(`r:${r.id}`, [{ attr: `data-rname="${r.id}"`, icon: "edit", label: "Umbenennen" }, { attr: `data-rpause="${r.id}"`, icon: r.paused ? "refresh" : "clock", label: r.paused ? "Wieder überwachen" : "Pausieren" }, { attr: `data-rdel="${r.id}"`, icon: "trash", label: "Löschen", danger: true }])}</div>
+      <div class="acts-row"><span class="sp"></span>${moreBtn(`r:${r.id}`, [{ attr: `data-rname="${r.id}"`, icon: "edit", label: "Umbenennen" }, { attr: `data-rpause="${r.id}"`, icon: r.paused ? "refresh" : "clock", label: r.paused ? "Wieder überwachen" : "Pausieren" }, { attr: `data-rdel="${r.id}"`, icon: "trash", label: "Löschen", danger: true }])}</div>
       </div>` : ""}</div>`;
 }
 // Ausgesetzte Tage: aufeinanderfolgende Tage als Zeitraum zusammenfassen
@@ -2338,11 +2367,9 @@ function renderTrip(t, many) {
       <div class="row cmp-act"><button class="btn" data-undo="${t.id}" data-first="1" data-back="1">Zurück zum alten Weg</button></div></section>` : ""}
     ${AN ? AN_REC : t.follow === true || SK ? "" : (() => { const r = recNow(t); return r ? recCard(t, r) : nextCard(t.next, t); })()}
     ${!AN && !SK && t.follow !== true && t.next?.kind === "lost" ? (b => (b ? `<section class="card">${b}</section>` : ""))(comingBox(t)) : ""}
-    ${pushOffBox(t)}
+    ${oneCard(t, !!AN, !!SK)}
     ${SK ? "" : himCard(t)}
     ${fbTripCard(t)}
-    ${!AN && !SK ? regoCard(t) : ""}
-    ${!AN && t.phase === "before" && !["RISK", "LOST"].includes(t.status) ? retCard(RET?.tripId === t.id) : ""}
     ${t.follow === true || SK || (AN && !pbBusy) ? "" : optionsBlock(t)}
     ${SK && STUCK_ORIG !== t.id ? "" : `<h3 class="sec-h">${SK ? "Ursprüngliche Fahrt" : "Fahrtverlauf"}</h3><div class="card flat chain-card">${timeline(t)}</div>`}
     <p class="foot">${fresh ? `Zuletzt geprüft ${hm(fresh)}` : "Noch nicht geprüft"}${noLive ? " · nur Fahrplan" : ""}</p>
@@ -2458,7 +2485,7 @@ function appCard() {
         ${isIOS ? `<p class="small muted">Die App auf dem iPhone startet leer. Deine Fahrten nimmst du mit: bei „Deine Geräte“ einen Code anzeigen und in der App eingeben.</p>` : ""}`}
     ${ps === "on" ? `<button class="btn sec" id="pushTest">Test-Mitteilung senden</button>`
       : ps === "off" ? `<button class="btn" id="pushOn">Mitteilungen einschalten</button>${standalone || isIOS ? "" : `<p class="small muted">Geht auch im Browser – als App ist es aber zuverlässiger.</p>`}`
-      : ps === "blocked" ? `<p class="small"><b>So erlaubst du Mitteilungen:</b> ${unblockHow()}</p><button class="btn sec" data-reload>Erledigt – neu prüfen</button>` : ""}
+      : ps === "blocked" ? `<p class="small"><b>So erlaubst du Mitteilungen:</b></p>${unblockHtml()}<button class="btn sec" data-reload>Erledigt – neu prüfen</button>` : ""}
     ${!pushHere() || ps === "on" || ps === "blocked" ? "" : `<p class="small muted" style="margin-top:8px">Kommt nach dem Einschalten keine Test-Mitteilung? Dann sind Mitteilungen für ${standalone ? "die App" : `${esc(BROWSER)}`} evtl. in den Android-/Handy-Einstellungen aus.</p>`}</section>`;
 }
 // Einstellungen: jeder Bereich eingeklappt, Überschrift antippen zum Ausklappen (mit kurzer Zusammenfassung rechts).
@@ -2748,13 +2775,23 @@ function installHow() {
   if (isAndroid) return "Oben rechts auf ⋮ tippen → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“. Danach über das neue Symbol öffnen.";
   return "In der Adresszeile rechts auf das Symbol „App installieren“ (Monitor mit Pfeil) klicken – oder im Menü ⋮ → „Umstiegsheld installieren“.";
 }
-function unblockHow() {
-  if (isIOS) return "iPhone-Einstellungen → „Mitteilungen“ → „Umstiegsheld“ → „Mitteilungen erlauben“ einschalten.";
-  if (BROWSER === "Samsung Internet") return "Samsung Internet öffnen → Menü ☰ → „Einstellungen“ → „Benachrichtigungen“ → bei umstiegsheld.de erlauben. Oder in der Adresszeile auf das Info-Symbol tippen → „Benachrichtigungen“.";
-  if (BROWSER === "Firefox") return "Firefox öffnen → Menü ⋮ → „Einstellungen“ → „Website-Berechtigungen“ → „Benachrichtigungen“ → umstiegsheld.de erlauben (oder in Firefox auf das Schloss links in der Adresszeile tippen).";
-  if (standalone && isAndroid) return "Lange auf das Umstiegsheld-Symbol drücken → „App-Info“ (ⓘ) → „Benachrichtigungen“ → einschalten.";
-  return "Auf das Schloss bzw. Regler-Symbol links in der Adresszeile tippen → „Berechtigungen“ bzw. „Website-Einstellungen“ → „Benachrichtigungen“ → „Zulassen“. Danach die Seite neu laden.";
+// Blockierte Mitteilungen erlauben: immer genau drei Schritte, dazu ein kleines Bild, wo man zuerst tippt (Testrunde 23.12., Annelie)
+function unblockSteps() {
+  if (isIOS) return ["app", "Die iPhone-Einstellungen öffnen und auf „Mitteilungen“ tippen.", "In der Liste „Umstiegsheld“ antippen.", "„Mitteilungen erlauben“ einschalten."];
+  if (standalone && isAndroid) return ["app", "Auf dem Startbildschirm lange auf das Umstiegsheld-Symbol drücken.", "„App-Info“ oder ⓘ antippen, dann „Benachrichtigungen“.", "Den Schalter einschalten."];
+  if (BROWSER === "Samsung Internet") return ["menu", "Unten auf das Menü ☰ tippen, dann auf „Einstellungen“.", "„Benachrichtigungen“ antippen.", "Bei umstiegsheld.de den Schalter einschalten."];
+  if (BROWSER === "Firefox") return ["bar", "Links neben der Adresse auf das Schloss tippen.", "„Benachrichtigung“ antippen.", "„Erlauben“ wählen und die Seite neu laden."];
+  return ["bar", "Links neben der Adresse auf das kleine Symbol tippen (Schloss oder zwei Regler).", "„Berechtigungen“ antippen, dann „Benachrichtigungen“.", "„Zulassen“ wählen und die Seite neu laden."];
 }
+function unblockPic(k) {
+  const ring = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--risk)" stroke-width="3"/>`, svg = (label, body) => `<svg class="ub-pic" viewBox="0 0 280 76" role="img" aria-label="${label}">${body}</svg>`;
+  if (k === "bar") return svg("Adresszeile des Browsers, das Symbol links neben der Adresse ist eingekreist", `<rect x="6" y="16" width="268" height="44" rx="22" fill="var(--bg)" stroke="var(--line)" stroke-width="1.5"/>
+    <g stroke="var(--ink)" stroke-width="2" stroke-linecap="round" fill="var(--card)"><path d="M23 33h18M23 43h18"/><circle cx="36" cy="33" r="3"/><circle cx="28" cy="43" r="3"/></g>${ring(32, 38, 19)}<text x="62" y="44" font-size="16" fill="var(--ink)">umstiegsheld.de</text>`);
+  if (k === "menu") return svg("Untere Leiste des Browsers, das Menü rechts ist eingekreist", `<rect x="6" y="16" width="268" height="44" rx="10" fill="var(--bg)" stroke="var(--line)" stroke-width="1.5"/>
+    <g stroke="var(--muted)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M42 31l-7 7 7 7M96 31l7 7-7 7M150 45V36l9-7 9 7v9z"/></g><path d="M236 31h18M236 38h18M236 45h18" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round"/>${ring(245, 38, 19)}`);
+  return svg("Symbol von Umstiegsheld", `<image href="/icon.svg" x="116" y="14" width="48" height="48"/>${ring(140, 38, 34)}`);
+}
+const unblockHtml = () => { const [k, ...s] = unblockSteps(); return `${unblockPic(k)}<ol class="ub-steps">${s.map(x => `<li>${x}</li>`).join("")}</ol>`; };
 // Hinweise zu Mitteilungen erst, wenn es etwas zu überwachen gibt (Fahrt, regelmäßige Fahrt, übernommener Link)
 const hasSomething = () => trips.length > 0 || ROUTINES.length > 0;
 const recHint = () => `<section class="card hint-card"><div class="k">${REC.lost ? "Neuen Code erstellen" : "Fahrten absichern"}</div>
@@ -2844,7 +2881,7 @@ function pushCard() {
   const perm = "Notification" in window ? Notification.permission : "default";
   if (isIOS && !standalone) return `<div class="banner info hint small row" style="align-items:center"><span><b>Für Mitteilungen unterwegs:</b> In Safari „Teilen“ → „Zum Home-Bildschirm“, dann Umstiegsheld von dort öffnen.
     Die App startet leer – deine Fahrten nimmst du so mit: hier unter Einstellungen „Gerät hinzufügen“, in der App „Code eingeben“.</span><button class="btn sec small-btn" data-go="settings" style="flex:0 0 auto;width:auto;margin:0">Code anzeigen</button></div>`;
-  if (perm === "denied") return `<div class="banner info small"><b>Mitteilungen sind blockiert.</b> So erlaubst du sie: ${unblockHow()}</div>`;
+  if (perm === "denied") return `<div class="banner info small"><b>Mitteilungen sind blockiert.</b> So erlaubst du sie:${unblockHtml()}</div>`;
   return `<div class="banner info push-ask row" style="align-items:center"><span style="flex:3"><b>Bescheid bekommen,</b> wenn dein Bus oder Zug ausfällt oder sich verspätet?</span><button class="btn small-btn" id="pushOn" style="flex:0 0 auto;width:auto;margin:0">Einschalten</button></div>`;
 }
 
@@ -3010,8 +3047,9 @@ function bindCommon() {
   });
   const p = document.getElementById("pushOn");
   if (p) p.onclick = () => enablePush().then(render).catch(e => alert(e.message));
+  $app.querySelector("[data-pushlater]")?.addEventListener("click", e => { PUSH_LATER.add(e.currentTarget.dataset.pushlater); render(); });
   $app.querySelectorAll("[data-pushfix]").forEach(b => b.onclick = () => b.dataset.pushfix === "blocked"
-    ? alert(`Mitteilungen sind blockiert\n\nSo schaltest du sie ein: ${unblockHow()}`)
+    ? infoDlg("Mitteilungen einschalten", unblockHtml())
     : enablePush().then(() => { flash = "Warnungen sind an – ich melde mich, wenn etwas nicht klappt."; render(); }).catch(e => alert(e.message)));
 }
 
@@ -3181,6 +3219,8 @@ async function otherTrain(t) {
   await useTrain();
 }
 // Suche ohne Start/Ziel (Testrunde 19.12., 5 von 6): genau sagen, was fehlt – getippt, aber keinen Vorschlag angetippt ist der häufigste Fall
+const SAME_ENDS = "Start und Ziel sind gleich. Bitte eins davon ändern.";
+const sameEnds = () => !!W.rFrom && !!W.rTo && pkPlaceKey(W.rFrom) === pkPlaceKey(W.rTo);
 function missingEndsMsg() {
   const t = k => (W.typed?.[k] || "").trim();
   const typed = [["rf", "rFrom"], ["rt", "rTo"]].filter(([k, key]) => !W[key] && t(k)).map(([k]) => `„${t(k)}“`);
@@ -3652,20 +3692,20 @@ function connList(list) {
     const wS = (!ph || ph === "none") && c.walkStart >= 1 ? Math.round(c.walkStart) : 0, wE = (!ph || ph === "none") && c.walkEnd >= 1 ? Math.round(c.walkEnd) : 0;
     const shw = (iso, m) => new Date(Date.parse(iso) + m * MIN).toISOString(), bigDep = wS ? shw(tripDep, -wS) : tripDep, bigArr = wE ? shw(arr, wE) : arr, bigMins = mins + wS + wE;
     const nextDay = !sameDay(Date.parse(bigArr), Date.parse(bigDep)) ? ` <span class="small muted">(${new Date(bigArr).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})</span>` : "";
-    // Reiseband: jede Teilstrecke als Balken in ihrer Länge – Umstiege und Wartezeiten auf einen Blick
-    const band = (!ph || ph === "none") && L.length && mins > 0 ? (() => { const t0 = Date.parse(L[0].from.plan), span = Date.parse(lastL.to.plan) - t0 || 1;
+    // Reiseband: jede Teilstrecke als Balken in ihrer Länge – Umstiege und Wartezeiten auf einen Blick. Nur mit Umstieg: bei Direktfahrten wäre es ein
+    // Balken ohne Aussage (Testrunde 23.12.)
+    const band = (!ph || ph === "none") && L.length > 1 && mins > 0 ? (() => { const t0 = Date.parse(L[0].from.plan), span = Date.parse(lastL.to.plan) - t0 || 1;
       return `<span class="band" style="grid-column:1/3" aria-hidden="true">${L.map(l => { const a = (Date.parse(l.from.plan) - t0) / span * 100, w = Math.max(2, (Date.parse(l.to.plan) - Date.parse(l.from.plan)) / span * 100);
         return `<i class="${/WALK/i.test(l.mode || "") ? "walk" : isStreet(l) ? "street" : ""}" style="left:${a.toFixed(1)}%;width:${w.toFixed(1)}%"></i>`; }).join("")}</span>`; })() : "";
     // Weniger Text (Thomas, 16.12.: „Für mich ist das zu viel Text“, SBB als Vorbild): Zeiten, Band, Linien als Zeichen, ab wo – Umstieg nur, wenn er knapp ist
     const plain = !ph || ph === "none";
-    const lines = `<span class="cl-lines" style="grid-column:1/3">${labels.map(x => (x === "…" ? `<span class="cl-sep">…</span>` : `<span class="cl-l">${x}</span>`)).join(`<span class="cl-sep">›</span>`)}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>`;
+    const lines = `<span class="cl-lines">${labels.map(x => (x === "…" ? `<span class="cl-sep">…</span>` : `<span class="cl-l">${x}</span>`)).join(`<span class="cl-sep">›</span>`)}${L.some(l => l.cancelled) ? ` <span class="late">fällt aus</span>` : ""}</span>`;
     const fromRow = plain ? `<span class="small muted" style="grid-column:1/3">ab ${esc(cleanStop(first.from.name))} ${hm(dep)}${wS ? ` · ${wS} Min. zu Fuß${mTag(c.walkStartM)}` : ""}</span>` : "";
     const gapLv = tight ? gapLevel(tight.g, own, tight.w, tight.loc) : "ok";
     return `<li><button data-c="${i}" class="${mine || cur || stay ? "fav-hit" : ""}">${stay ? `<span class="small fav-tag">${ic("check", "i-in")} Sitzen bleiben in der ${esc(W.inTrain.label)}</span>` : cur ? `<span class="small fav-tag">● Deine bisherige Fahrt</span>` : mine ? `<span class="small fav-tag">${ic("star", "i-in")} Deine übliche Verbindung</span>` : ""}<div class="train" style="grid-template-columns:1fr auto">
-      <span class="t">${hm(bigDep)}${!ph || ph === "none" ? dTagMin(late) : ""} → ${hm(bigArr)}${!ph || ph === "none" ? dTagMin(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
-      <span class="pl">${dur(bigMins)}</span>
+      <span class="t" style="grid-column:1/3">${hm(bigDep)}${!ph || ph === "none" ? dTagMin(late) : ""} → ${hm(bigArr)}${!ph || ph === "none" ? dTagMin(arrLate) : ""}${nextDay}${ph === "pre" && K.post ? ` <span class="small muted">in ${esc(cleanStop(K.last.to || ""))}</span>` : ""}</span>
       ${band}
-      ${lines}
+      ${lines}<span class="pl cl-dur">${dur(bigMins)}</span>
       ${plain ? fromRow : wS || wE ? `<span class="small muted" style="grid-column:1/3">${ic("walk", "i-in")} Tür zu Tür${wS ? ` · ${wS} Min. zu Fuß` : ""}${wE ? ` · danach ${wE} Min. zu Fuß` : ""}</span>` : ""}
       ${c.liveBad ? `<span class="small late" style="grid-column:1/3">${esc(c.liveBad)}</span>` : ""}
       ${(() => { const m = connWhy(c); return m ? `<span class="small why-line" style="grid-column:1/3">⚠ ${esc(m)}</span>` : ""; })()}
@@ -3678,6 +3718,7 @@ function connList(list) {
 
 function renderWizard() {
   if (!W) startWizard();
+  if (W.step === "conns" && !keepInfo() && sameEnds()) { W.step = "route"; W.error = SAME_ENDS; }   // auch bei „Schnell weg“ und Zielvorschlägen gar nicht erst suchen
   const n = W.legs.length, head = `<p class="steps">${W.editId ? "Fahrt ändern" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : n ? `Teilstrecke ${n + 1}` : W.nearTile ? "Abfahrten hier" : "Neue Fahrt"}</p>`;
   const back = `<button id="wBack" hidden aria-hidden="true"></button>`;   // Zurück steht oben in der Kopfleiste
   if (W.busy) { $app.innerHTML = `<p class="steps">${W.editId ? "Fahrt ändern" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : "Neue Fahrt"}</p><h1>${esc(W.busy)}</h1><div class="spinner"></div>`; return; }
@@ -3981,6 +4022,7 @@ function renderWizard() {
     $app.querySelector("[data-optsopen]")?.addEventListener("click", () => { W.optsOpen = !W.optsOpen; render(); });
     document.getElementById("go").onclick = () => {
       if (!W.rFrom || !W.rTo) { W.error = missingEndsMsg(); uiev(W.typed?.rf?.trim() || W.typed?.rt?.trim() ? "s_nopick" : "s_missing"); render(); document.querySelector(".err, .error")?.scrollIntoView({ block: "center" }); return; }
+      if (sameEnds()) { W.error = SAME_ENDS; render(); document.querySelector(".err, .error")?.scrollIntoView({ block: "center" }); return; }
       if (W.regIntent && W.reg?.kind === "win") return saveWindowRoutine();
       if (W.regIntent && W.reg?.kind === "week") return saveWeekRoutine();     // Wochenplan: Verbindung wird je Tag gesucht   // Zeitfenster: keine einzelne Verbindung nötig
       if (W.quick) W.when = keepWhen();
@@ -4015,7 +4057,7 @@ function renderWizard() {
     const sub = !K ? `${W.byArr ? "Ankunft bis" : "Abfahrt ab"} ${fullDate(W.when)}${REGIONAL ? " · nur Nahverkehr" : ""}` : ph === "pre" ? `zum ${esc(K.first.label)} um ${hm(K.first.dep)}` : ph === "post" ? `ab ${fullDate(W.postWhen || K.earliest)}` : "";
     const stepNote = K && K.pre && K.post ? `<p class="small" style="margin:0 2px 6px"><b>${ph === "pre" ? "Teil 1 von 2" : "Teil 2 von 2"}:</b> ${ph === "pre" ? `bis ${esc(cleanStop(K.first.at.name))}` : `ab ${esc(cleanStop(K.last.to || ""))}`}</p>` : "";
     const title = ph === "none" ? `${esc(W.rFrom.name)} → ${esc(W.rTo.name)}` : `${esc(sFrom.name)} → ${esc(sTo.name)}`;
-    $app.innerHTML = `${head}<h1>${title}</h1>${W.mode === "route" && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgRoute" style="margin:0 0 6px">${ic("edit", "i-in")}Start oder Ziel ändern</button>` : ""}${!K && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgTime" style="margin:0 0 6px 6px">${ic("clock", "i-in")}Andere Zeit</button>` : ""}<p class="muted small">${(W.editId ? W.minT : MINT) ? `Umstiege mind. ${W.editId ? W.minT : MINT} Min. · ` : ""}${sub}</p>
+    $app.innerHTML = `${head}<h1>${title}</h1><div class="chg-row">${W.mode === "route" && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgRoute">${ic("edit", "i-in")}Start oder Ziel ändern</button>` : ""}${!K && !W.editId && !W.regIntent ? `<button class="chip sm-chip" id="chgTime">${ic("clock", "i-in")}Andere Zeit</button>` : ""}</div><p class="muted small">${(W.editId ? W.minT : MINT) ? `Umstiege mind. ${W.editId ? W.minT : MINT} Min. · ` : ""}${sub}</p>
       ${ph === "post" && K.pre ? "" : keepPicker()}${stepNote}
       ${ph === "none" ? "" : `${err}${W.conns && (ph === "pre" ? true : !K && W.when > Date.now() + 5 * MIN) ? `<button class="btn sec mini" id="earlierC">↑ Frühere Verbindungen</button>` : ""}
       ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `${ic("check", "i-in")} Mehr Puffer (mind. ${searchMin()} Min.)` : `${ic("clock", "i-in")} Mehr Puffer beim Umsteigen`}</button>
@@ -4265,18 +4307,9 @@ function renderWizard() {
   }
 
   else if (W.step === "ticket") {
-    const O = { spar: ["spar", "Sparpreis / Super Sparpreis", "Mit Zugbindung – ich sage dir, wann sie voraussichtlich aufgehoben ist."],
-      flex: ["flex", "Flexpreis", "Freie Zugwahl auf der Strecke."], dticket: ["dticket", "Deutschlandticket", "Auch Schüler- oder Jobticket. Gilt nur im Nahverkehr."], bc100: ["bc100", "BahnCard 100", "Freie Zugwahl."],
-      none: ["flex", "Weiß ich nicht", "Kein Problem – dann gibt es keine Hinweise zur Zugbindung."] };
-    // überall dieselbe Reihenfolge
-    const opts = ["spar", "flex", "dticket", "bc100", "none"].map(k => O[k]);
     $app.innerHTML = `<p class="steps">Fast fertig</p><h1>Welches Ticket hast du – oder willst du kaufen?</h1><p class="muted small">Mit Sparpreis darfst du nur in den gebuchten Zug – ich sage dir, wann du ausnahmsweise einen anderen nehmen darfst. Hier wird nichts gekauft; den Knopf „Ticket kaufen“ zur Bahn findest du danach in der Fahrt.</p>
-      ${err}<ul class="list">${opts.map(([k, t, d]) => `<li><button data-t="${k}"><b>${t}</b>${W.ticketGuess === k && t !== "Weiß ich nicht" ? ` <span class="chip-t">erkannt</span>` : ""}<br><span class="small muted">${d}</span></button></li>`).join("")}</ul>${back}`;
-    $app.querySelectorAll("[data-t]").forEach(b => b.onclick = async () => {
-      // Deutschlandticket + Fernzug: ehrlich warnen (im ICE/IC gilt es nicht)
-      const fv = W.legs.filter(isFVc).map(l => l.label);
-      if (b.dataset.t === "dticket" && fv.length && (await ask(`Deutschlandticket gilt nicht im ${fv[0]}\n\nIm Fernverkehr (${[...new Set(fv)].join(", ")}) brauchst du ein anderes Ticket.`, { ok: "Anderes Ticket wählen", alt: "Trotzdem so überwachen", cancel: null })) !== "alt") return;
-      saveTrip(b.dataset.t); });
+      ${err}<ul class="list">${TICKETS.map(([k, t, d]) => `<li><button data-t="${k}"><b>${t}</b>${W.ticketGuess === k && t !== "Weiß ich nicht" ? ` <span class="chip-t">erkannt</span>` : ""}<br><span class="small muted">${d}</span></button></li>`).join("")}</ul>${back}`;
+    $app.querySelectorAll("[data-t]").forEach(b => b.onclick = async () => { if (await dticketOk(b.dataset.t, W.legs)) saveTrip(b.dataset.t); });
   }
 
   const bk = document.getElementById("wBack");
@@ -4613,8 +4646,8 @@ async function saveTrip(ticket) {
     const n = (W.multi || [W.legs]).length;
     const tell = pushState() === "on" || W.pushAsk ? "Ich melde mich, wenn du etwas tun solltest." : !pushHere() ? "Öffne Umstiegsheld unterwegs ab und zu – hier siehst du jede Änderung." : "Hier in der App siehst du jede Änderung – mit Mitteilungen auch unterwegs.";
     flash = twin && n <= 1 ? "Diese Fahrt überwachst du schon – ich habe sie nicht doppelt angelegt." : n > 1 ? `${n} Fahrten angelegt. ${tell}` : `Fahrt angelegt. ${tell}`;
-    const optOut = W.pushNo, lg = W.legs || [];
-    if (n === 1 && newId && !twin && lg.length && !W.isReturn && !(ROUTINES || []).length && !later("rego")) REGO = newId;
+    const optOut = W.pushNo, lg = W.legs || [], askedRep = !!repeatBlock();   // „Öfter so fahren?“ stand schon bei „Passt das so?“ – nicht noch einmal fragen
+    if (n === 1 && !askedRep && newId && !twin && lg.length && !W.isReturn && !(ROUTINES || []).length && !later("rego")) REGO = newId;
     if (n === 1 && lg.length && !W.retNo && !W.quick) offerReturn({ tripId: newId, from: W.rFrom || placeOfStop(lg[0].from), to: W.rTo || placeOfStop(lg[lg.length - 1].to), after: Date.parse(lg[lg.length - 1].to.plan) });
     W = null; await loadTrips().catch(() => {}); openId = n > 1 ? null : newId; go("home"); if (!optOut) askPushSoon();
   } catch (e) { if (!W) return; W.busy = null; W.saving = false; W.error = e.message; render(); if (!$app.querySelector(".err")) alert(`Das hat nicht geklappt\n\n${e.message}`); }
@@ -4639,7 +4672,7 @@ async function askPush() {
   const notNow = () => { try { localStorage.setItem("rb_later_pushask", String(Date.now() + LATER_MS)); } catch {} };
   if (ps === "off") {
     const ok = await ask("Soll ich dir Bescheid geben?\n\nFällt etwas aus, verspätet sich oder wird ein Umstieg knapp, schicke ich dir eine Mitteilung aufs Handy. Du kannst das jederzeit wieder ausschalten.", { ok: "Ja, gern", cancel: "Jetzt nicht" });
-    if (!ok) { funnel("push_skip"); notNow(); try { const n = +(localStorage.getItem("rb_pushask_no") || 0) + 1; localStorage.setItem("rb_pushask_no", String(n)); if (n >= 2) localStorage.setItem("rb_later_pushask", String(Date.now() + 3650 * 864e5)); } catch {} return; }   // zweimal nein → nicht mehr fragen (Schalter bleibt in der Fahrt und in den Einstellungen)
+    if (!ok) { funnel("push_skip"); notNow(); try { const n = +(localStorage.getItem("rb_pushask_no") || 0) + 1; localStorage.setItem("rb_pushask_no", String(n)); if (n >= 2) localStorage.setItem("rb_later_pushask", String(Date.now() + 3650 * 864e5)); } catch {} if (view === "home") render(); return; }   // zweimal nein → nicht mehr fragen (Schalter bleibt in der Fahrt und in den Einstellungen)
     try { await enablePush(); flash = "Mitteilungen sind an – ich melde mich, wenn etwas nicht klappt."; } catch (e) { notNow(); alert(`Mitteilungen gehen gerade nicht\n\n${e.message}`); }
     return render();
   }
@@ -4714,11 +4747,21 @@ function infoDlg(title, html) {
 }
 const askPushSoon = () => setTimeout(() => askPush().catch(() => {}), 700);
 // Auf einer laufenden oder bald startenden Fahrt: deutlich sagen, wenn Warnungen aufs Handy aus sind – mit einem Knopf zum Einschalten
-function pushOffBox(t) {
+// Nach dem Anlegen nur eine Karte auf einmal (Testrunde 23.12., Charlotte): erst Mitteilungen, dann „Fährst du das öfter?“ bzw. Rückfahrt.
+// Sind die Fragen beantwortet, bleibt nur der Hinweis stehen, dass Warnungen aus sind.
+const PUSH_LATER = new Set();
+function oneCard(t, an, sk) {
+  const rego = !an && !sk && REGO === t.id && !t.routine && !t.follow && t.phase === "before";
+  const ret = !an && t.phase === "before" && !["RISK", "LOST"].includes(t.status) && RET?.tripId === t.id;
+  const seen = PUSH_LATER.has(t.id) || (pushState() === "off" && later("pushask"));   // im Fenster schon „Jetzt nicht“ getippt
+  const push = (rego || ret) && seen ? "" : pushOffBox(t, rego || ret);
+  return push || (rego ? regoCard(t) : ret ? retCard(true) : "");
+}
+function pushOffBox(t, more = false) {
   if (!t || t.phase === "done" || t.follow === true || !pushHere() || !("Notification" in window)) return "";
   const ps = pushState(); if (ps === "on") return "";
   return `<div class="banner warnbox small row push-off" style="align-items:center;gap:10px"><span style="flex:1 1 12em">🔕 <b>Warnungen aufs Handy sind aus.</b> Klappt etwas nicht, erfährst du es nur, wenn du die App öffnest.</span>
-    <button class="btn mini" data-pushfix="${ps}">${ps === "blocked" ? "So einschalten" : "Einschalten"}</button></div>`;
+    <button class="btn mini" data-pushfix="${ps}">${ps === "blocked" ? "So einschalten" : "Einschalten"}</button>${more ? `<button class="link small push-later" data-pushlater="${t.id}">Später</button>` : ""}</div>`;
 }
 // Browser nach der Erlaubnis fragen – und anonym zählen, was dabei herauskommt (abgelehnt / ohne Antwort, z. B. nur „leise“ Glocke in Chrome)
 function askPerm() {
@@ -4733,7 +4776,9 @@ async function enablePush(quiet = false) {
   if ((Notification.permission === "granted" ? "granted" : await askPerm()) !== "granted") throw new Error("Ohne Erlaubnis kann ich dich unterwegs nicht benachrichtigen.");
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(cfg.vapid) });
+  // Morgentest 23.12.: rohe englische Browsermeldung („Registration failed - permission denied“) nicht zeigen
+  if (!sub) try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(cfg.vapid) }); }
+    catch { throw new Error("Dein Browser lässt gerade keine Mitteilungen zu. Prüf in den Einstellungen des Browsers, ob Mitteilungen für umstiegsheld.de erlaubt sind, und versuch es dann noch einmal."); }
   await api("/api/push", { method: "POST", body: sub.toJSON() });
   localStorage.setItem("rb_push", "1"); funnel("push");
   if (!quiet) await api("/api/push/test", { method: "POST" }).catch(() => {});
@@ -4908,11 +4953,17 @@ async function shareLive(t, btn) {
   } catch (e) { alert(`Teilen ging nicht\n\n${e.message}`); }
   finally { if (btn) btn.disabled = false; }
 }
+// Aktuelle Lage für „Verbindung zum Übernehmen“ – die Zeilen darüber nennen die Planzeiten (Testrunde 23.12., Wilfried)
+function shareLate(t) {
+  const a = t.legs[0].dep, z = t.legs[t.legs.length - 1].arr, d = x => Math.round((Date.parse(x.rt || x.plan) - Date.parse(x.plan)) / MIN), gone = t.legs.find(l => l.dep.cancelled || l.arr.cancelled);
+  if (gone) return `Achtung: ${gone.label} fällt laut Live-Daten aus (Stand ${hm(new Date().toISOString())}).`;
+  return d(a) < 3 && d(z) < 3 ? "" : `Aktuell (Stand ${hm(new Date().toISOString())}): ab ${hm(a.rt || a.plan)}${d(a) >= 1 ? ` (+${d(a)} Min.)` : ""}, an ${hm(z.rt || z.plan)}${d(z) >= 1 ? ` (+${d(z)} Min.)` : ""}`;
+}
 async function shareConn(t, btn) {
   if (btn) btn.disabled = true;
   try {
     const { url } = await api(`/api/trips/${t.id}/share`, { method: "POST" });
-    const L = tripLines(t.legs), text = `${L.head}\n${L.when}\n${t.legs.map(legLine).join("\n")}\n\nIn Umstiegsheld übernehmen und überwachen lassen:`;
+    const L = tripLines(t.legs), now = shareLate(t), text = `${L.head}\n${L.when}\n${t.legs.map(legLine).join("\n")}${now ? `\n${now}` : ""}\n\nIn Umstiegsheld übernehmen und überwachen lassen:`;
     await sendText(L.head, text, url);
   } catch (e) { alert(`Teilen ging nicht\n\n${e.message}`); }
   finally { if (btn) btn.disabled = false; }
@@ -4989,8 +5040,9 @@ async function takeSharedTrip(code) {
   const L = tripLines(sh.legs);
   const yes = await ask(`Verbindung übernehmen?\n\n${L.head}\n${L.when}\n\n${sh.legs.map(legLine).join("\n")}\n\nJemand hat dir diese Verbindung geschickt. Ich überwache sie dann auch für dich und melde mich, wenn etwas nicht klappt.`, { ok: "Bei mir überwachen", cancel: "Nein danke" });
   if (!yes) return;
+  const ticket = await askTicket(sh.legs);
   try {
-    const r = await api("/api/trips", { method: "POST", body: { legs: sh.legs.map(l => ({ ...l, minT: MINT })), ticket: "flex", src: "share" } });
+    const r = await api("/api/trips", { method: "POST", body: { legs: sh.legs.map(l => ({ ...l, minT: MINT })), ticket, src: "share" } });
     flash = r.existed ? "Diese Verbindung überwachst du schon." : "Übernommen – ich überwache die Verbindung jetzt für dich.";
     await loadTrips(); openId = r.id; sheetId = null; go("home"); askPushSoon();
   } catch (e) { alert(/schon überwacht/.test(e.message) ? `Schon vorhanden\n\n${e.message}` : `Übernehmen ging nicht\n\n${e.message}`); }
@@ -5039,12 +5091,13 @@ const shareCode = new URLSearchParams(location.search).get("v");
 if (shareCode) history.replaceState(null, "", "/");
 const linkCode = new URLSearchParams(location.search).get("link");
 if (linkCode) { history.replaceState(null, "", "/"); view = "settings"; DEV.join = true; DEV.input = linkCode; }
-// Sofort den letzten Stand zeigen (aus dem Gerät), dann im Hintergrund frisch laden
+// Sofort den letzten Stand zeigen (aus dem Gerät), dann im Hintergrund frisch laden. loadedAt = Uhrzeit dieses Stands: sonst gilt er
+// nach einem Neustart ohne Netz weiter als „Live“ (Testrunde 23.12., Bastian)
 try { navigator.sendBeacon("/api/hit", "/"); } catch {}   // App geöffnet (Aufrufzahl auf der Betriebsseite)
 funnel("open");
 window.addEventListener("appinstalled", () => funnel("install"));
 if (isIOS && standalone) funnel("ios_home");   // iPhone/iPad: zum ersten Mal vom Home-Bildschirm geöffnet (appinstalled gibt es dort nicht)
-try { const c = JSON.parse(localStorage.getItem("rb_trips_cache") || "null"); if (c?.trips?.length && Date.now() - c.at < 12 * 3600e3) { trips = c.trips; render(); } } catch {}
+try { const c = JSON.parse(localStorage.getItem("rb_trips_cache") || "null"); if (c?.trips?.length && Date.now() - c.at < 12 * 3600e3) { trips = c.trips; loadedAt = c.at; if (navigator.onLine === false) OFFLINE = c.at; render(); } } catch {}
 loadTrips().then(() => { render(); schedule(); takeShared(); checkPush(); syncFavs().then(() => { if (view === "add") render(); }); syncPrefs().then(ch => { if (ch) render(); });
   if (linkCode) setTimeout(() => joinDevice(linkCode), 300);
   if (shareCode) setTimeout(() => takeSharedTrip(shareCode), 300);

@@ -20,14 +20,21 @@
   <meta name="theme-color" content="#0f2a3d">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
-  <style>main.legal { max-width: 720px; margin: 0 auto; padding: 16px 18px 40px; line-height: 1.55; } main.legal h2 { font-size: 18px; margin: 22px 0 6px; } main.legal p, main.legal li { color: var(--ink); } main.legal ul { padding-left: 20px; } main.legal a { color: var(--accent); }</style>
+  <style>main.legal { max-width: 720px; margin: 0 auto; padding: 16px 18px 40px; line-height: 1.55; } main.legal h2 { font-size: 18px; margin: 22px 0 6px; } main.legal p, main.legal li { color: var(--ink); } main.legal ul, main.legal ol { padding-left: 20px; } main.legal a { color: var(--accent); }</style>
   <script>try { const t = localStorage.getItem("rb_theme"); if (t && t !== "auto") document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body>
   <header class="top"><a class="hdr-back" href="/" style="text-decoration:none">‹ Umstiegsheld öffnen</a><a class="brand" href="/" style="text-decoration:none"><img src="/icon.svg" alt="" width="28" height="28"><span>Umstiegsheld</span></a></header>
   <main class="legal">
     <h1>Datenschutz</h1>
-    <p>Kurz gesagt: Umstiegsheld braucht kein Konto, keinen Namen und keine E-Mail-Adresse. Gespeichert wird nur, was nötig ist, um deine Fahrten zu überwachen.</p>
+    <h2 id="kurz">Kurz gesagt</h2>
+    <ol>
+      <li><b>Was:</b> Gespeichert werden eine zufällige Gerätekennung, deine Fahrten und was du selbst anlegst (z. B. Orte, Favoriten). Du brauchst keine Anmeldung, keinen Namen und keine E-Mail-Adresse.</li>
+      <li><b>Wofür:</b> Um deine Fahrten zu überwachen und dich zu warnen. Keine Werbung, kein Tracking, kein Verkauf von Daten.</li>
+      <li><b>Wie lange:</b> Fahrten werden wenige Stunden nach der Ankunft gelöscht, unbenutzte Geräte nach 60 Tagen. Mit „Alle meine Daten löschen“ löschst du deine Daten sofort. <a href="#dauer">Alle Fristen</a></li>
+      <li><b>Wer hilft mit:</b> Cloudflare (Betrieb), Supabase (Datenbank in der EU), Deutsche Bahn, Transitous und VBB (Fahrplandaten), der Push-Dienst deines Browsers (Mitteilungen) und Google (nur wenn du mir eine Hilfe-Frage schickst). <a href="#dienstleister">Wer was bekommt</a></li>
+      <li><b>KI:</b> Nur wenn du ein Ticket, einen Screenshot oder Text einlesen lässt oder in der Hilfe eine Frage stellst, geht dieser Inhalt an die KI Claude von Anthropic in den USA. <a href="#ki">Mehr zur KI</a></li>
+    </ol>
     <h2>Verantwortlich</h2>
     <p>Peter Seher, Ruhlaer Straße 27, 14199 Berlin, <a href="mailto:kontakt@umstiegsheld.de">kontakt@umstiegsheld.de</a></p>
     <h2>Was gespeichert wird</h2>
@@ -46,17 +53,25 @@
     <h2>Meine Orte</h2>
     <p>Wenn du unter „Schnell weg“ Orte wie „Zuhause“ oder „Arbeit“ speicherst, werden Name, Adresse bzw. Haltestelle und deren Koordinaten wie deine Favoriten mit deinem (anonymen) Konto gespeichert, damit sie auf deinen verbundenen Geräten verfügbar sind. Für die Adresssuche wird dein Suchtext an Transitous übermittelt. Du kannst jeden Ort jederzeit löschen; beim Löschen deiner Daten werden auch die Orte gelöscht.</p>
     <h2>Verbindung teilen</h2>
-    <p>Wenn du „Teilen“ tippst, lege ich nur die Verbindung selbst (Züge/Busse, Halte, Zeiten, Gleise) unter einem kurzen, zufälligen Link ab – ohne deinen Namen, dein Gerät oder dein Konto. Wer den Link hat, kann die Verbindung ansehen und bei sich überwachen lassen. Der Link wird einen Tag nach der Fahrt automatisch gelöscht. Bei einer regelmäßigen Fahrt kommen Fahrtage und Uhrzeit dazu (nicht der Name, den du ihr gegeben hast); dieser Link gilt 60 Tage.</p>
+    <p>Wenn du „Teilen“ tippst, lege ich nur die Verbindung selbst (Züge/Busse, Halte, Zeiten, Gleise) unter einem kurzen, zufälligen Link ab – ohne deinen Namen, dein Gerät oder dein Konto und ohne den Fußweg von deinem Standort oder zu deiner Zieladresse. Wer den Link hat, kann die Verbindung ansehen und bei sich überwachen lassen. Der Link wird einen Tag nach der Fahrt automatisch gelöscht. Bei einer regelmäßigen Fahrt kommen Fahrtage und Uhrzeit dazu (nicht der Name, den du ihr gegeben hast); dieser Link gilt 60 Tage.</p>
     <h2>Regelmäßige Fahrten und Pakete teilen</h2>
-    <p>Teilst du einen festen Weg oder ein Paket, lege ich Strecke, Tage und Zeiten unter einem kurzen, zufälligen Link ab – bei Paketen auch die gewählten Orte mit Name und Adresse bzw. Koordinaten (z. B. „Zuhause“), nicht aber deinen Namen, dein Gerät oder dein Konto. Vor dem Teilen eines Pakets weist die App darauf hin. Der Link wird nach 60 Tagen gelöscht.</p>
+    <p>Teilst du einen festen Weg oder ein Paket, lege ich Strecke, Tage und Zeiten unter einem kurzen, zufälligen Link ab. Hast du als Start oder Ziel eine Adresse oder einen eigenen Ort gewählt und lässt die Verbindung jeden Tag neu suchen (Zeitfenster oder Wochenplan), steht auch dieser Ort im Link. Bei Paketen stehen die gewählten Orte immer mit Name und Adresse bzw. Koordinaten darin (z. B. „Zuhause“). Dein Name, dein Gerät und dein Konto stehen nicht darin. Vor dem Teilen eines Pakets weist die App darauf hin. Der Link wird nach 60 Tagen gelöscht.</p>
     <h2>Live-Link</h2>
     <p>Mit „Ankunft &amp; Live-Link“ bekommt eine Fahrt einen zufälligen Link. Wer ihn hat, sieht ohne Anmeldung den aktuellen Stand dieser einen Fahrt: Züge/Busse, Halte, Zeiten, Gleise und ob ein Umstieg knapp wird – nicht deinen Namen, dein Gerät, deinen Standort oder andere Fahrten. Ein paar Stunden nach der Ankunft zeigt der Link nichts mehr, einen Tag später wird er gelöscht. Wer über den Link „Mitverfolgen“ tippt, bekommt eine eigene Kopie dieser Fahrt in Umstiegsheld; dabei erfährst weder du, wer mitverfolgt, noch die andere Person etwas über dich.</p>
     <h2>Wiederherstellungscode</h2>
     <p>Erstellst du in den Einstellungen einen Wiederherstellungscode, speichere ich davon nur einen nicht umkehrbaren Prüfwert – den Code selbst kenne nur du. Mit ihm holst du dein Konto auf jedem Gerät zurück. Ist kein Gerät mehr mit dem Konto verbunden, hebe ich es mit Code noch ein Jahr auf, danach wird es gelöscht.</p>
-    <h2>Standort</h2>
-    <p>Dein Standort wird nur abgefragt, wenn du ausdrücklich „Mein Standort“, „In der Nähe“ oder bei „Wann muss ich los?“ „Zu Fuß“ bzw. „Mit dem Auto“ antippst. Er wird dann für diese eine Suche verwendet (an die Verbindungs- bzw. Wegsuche übermittelt) und nicht gespeichert. Bei „Wann muss ich los?“ merkt sich nur dein Gerät die errechneten Minuten, nicht den Ort.</p>
+    <h2 id="standort">Standort</h2>
+    <p>Nach deinem Standort fragt die App erst, wenn du etwas antippst, das ihn braucht:</p>
+    <ul>
+      <li><b>„Schnell weg – wohin?“</b>: Der Standort wird gleich beim Antippen abgefragt, weil er dein Start ist. Das gilt auch, wenn du unter „Meine Orte“ auf „Hier“ oder auf einen Ort tippst.</li>
+      <li><b>„Mein Standort“</b>, <b>„Abfahrten in der Nähe“</b> und <b>„Ich sitze in einer Bahn“</b>.</li>
+      <li><b>„Wann muss ich los?“</b> mit „Zu Fuß“ oder „Mit dem Auto“. Dein Gerät merkt sich davon nur die errechneten Minuten, nicht den Ort.</li>
+      <li>Die Suche nach einem <b>anderen Weg ab deinem Standort</b> während einer Fahrt.</li>
+      <li><b>„Hier, wo ich gerade bin“</b> beim Anlegen eines Ortes.</li>
+    </ul>
+    <p>Der Standort wird für diese Suche an Umstiegsheld und an die Verbindungs- bzw. Wegsuche übermittelt und danach nicht aufbewahrt. Zwei Ausnahmen: Legst du eine Fahrt an, die an deinem Standort beginnt, wird dieser Startpunkt für den Fußweg mit der Fahrt gespeichert und mit ihr gelöscht (bei einer regelmäßigen Fahrt, solange du sie behältst). Und speicherst du deinen Standort selbst als Ort, bleibt er, bis du den Ort löschst.</p>
     <p>Hast du Umstiegsheld den Standort schon erlaubt und läuft auf einer Fahrt etwas nicht nach Plan (z. B. ein Anschluss wird knapp), prüft die App beim Öffnen dieser Fahrt (höchstens alle 3 Minuten) einmal, ob du noch auf deiner Strecke bist – z. B. falls du in einen anderen Zug gestiegen bist. Läuft alles nach Plan, wird der Standort dafür nicht abgefragt. Dazu wird der Standort an Umstiegsheld übermittelt, mit der Strecke verglichen und nicht gespeichert. Liegt er weit daneben, wird ab dort eine Verbindung gesucht (dafür gehen die Koordinaten an die Verbindungssuche). Ohne erteilte Erlaubnis fragt die App dafür nicht nach.</p>
-    <p>Vor dem Einsteigen prüft die App bei geöffneter Fahrt außerdem, ob du schon an der Haltestelle bist – dann zeigt sie, welche der gerade kommenden Bahnen oder Busse auch passen. Das geschieht nur, wenn du den Standort schon erlaubt hast, und nur auf deinem Gerät: Der Standort wird dafür nicht übertragen und nicht gespeichert.</p>
+    <p>Bei geöffneter Fahrt prüft die App außerdem, ob du schon an der Haltestelle oder am Umstieg bist – dann zeigt sie z. B., welche der gerade kommenden Bahnen oder Busse auch passen – und ob du weit weg von der Strecke bist, weil du die Fahrt nur aus der Ferne verfolgst. Das geschieht nur, wenn du den Standort schon erlaubt hast, und nur auf deinem Gerät: Der Standort wird dafür nicht übertragen und nicht gespeichert.</p>
     <p>Damit die Adresssuche passende Treffer zuerst zeigt (z. B. in München die Münchner Straße), richtet sie sich nach deinem gewählten Start, nach deinem Standort (nur wenn du ihn Umstiegsheld schon erlaubt hast), nach einem gespeicherten Ort oder deiner letzten Fahrt. Ist nichts davon bekannt, nutzt der Server den ungefähren Ort deines Internetanschlusses (Stadt), den der Hostingdienst Cloudflare mitliefert. Diese Angaben dienen nur der Sortierung der Treffer und werden nicht gespeichert; an die Adresssuche (Transitous) geht dabei nur ein gerundeter Ort.</p>
     <h2 id="ki">Tickets und Screenshots – Auslesen mit KI</h2>
     <p>Wenn du unter „Gebuchte Reise überwachen“ ein Ticket, einen Screenshot oder einen Text einfügst, wird dieser Inhalt an die KI <b>Claude</b> von Anthropic (USA) geschickt, die daraus die Verbindung herausliest. Ticket oder Bild werden danach nicht gespeichert – nur die erkannte Verbindung. Anthropic verwendet über die Schnittstelle übermittelte Inhalte nach eigenen Angaben nicht zum Training. Die Übermittlung in die USA erfolgt auf Grundlage der EU-Standardvertragsklauseln. Wenn du das nicht möchtest, gib die Verbindung einfach selbst ein.</p>
@@ -68,7 +83,7 @@
     <p>Um zu sehen, wie oft die App und die Infoseiten geöffnet werden, zählt Umstiegsheld Aufrufe je Seite und Stunde – nur als Zahl. Dabei werden keine Cookies gesetzt und weder deine IP-Adresse noch dein Gerät oder dein Konto gespeichert.</p>
     <h2 id="rueckmeldung">Rückmeldungen</h2>
     <p>Beantwortest du eine kurze Frage wie „Hat dir Umstiegsheld heute geholfen?“ oder schreibst du unter Einstellungen → „Rückmeldung“ etwas, speichere ich deine Antwort und deinen Text zusammen mit der internen Kontonummer, damit nicht unbegrenzt viele Rückmeldungen von einem Konto kommen. Namen oder Fahrtdaten werden dabei nicht gespeichert. Rückmeldungen werden nach einem Jahr gelöscht. Nichts davon geht an die KI.</p>
-    <h2>Dienstleister</h2>
+    <h2 id="dienstleister">Dienstleister</h2>
     <ul>
       <li><b>Cloudflare</b> (Betrieb der App und Server) – kann technisch die IP-Adresse verarbeiten.</li>
       <li><b>Supabase</b> (Datenbank, Rechenzentrum in Irland/EU).</li>
@@ -78,7 +93,7 @@
       <li>Der Push-Dienst deines Browsers (z. B. Google, Apple, Mozilla) stellt Mitteilungen zu.</li>
       <li>Tippst du auf „Weg zeigen“ oder „Ticket kaufen“, öffnet sich Google Maps bzw. Apple Karten oder bahn.de – dafür gelten deren Datenschutzhinweise. Umstiegsheld übergibt nur Start, Ziel und Zeit.</li>
     </ul>
-    <h2>Wie lange</h2>
+    <h2 id="dauer">Wie lange</h2>
     <p>Fahrten werden wenige Stunden nach der Ankunft gelöscht (spätestens etwa 5 Stunden danach). Geräte, die 60 Tage nicht benutzt wurden, werden samt ihren Daten gelöscht. Einzelne Fahrten, regelmäßige Fahrten und Favoriten kannst du jederzeit selbst löschen; „Dieses Gerät trennen“ in den Einstellungen entfernt das Gerät.</p>
     <p>Mit <b>„Alle meine Daten löschen“</b> (Einstellungen → Über &amp; Rechtliches) löschst du alles auf einmal: Konto, Geräte-Verbindungen, Fahrten samt Live-Links, regelmäßige Fahrten, Orte, Favoriten, Hilfe-Fragen und Rückmeldungen – auch auf deinen anderen verbundenen Geräten. Links, mit denen du eine Verbindung oder eine regelmäßige Fahrt geteilt hast, enthalten keinen Bezug zu deinem Konto und laufen wie oben beschrieben ab. Anonyme Umstiegszeiten und die Betriebsstatistik bleiben, weil sie keiner Person zugeordnet sind.</p>
     <p>Hilfe-Fragen werden nach 180 Tagen gelöscht, geteilte Links nach der Fahrt bzw. nach 60 Tagen.</p>

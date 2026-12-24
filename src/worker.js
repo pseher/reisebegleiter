@@ -442,7 +442,7 @@ async function api(req, env, url) {
 
   if (p === "/api/register" && method === "POST") {
     // Vorschau-Dienste, Suchmaschinen und Testautomaten legen keine Konten an
-    if (/bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|whatsapp|telegram/i.test(req.headers.get("User-Agent") || "")) return fail(403, "Kein Konto für automatische Aufrufe");
+    if (/bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|whatsapp|telegram/i.test(req.headers.get("User-Agent") || "")) return fail(403, "Dein Browser wurde als automatischer Zugriff erkannt. Bitte öffne Umstiegsheld in einem normalen Browser wie Chrome, Safari oder Firefox.");
     if (!(await db.guard(env, `reg-ip:${(await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12)}`, 3600, 200))) return fail(429, "Gerade zu viele neue Geräte von diesem Anschluss. Bitte später noch einmal.");
     // Woher kommen neue Geräte? Nur die Art des Browsers zählen (In-App-Browser von Instagram/Facebook, sonst System) – die Kennung wird nicht gespeichert
     { const ua = req.headers.get("User-Agent") || "";
@@ -485,6 +485,7 @@ async function api(req, env, url) {
   }
 
   // Geteilte Verbindung abrufen – ohne Konto, damit auch neue Nutzer sie sehen können
+  if (/^\/api\/shared\//.test(p) && !/^\/api\/shared\/[A-Za-z0-9_-]{8,16}$/.test(p)) return fail(404, "Diesen Link gibt es nicht (mehr).");   // unvollständig kopiert
   const mg = /^\/api\/shared\/([A-Za-z0-9_-]{8,16})$/.exec(p);
   if (mg && method === "GET") {
     const sh = await db.get(env, "rb_shares", mg[1]).catch(() => null);
