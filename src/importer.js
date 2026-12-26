@@ -139,7 +139,7 @@ const userErr = msg => Object.assign(new Error(msg), { user: true });
 export const onlyBahnLink = text => { const t = String(text || "").trim();
   return /^https?:\/\/(www\.)?(bahn\.de|int\.bahn\.de)\/\S*$/i.test(t) && !/\d{1,2}:\d{2}/.test(t); };
 
-export async function importTrip(env, { text = "", files = [] }) {
+export async function importTrip(env, { text = "", files = [], reserve = async () => true }) {
   let data;
   if (!files.length && onlyBahnLink(text))
     throw userErr("In diesem Link steht die Verbindung selbst nicht drin – die Bahn speichert sie nur auf ihrer Seite. So klappt es: in der DB-App bei der Verbindung „Teilen“ → „Text kopieren“ und hier einfügen, oder einfach einen Screenshot der Reiseübersicht.");
@@ -155,8 +155,9 @@ export async function importTrip(env, { text = "", files = [] }) {
     let fail = null;
     data = await ask(env, MODEL(env), content).catch(e => { fail = e; console.log("Import (schnell):", e.message); return { trips: [] }; });
     if (!data.trips?.some(t => t.legs?.length)) {
-      count("imp_strong");
-      const d2 = await ask(env, MODEL_STRONG(env), content).catch(e => { console.log("Import (stark):", e.message); return null; });
+      // Zweiter Versuch mit dem starken Modell ist eine eigene KI-Anfrage: zählt im Gesamt-Deckel mit, ist er voll, entfällt sie
+      const ok = await reserve().catch(() => false); if (ok) count("imp_strong");
+      const d2 = !ok ? null : await ask(env, MODEL_STRONG(env), content).catch(e => { console.log("Import (stark):", e.message); return null; });
       if (d2) data = d2;
       else if (fail) throw userErr("Das Einlesen klappt gerade nicht. Bitte gleich noch einmal versuchen – oder die Verbindung über „Von / Nach“ suchen.");
     }

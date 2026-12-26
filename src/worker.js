@@ -67,6 +67,7 @@ async function device(env, req) {
 // Reise gehört zum Konto dieses Geräts (alle verbundenen Geräte dürfen sie sehen und ändern)
 const ownTrip = async (env, dev, id) => { const t = await db.get(env, "rb_trips", id); return t && (t.account_id || t.device_id) === dev.account_id ? t : null; };
 const LABEL = s => String(s || "").replace(/[^\p{L}\p{N} .\-]/gu, "").slice(0, 30) || null;
+const IMPORT_MAX = 9e6;   // alle Dateien zusammen (Base64-Zeichen, rund 6,5 MB): ein großes PDF plus Screenshots
 const CODE_MIN = 30;   // 30 statt 10 Min.: Safari öffnen, auf den Home-Bildschirm legen, App öffnen, Code eingeben (Ina/Leon 19.12.)
 // Tage um n verschieben (Rückweg am nächsten Tag: Mo → Di, So → Mo)
 const shiftDays = (days, n) => (n ? [...new Set(days.map(d => ((d - 1 + n) % 7) + 1))].sort() : days);
@@ -647,22 +648,26 @@ async function api(req, env, url) {
     return json(await departures(env, eva, t));
   }
 
-  // Reise einlesen (Screenshot, PDF, Text/Link) – mit Tageslimit pro Gerät
+  // Reise einlesen (Screenshot, PDF, Text/Link) – mit Tageslimit pro Konto
   if (p === "/api/import" && method === "POST") {
     const b = await jsonBody(req);
     const files = (Array.isArray(b.files) ? b.files : []).filter(f => f && typeof f.data === "string" && f.data.length < 7e6).slice(0, 3);
     const text = String(b.text || "").slice(0, 8000);
     if (!files.length && text.trim().length < 10) return fail(400, "Bitte einen Screenshot, ein PDF oder einen Text mit der Verbindung einfügen.");
     if (!files.length && onlyBahnLink(text)) return count("imp_reject"), fail(400, "In diesem Link steht die Verbindung selbst nicht drin – die Bahn speichert sie nur auf ihrer Seite. So klappt es: in der DB-App bei der Verbindung „Teilen“ → „Text kopieren“ und hier einfügen, oder einfach einen Screenshot der Reiseübersicht.");
-    const day = new Date().toISOString().slice(0, 10), use = dev.usage?.day === day ? dev.usage.n : 0, limit = +(env.IMPORT_DAILY_LIMIT || 10);
+    if (files.reduce((n, f) => n + f.data.length, 0) > IMPORT_MAX) return fail(413, "Die Dateien sind zusammen zu groß. Bitte einzeln einlesen oder Screenshots statt PDF nehmen.");
+    // Zähler werden VOR der KI-Anfrage in einem Schritt erhöht (rb_guard_hit) – auch viele gleichzeitige Anfragen kommen so nicht über das Limit.
+    // Erst Konto und Anschluss, dann alle zusammen: wer schon gebremst ist, verbraucht nichts mehr für die anderen.
+    const day = new Date().toISOString().slice(0, 10), limit = +(env.IMPORT_DAILY_LIMIT || 10), ipLimit = +(env.IMPORT_IP_LIMIT || 40), all = +(env.IMPORT_GLOBAL_LIMIT || 150);
+    const hit = (key, max) => db.guard(env, `${key}:${day}`, 2 * 86400, max);   // Tag steht im Schlüssel, jeden Tag ein neuer Zähler
     count("imp_try");
-    if (use >= limit) { count("imp_limit"); return fail(429, `Heute schon ${limit} Reisen eingelesen. Morgen geht es weiter – oder die Verbindung über „Von / Nach“ suchen.`); }
-    // Gesamt-Deckel für alle zusammen (Kostenbremse), Standard 150 Einlesungen am Tag
-    const all = +(env.IMPORT_GLOBAL_LIMIT || 150), since = new Date(Date.parse(day + "T00:00:00Z")).toISOString();
-    const usedAll = (await db.statsSince(env, since).catch(() => [])).reduce((a, x) => a + (x.ai || 0), 0);
-    if (usedAll >= all) { count("imp_limit"); return fail(429, "Das Einlesen ist für heute ausgelastet. Bitte die Verbindung über „Von / Nach“ suchen – das geht genauso."); }
-    await db.update(env, "rb_devices", dev.id, { usage: { day, n: use + 1 } }).catch(() => {});
-    return json(await importTrip(env, { text, files }).catch(e => { count("imp_err"); throw e; }));
+    if (!(await hit(`imp:${dev.account_id}`, limit))) { count("imp_limit"); return fail(429, `Heute schon ${limit} Reisen eingelesen. Morgen geht es weiter – oder die Verbindung über „Von / Nach“ suchen.`); }
+    const ip = (await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12);   // Anschluss nur verschlüsselt; ein neues Gerät bringt so kein neues Kontingent
+    if (!(await hit(`imp-ip:${ip}`, ipLimit))) { count("imp_limit"); return fail(429, "Von diesem Anschluss wurde heute schon sehr viel eingelesen. Bitte die Verbindung über „Von / Nach“ suchen."); }
+    // Gesamt-Deckel für alle zusammen (Kostenbremse), Standard 150 KI-Anfragen am Tag; Hilfe-Fragen haben ihren eigenen Zähler
+    const reserve = () => hit("imp-all", all);
+    if (!(await reserve())) { count("imp_limit"); return fail(429, "Das Einlesen ist für heute ausgelastet. Bitte die Verbindung über „Von / Nach“ suchen – das geht genauso."); }
+    return json(await importTrip(env, { text, files, reserve }).catch(e => { count("imp_err"); throw e; }));
   }
 
   // Verbindungssuche Von → Nach

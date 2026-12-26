@@ -19,7 +19,7 @@ Die Bahnhofssuche braucht keine DB-Abfrage (eingebaute Stationsliste, Quelle DB 
    - `DB_CLIENT_ID`, `DB_API_KEY` – dieselben wie bei PlanFlink
    - `VAPID_JWK` – denselben Wert wie bei PlanFlink übernehmen oder neu erzeugen: `node tools/vapid.mjs`
    - `ANTHROPIC_KEY` – für „Reise einfügen“ (Screenshot/PDF/Text), derselbe wie beim PlanFlink-KI-Worker
-   - optional als Variable: `IMPORT_DAILY_LIMIT` (Standard 15 Einlesungen pro Gerät und Tag)
+   - optional als Variable: `IMPORT_DAILY_LIMIT` (Standard 10 Einlesungen pro Konto und Tag), `IMPORT_IP_LIMIT` (Standard 40 pro Anschluss und Tag), `IMPORT_GLOBAL_LIMIT` (Standard 150 KI-Anfragen am Tag für alle)
 3. Adresse aufrufen (z. B. `https://reisebegleiter.<konto>.workers.dev`), Reise anlegen, Mitteilungen erlauben.
    Eigene Domain später unter **Einstellungen → Domains & Routen**.
 
