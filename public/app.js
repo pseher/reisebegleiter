@@ -2479,7 +2479,7 @@ function appCard() {
     ${row("Browser", esc(bShown) + (isIOS ? " (iPhone/iPad)" : isAndroid ? " (Android)" : ""))}
     ${row("Als App", standalone ? "installiert" : "nicht installiert – läuft im Browser", standalone ? "ok-t" : "")}
     ${row("Mitteilungen", pushTxt, ps === "on" ? "ok-t" : ps === "off" ? "" : "late")}
-    <div class="kv"><span>Abends Bescheid für morgen<br><small class="muted">20 Uhr: erste regelmäßige Fahrt und gemeldete Störungen</small></span><button class="chip" id="eveTick" style="flex:0 0 auto;min-width:56px;height:auto;align-self:center" aria-pressed="${EVE}">${EVE ? "an" : "aus"}</button></div>
+    <div class="kv"><span>Abends Bescheid für morgen<br><small class="muted">20 Uhr: erste regelmäßige Fahrt und gemeldete Störungen${EVE && ps !== "on" ? "<br>Kommt erst, wenn Mitteilungen eingeschaltet sind." : ""}</small></span><button class="chip" id="eveTick" style="flex:0 0 auto;min-width:56px;height:auto;align-self:center" aria-pressed="${EVE}">${EVE ? "an" : "aus"}</button></div>
     ${standalone ? "" : weakBrowser() ? `<p class="small" style="margin:10px 0 6px">In ${esc(BNAME())} gehen keine Mitteilungen aufs Handy, und „Zum Startbildschirm“ legt nur eine Verknüpfung an. Die App selbst funktioniert – Warnungen siehst du beim Öffnen.
         Mitteilungen gehen z. B. in <b>Firefox</b>, <b>Samsung Internet</b>, <b>Edge</b> oder <b>Chrome</b>. Deine Fahrten nimmst du mit: bei „Deine Geräte“ einen Code anzeigen und im anderen Browser eingeben.</p>
         ${isAndroid ? `<div class="chips">${openerBtns("chip")}</div>` : ""}`
