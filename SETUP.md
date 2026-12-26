@@ -44,6 +44,12 @@ den Workers-Paid-Tarif (5 $/Monat) nehmen.
 in Cloudflare unter Settings → Variables and Secrets ein Secret `DIAG_KEY` anlegen (beliebiger langer Text)
 und dann `/api/health?probe=1` mit dem Header `X-Diag-Key: <DIAG_KEY>` aufrufen (z. B. `curl -H "X-Diag-Key: …" https://umstiegsheld.de/api/health?probe=1`), mindestens 16 Zeichen. Ohne Schlüssel antwortet `/api/health` nur `{"ok":true}`.
 
+## Testzugang für den Morgentest
+`/api/register` lehnt automatische Browser ab. Der eigene Morgentest darf durch, wenn er den Header `X-Test-Key` mitschickt:
+in Cloudflare das **Geheimnis** `TEST_KEY` anlegen (langer Zufallstext, mindestens 16 Zeichen) und denselben Wert dem Morgentest als Umgebungsvariable geben – nie ins Repo, nie in den Chat.
+Den Header nur an `/api/register` hängen (Playwright: `page.route("**/api/register", r => r.continue({ headers: { ...r.request().headers(), "x-test-key": process.env.TEST_KEY } }))`).
+Testgeräte heißen „TEST Morgentest“ und zählen als `reg_test`, nicht als neue Nutzer. Abschalten: Geheimnis löschen.
+
 ## Notschalter (im Notfall Funktionen abschalten, ohne Code)
 
 Cloudflare → Workers & Pages → reisebegleiter → Einstellungen → Variablen und Geheimnisse → Variable **NOTSCHALTER** (Typ Text) anlegen oder ändern → Bereitstellen. Wirkt nach wenigen Sekunden; `keep_vars = true` sorgt dafür, dass der nächste git push den Wert nicht löscht.

@@ -442,15 +442,17 @@ async function api(req, env, url) {
 
   if (p === "/api/register" && method === "POST") {
     // Vorschau-Dienste, Suchmaschinen und Testautomaten legen keine Konten an
-    if (isAutomat(req)) return fail(403, "Dein Browser wurde als automatischer Zugriff erkannt. Bitte öffne Umstiegsheld in einem normalen Browser wie Chrome, Safari oder Firefox.");
+    // Ausnahme: der eigene Morgentest weist sich mit TEST_KEY aus (Cloudflare-Geheimnis, mind. 16 Zeichen). Ohne das Geheimnis gibt es keine Ausnahme.
+    const testRun = keyOk(req.headers.get("X-Test-Key"), env.TEST_KEY);
+    if (!testRun && isAutomat(req)) return fail(403, "Dein Browser wurde als automatischer Zugriff erkannt. Bitte öffne Umstiegsheld in einem normalen Browser wie Chrome, Safari oder Firefox.");
     if (!(await db.guard(env, `reg-ip:${(await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12)}`, 3600, 200))) return fail(429, "Gerade zu viele neue Geräte von diesem Anschluss. Bitte später noch einmal.");
     // Woher kommen neue Geräte? Nur die Art des Browsers zählen (In-App-Browser von Instagram/Facebook, sonst System) – die Kennung wird nicht gespeichert
-    { const ua = req.headers.get("User-Agent") || "";
+    if (testRun) count("reg_test"); else { const ua = req.headers.get("User-Agent") || "";
       count(`reg_${/Instagram/i.test(ua) ? "ig" : /FBAN|FBAV|FB_IAB/i.test(ua) ? "fb" : /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Android/i.test(ua) ? "android" : "pc"}`); }
     const token = b64u(crypto.getRandomValues(new Uint8Array(24)));
     const b = await jsonBody(req);
     const acc = await db.insert(env, "rb_accounts", { favs: [] });
-    const d = await db.insert(env, "rb_devices", { token_hash: await sha(token), account_id: acc.id, label: LABEL(b.label) });
+    const d = await db.insert(env, "rb_devices", { token_hash: await sha(token), account_id: acc.id, label: testRun ? "TEST Morgentest" : LABEL(b.label) });
     return json({ id: d.id, token });
   }
 
