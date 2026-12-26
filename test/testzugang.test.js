@@ -20,3 +20,9 @@ test("Richtiger Schlüssel: Testgerät wird angelegt und ist erkennbar", async (
   const a = await r.json(), d = await worker.fetch(new Request("http://x/api/devices", { headers: { Authorization: `Bearer ${a.id}.${a.token}` } }), { MOCK: "1" }, { waitUntil: p => p });
   assert.match(JSON.stringify(await d.json()), /TEST Morgentest/);
 });
+
+test("Testzugang: Schlüssel auch mit „Bearer “ davor (Claude-Netzwerk-Geheimnis)", async () => {
+  assert.equal((await reg({ TEST_KEY: KEY }, { "X-Test-Key": `Bearer ${KEY}` })).status, 200);
+  assert.equal((await reg({ TEST_KEY: KEY }, { "X-Test-Key": "Bearer falsch-falsch-falsch-1234" })).status, 403);
+  assert.equal((await reg({ TEST_KEY: KEY }, { "X-Test-Key": "Bearer " })).status, 403);
+});

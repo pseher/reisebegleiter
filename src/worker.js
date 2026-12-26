@@ -443,7 +443,8 @@ async function api(req, env, url) {
   if (p === "/api/register" && method === "POST") {
     // Vorschau-Dienste, Suchmaschinen und Testautomaten legen keine Konten an
     // Ausnahme: der eigene Morgentest weist sich mit TEST_KEY aus (Cloudflare-Geheimnis, mind. 16 Zeichen). Ohne das Geheimnis gibt es keine Ausnahme.
-    const testRun = keyOk(req.headers.get("X-Test-Key"), env.TEST_KEY);
+    // Claudes Netzwerk-Geheimnis setzt immer „Bearer “ davor – mit und ohne Vorsatz annehmen (26.12.). Nicht über „Authorization“: das ist der Geräte-Schlüssel der App.
+    const testRun = keyOk(String(req.headers.get("X-Test-Key") || "").replace(/^Bearer\s+/i, ""), env.TEST_KEY);
     if (!testRun && isAutomat(req)) return fail(403, "Dein Browser wurde als automatischer Zugriff erkannt. Bitte öffne Umstiegsheld in einem normalen Browser wie Chrome, Safari oder Firefox.");
     if (!(await db.guard(env, `reg-ip:${(await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12)}`, 3600, 200))) return fail(429, "Gerade zu viele neue Geräte von diesem Anschluss. Bitte später noch einmal.");
     // Woher kommen neue Geräte? Nur die Art des Browsers zählen (In-App-Browser von Instagram/Facebook, sonst System) – die Kennung wird nicht gespeichert
