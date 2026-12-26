@@ -15,7 +15,7 @@ routes = [
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "404-page"            # unbekannte Adressen: echte 404 (public/404.html) statt Startseite – sonst „Soft-404“ bei Google
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/live"]
 
 [vars]
 SUPABASE_URL = "https://vhwajjbrpibdurlovrrz.supabase.co"   # PlanFlink-Projekt, Tabellen mit Präfix rb_

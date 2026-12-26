@@ -428,7 +428,7 @@ async function api(req, env, url) {
 
   // Seitenaufruf zählen (ohne Konto, ohne Cookies, ohne IP): nur die Seite, je Stunde summiert
   if (p === "/api/hit" && method === "POST") {
-    if (/bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|whatsapp|telegram/i.test(req.headers.get("User-Agent") || "")) return new Response(null, { status: 204 });
+    if (isAutomat(req)) return new Response(null, { status: 204 });
     const path = (await req.text().catch(() => "")).slice(0, 200);
     // Schritte auf dem Weg zur ersten Fahrt (je Gerät nur einmal, vom Gerät selbst gemerkt) – feste Liste, sonst nichts
     const f = /^#f:([a-z_]{2,12})$/.exec(path)?.[1];
@@ -442,7 +442,7 @@ async function api(req, env, url) {
 
   if (p === "/api/register" && method === "POST") {
     // Vorschau-Dienste, Suchmaschinen und Testautomaten legen keine Konten an
-    if (/bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|whatsapp|telegram/i.test(req.headers.get("User-Agent") || "")) return fail(403, "Dein Browser wurde als automatischer Zugriff erkannt. Bitte öffne Umstiegsheld in einem normalen Browser wie Chrome, Safari oder Firefox.");
+    if (isAutomat(req)) return fail(403, "Dein Browser wurde als automatischer Zugriff erkannt. Bitte öffne Umstiegsheld in einem normalen Browser wie Chrome, Safari oder Firefox.");
     if (!(await db.guard(env, `reg-ip:${(await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12)}`, 3600, 200))) return fail(429, "Gerade zu viele neue Geräte von diesem Anschluss. Bitte später noch einmal.");
     // Woher kommen neue Geräte? Nur die Art des Browsers zählen (In-App-Browser von Instagram/Facebook, sonst System) – die Kennung wird nicht gespeichert
     { const ua = req.headers.get("User-Agent") || "";
@@ -1681,6 +1681,11 @@ export function mergeNear(list) {
   return out.map(({ _k, ids, ...o }) => ({ ...o, ...(ids.length ? { id: ids[0], ids: ids.slice(0, 4) } : {}) }));
 }
 
+// Automatische Zugriffe (Vorschau-Dienste, Suchmaschinen, Testautomaten). Nicht „telegram“ allein: Der eingebaute Browser
+// von Telegram auf Android schickt „Telegram-Android“ mit – das sind echte Menschen (Morgentest 25.12.). Telegrams
+// Vorschau-Dienst heißt „TelegramBot“ und fällt unter „bot“. WhatsApp nur als Vorschau-Dienst (Kennung beginnt mit „WhatsApp/“).
+export const AUTOMAT = /bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|^whatsapp\//i;
+const isAutomat = req => AUTOMAT.test(req.headers.get("User-Agent") || "");
 // Anschluss für Sperren: IPv6 nach /64 zusammengefasst (sonst wechselt die Adresse beliebig), IPv4 einzeln
 const ipKey = req => { const ip = req.headers.get("CF-Connecting-IP") || "?"; return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") + "::/64" : ip; };
 // Anfrage-Body als Objekt – null, Zahlen, Texte oder kaputtes JSON werden zu {} (statt Absturz mit 502)
@@ -1697,6 +1702,8 @@ export default {
       catch (e) { if (!e.user) count("err_api"); console.log("API-Fehler:", e.stack || e.message); return fail(502, e.user ? e.message : "Da ist gerade etwas schiefgelaufen. Bitte gleich noch einmal versuchen."); }
       finally { ctx?.waitUntil?.(flush(env).catch(() => {})); }   // Abfragen dieser Anfrage mitzählen
     }
+    // Live-Ansicht ohne gültige Kennung: echte 404 (Seite „Nicht gefunden“) statt einer leeren Seite mit 200 (Morgentest 25.12.)
+    if (url.pathname === "/live" && !/^[A-Za-z0-9_-]{8,16}$/.test(url.searchParams.get("i") || "")) return env.ASSETS.fetch(new Request(new URL("/__kein-live-link__", url), req));
     return env.ASSETS.fetch(req);
   },
   async scheduled(_event, env, ctx) {

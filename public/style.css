@@ -14,7 +14,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-size: 1.0625rem; line-height: 1.45; }
 .top { position: sticky; top: 0; z-index: 5; background: var(--brand); color: #fff; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; }
-.brand { display: flex; align-items: center; gap: 10px; background: none; border: 0; color: inherit; font: 600 1.125rem/1 inherit; padding: 4px 0; cursor: pointer; }
+.brand { display: flex; align-items: center; gap: 10px; background: none; border: 0; color: inherit; font: 600 1.125rem/1 inherit; padding: 4px 0; min-height: 44px; cursor: pointer; }
 main { max-width: 560px; margin: 0 auto; padding: 16px 16px calc(env(safe-area-inset-bottom) + 32px); }
 h1 { font-size: 1.5rem; line-height: 1.2; margin: 8px 0 4px; }
 h2 { font-size: 1.1875rem; margin: 24px 0 8px; }
@@ -312,8 +312,8 @@ button.link { padding: 10px 4px; }
 .chips.days .chip { min-width: 0; padding: 0 2px; justify-content: center; text-align: center; }
 .rbody .rbtns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .rbody .rbtns .btn { margin: 0; white-space: normal; }
-.chk { display: flex; align-items: center; gap: 8px; margin: 6px 0; min-height: 36px; }
-.chk input { width: 20px; height: 20px; }
+.chk { display: flex; align-items: center; gap: 10px; margin: 4px 0; min-height: 44px; cursor: pointer; }   /* ganze Zeile antippbar, mind. 44 px */
+.chk input { width: 22px; height: 22px; flex: 0 0 auto; margin: 0; }
 input.txt { width: 100%; min-height: var(--tap); font: inherit; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); box-sizing: border-box; margin-bottom: 6px; }
 .danger-t { color: var(--lost); }
 .win-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
@@ -396,7 +396,7 @@ input.txt { width: 100%; min-height: var(--tap); font: inherit; padding: 10px 14
 .sos-btn, .btn.danger-fill { background: #b42318 !important; color: #fff !important; }
 /* Fußzeile: Impressum · Datenschutz · KI-Hinweis */
 .foot-legal { max-width: 720px; margin: 8px auto 0; padding: 14px 18px calc(18px + env(safe-area-inset-bottom)); text-align: center; font-size: 0.8125rem; color: var(--muted); }
-.foot-legal a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; padding: 11px 6px; display: inline-block; font-size: 0.875rem; }   /* Tippfläche ca. 42 px */
+.foot-legal a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; padding: 0 8px; display: inline-flex; align-items: center; min-height: 44px; font-size: 0.875rem; }   /* Tippfläche mind. 44 px (Morgentest 25.12.) */
 .foot-legal span { margin: 0 4px; } .foot-legal p { margin: 2px 0 0; font-size: 0.75rem; }
 .foot-legal nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 8px; }
 .hint-later { flex: 0 0 auto; margin-left: 6px; color: var(--muted); }
@@ -1258,5 +1258,5 @@ body.kb-open main { padding-bottom: 60vh; }
 .ub-pic { display: block; width: 100%; max-width: 280px; height: auto; margin: 8px auto 4px; }
 .ub-steps { margin: 6px 0 0; padding-left: 24px; font-size: 1rem; line-height: 1.45; } .ub-steps li { margin: 8px 0; padding-left: 4px; } .ub-steps li::marker { font-weight: 700; color: var(--accent); }
 /* Startseite: kurze Fußzeile, der Rest unter „Mehr“ */
-.foot-more { display: contents; } .foot-more summary { display: inline-block; list-style: none; cursor: pointer; padding: 11px 6px; font-size: 0.875rem; text-decoration: underline; text-underline-offset: 2px; }
+.foot-more { display: contents; } .foot-more summary { display: inline-flex; align-items: center; min-height: 44px; list-style: none; cursor: pointer; padding: 0 8px; font-size: 0.875rem; text-decoration: underline; text-underline-offset: 2px; }
 .foot-more summary::-webkit-details-marker { display: none; } .foot-more > div { flex: 1 0 100%; }
