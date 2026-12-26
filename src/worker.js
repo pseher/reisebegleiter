@@ -53,6 +53,32 @@ function notGate(env, p, method) {
   return fail(503, NOT_MSG[hit]);
 }
 
+// Bremse für alles, was fremde Fahrplan-Dienste (DB, VBB, Transitous) abfragt – sonst kann ein Einzelner die Kontingente leeren
+// und die Überwachung fällt für alle aus. Die Überwachung selbst (Cron) läuft nicht hierüber.
+// Drei Töpfe, damit Tippen und Suchen nie die Hilfe unterwegs blockieren. Werte je Stunde: Konto, Anschluss, alle zusammen.
+export const LIMITS = { tippen: [900, 3000, 20000], suche: [300, 1200, 6000], fahrt: [300, 1200, 6000] };
+const LIM_MSG = {
+  konto: "Das waren gerade sehr viele Abfragen. Bitte in etwa einer Stunde noch einmal – deine Fahrten werden weiter überwacht.",
+  alle: "Gerade ist sehr viel los. Bitte versuch es in ein paar Minuten noch einmal – deine Fahrten werden weiter überwacht.",
+};
+export function limitKey(p, method) {
+  if (/^\/api\/(stations(\/near)?|places\/search)$/.test(p)) return "tippen";
+  if (/^\/api\/(connections|departures|stopdepartures|tripstops|legstops|trainsnear|resolve|leg|ibnr)$/.test(p)) return "suche";
+  if (/^\/api\/trips\/[^/]+\/(coming|earlier)$/i.test(p)) return "fahrt";   // fragen auch beim Lesen ab
+  if (method === "GET" || method === "DELETE" || /\/(share|live)$/i.test(p)) return "";
+  return /^\/api\/(trips|routines|packages|follow)(\/|$)/.test(p) ? "fahrt" : "";
+}
+async function limitGate(env, req, dev, p, method) {
+  const k = limitKey(p, method); if (!k) return null;
+  const [acc, ip, all] = LIMITS[k];
+  // erst Konto und Anschluss, dann der gemeinsame Zähler: wer schon gebremst ist, verbraucht nichts mehr für die anderen
+  const own = await Promise.all([db.guard(env, `q-${k}:${dev.account_id}`, 3600, acc), db.guard(env, `q-${k}-ip:${await ipHash(req)}`, 3600, ip)]);
+  if (own.includes(false)) { count(`lim_${k}`); return fail(429, LIM_MSG.konto); }
+  if (!(await db.guard(env, `q-${k}-all`, 3600, all))) { count(`lim_${k}_all`); return fail(429, LIM_MSG.alle); }
+  return null;
+}
+const MAX_TRIPS = 20;   // laufende Fahrten je Konto (so viele zeigt die App höchstens)
+
 // Gerät per „Bearer <id>.<schlüssel>“ prüfen
 async function device(env, req) {
   const m = /^Bearer ([0-9a-f-]{36})\.([\w-]{20,})$/i.exec(req.headers.get("Authorization") || "");
@@ -452,6 +478,8 @@ async function api(req, env, url) {
     const testRun = keyOk(req.headers.get("X-Test-Key"), env.TEST_KEY);
     if (!testRun && isAutomat(req)) return fail(403, "Dieser Browser wird leider nicht unterstützt. Öffne umstiegsheld.de bitte in Chrome, Safari oder Firefox – dort klappt alles.");
     if (!(await db.guard(env, `reg-ip:${(await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12)}`, 3600, 200))) return fail(429, "Über dieses Internet (z. B. ein WLAN) melden sich gerade sehr viele neue Geräte an. Bitte in einer Stunde noch einmal versuchen.");
+    // Gesamtgrenze über alle Anschlüsse (der eigene Morgentest ist mit seinem Schlüssel ausgenommen)
+    if (!testRun && !(await db.guard(env, "reg-all", 3600, 500))) { count("lim_reg_all"); return fail(429, "Gerade melden sich sehr viele neue Geräte an. Bitte später noch einmal."); }
     // Woher kommen neue Geräte? Nur die Art des Browsers zählen (In-App-Browser von Instagram/Facebook, sonst System) – die Kennung wird nicht gespeichert
     if (testRun) count("reg_test"); else { const ua = req.headers.get("User-Agent") || "";
       count(`reg_${/Instagram/i.test(ua) ? "ig" : /FBAN|FBAV|FB_IAB/i.test(ua) ? "fb" : /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Android/i.test(ua) ? "android" : "pc"}`); }
@@ -505,6 +533,7 @@ async function api(req, env, url) {
 
   const dev = await device(env, req);
   if (!dev) return fail(401, "Gerät unbekannt");
+  const lim = await limitGate(env, req, dev, p, method); if (lim) return lim;
   // Wer etwas anlegt oder speichert, nutzt die App wirklich (für die Zahl „echte Nutzer“)
   if (method !== "GET" && /^\/api\/(trips|routines|favs|places|push|import|follow|recovery|devices\/join)/.test(p)) await db.markUsed(env, dev.account_id);
 
@@ -712,6 +741,7 @@ async function api(req, env, url) {
   if (p === "/api/resolve" && method === "POST") {
     const b = await jsonBody(req);
     if (!Array.isArray(b.legs) || !b.legs.length) return fail(400, "Verbindung fehlt");
+    if (b.legs.length > 8) return fail(400, "Höchstens 8 Teilstrecken pro Reise.");
     return json(await resolveConnection(env, b.legs));
   }
 
@@ -766,6 +796,7 @@ async function api(req, env, url) {
     const mine = await db.tripsOf(env, dev.account_id).catch(() => []);
     const twin = mine.find(t => t.active && !t.state?.follow && (sigOf(t.legs) === sigOf(clean) || tripSig(t.legs) === tripSig(clean)));
     if (twin) return json({ ...view(twin, Date.now()), existed: true }, 200);
+    if (mine.length >= MAX_TRIPS) return fail(429, `Du hast schon ${MAX_TRIPS} laufende Fahrten. Bitte lösche zuerst eine, die du nicht mehr brauchst.`);
     // Verspätungen, die die Suche schon kannte, gleich übernehmen (Mara-Test: U 7 war +6, die Fahrt rechnete aber bis zur ersten
     // Prüfung dieser Teilstrecke mit Fahrplan → falsches „knapp“, dieselbe U 7 als „sicherer“, „erwischt?“ zur falschen Zeit)
     const seedT = Date.now(), okRt = (rt, plan) => { const a = Date.parse(rt), b0 = Date.parse(plan); return Number.isFinite(a) && Number.isFinite(b0) && a - b0 >= MIN && a - b0 <= 180 * MIN ? new Date(a).toISOString() : null; };
@@ -793,6 +824,7 @@ async function api(req, env, url) {
     if ((src.account_id || src.device_id) === dev.account_id) return json({ ...view(src, Date.now()), own: true });   // eigene Fahrt: einfach öffnen
     const mine = await db.tripsOf(env, dev.account_id).catch(() => []), twin = mine.find(t => t.state?.follow?.trip === src.id);
     if (twin) return json({ ...view(twin, Date.now()), existed: true });
+    if (mine.length >= MAX_TRIPS) return fail(429, `Du hast schon ${MAX_TRIPS} laufende Fahrten. Bitte lösche zuerst eine, die du nicht mehr brauchst.`);
     const trip = await db.insert(env, "rb_trips", { device_id: dev.id, account_id: dev.account_id, ticket: "flex", legs: src.legs.map(l => ({ ...l, minT: 0 })), obs: JSON.parse(JSON.stringify(src.obs || [])),
       state: { follow: { trip: src.id, code }, rem: {}, start: null, pl: {}, zb: false, ...(src.state?.at ? { at: src.state.at } : {}) }, active: true, ends_at: src.ends_at });
     countTrip(trip.legs, "follow");
@@ -1709,6 +1741,7 @@ export const AUTOMAT = /bot|crawl|spider|slurp|preview|headless|lighthouse|faceb
 const isAutomat = req => AUTOMAT.test(req.headers.get("User-Agent") || "");
 // Anschluss für Sperren: IPv6 nach /64 zusammengefasst (sonst wechselt die Adresse beliebig), IPv4 einzeln
 const ipKey = req => { const ip = req.headers.get("CF-Connecting-IP") || "?"; return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") + "::/64" : ip; };
+const ipHash = async req => (await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12);   // Anschluss nur verschlüsselt
 // Anfrage-Body als Objekt – null, Zahlen, Texte oder kaputtes JSON werden zu {} (statt Absturz mit 502)
 const jsonBody = async req => { const b = await req.json().catch(() => null); return b && typeof b === "object" && !Array.isArray(b) ? b : {}; };
 
