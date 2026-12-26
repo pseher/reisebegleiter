@@ -14,7 +14,7 @@ import { runMonitor, dueChecks, observe, assess, deliver, adopt, undoAdopt, plan
 import { budgetLeft } from "./budget.js";
 import { sos } from "./sos.js";
 import { vapid, b64u } from "./push.js";
-import { routineView, berlinDate, wallTime, offReason, leadOf } from "./routines.js";
+import { routineView, berlinDate, wallTime, offReason, leadOf, landOf } from "./routines.js";
 
 const MIN = 60e3;
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
@@ -1214,7 +1214,7 @@ async function api(req, env, url) {
     // aus einem geteilten Link übernehmen: Wege und Zeiten aus dem Link, Name und Tage dürfen angepasst sein
     if (b.share) { const sh = await db.get(env, "rb_shares", String(b.share)).catch(() => null);
       if (!sh?.routine?.pkg) return fail(404, "Diesen Link gibt es nicht (mehr).");
-      Object.assign(b, { ways: sh.routine.pkg.ways, name: b.name || sh.routine.pkg.name, days: b.days ?? sh.routine.pkg.days, holidays: sh.routine.pkg.holidays, replace: undefined }); count("sh_take_p"); }
+      Object.assign(b, { ways: sh.routine.pkg.ways, name: b.name || sh.routine.pkg.name, days: b.days ?? sh.routine.pkg.days, holidays: sh.routine.pkg.holidays, land: sh.routine.pkg.land, replace: undefined }); count("sh_take_p"); }
     const hhmm = s => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(s)) ? String(s) : null);
     const name = cleanName(b.name).replace(/\s*\((hin|zurück)\)$/i, ""); if (!name) return fail(400, "Bitte einen Namen für das Paket wählen.");
     const days = cleanDays(b.days), ways = Array.isArray(b.ways) ? b.ways : [];
@@ -1239,7 +1239,7 @@ async function api(req, env, url) {
     for (const w of rows) {
       const wd = shiftDays(days, w.shift);
       const base = { account_id: dev.account_id, name: w.nm, pkg, pkg_name: name, pkg_shift: w.shift, days: wd, tpl: [{ jid: "", label: "", from: w.from, to: w.to }], ticket: ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex",
-        min_t: Math.min(30, Math.max(0, +b.minT || 0)), holidays: b.holidays !== false, paused: false, skip: [], made: [] };
+        min_t: Math.min(30, Math.max(0, +b.minT || 0)), holidays: b.holidays !== false, land: landOf(b.land), paused: false, skip: [], made: [] };
       out.push(await db.insert(env, "rb_routines", w.kind === "win" ? { ...base, dep: w.a, win_from: w.a, win_to: w.z }
         : { ...base, dep: w.a, week: { mode: w.kind, base: w.a, t: Object.fromEntries(wd.map(d => [String(d), w.a])) } }));
     }
@@ -1266,7 +1266,7 @@ async function api(req, env, url) {
     const r0 = list.find(r => !r.pkg_shift) || list[0], days = r0.pkg_shift ? shiftDays(r0.days, 6) : r0.days;
     const id = b64u(crypto.getRandomValues(new Uint8Array(8)));
     await db.insert(env, "rb_shares", { id, legs: r0.tpl.map(({ jid, tid, ...l }) => ({ ...l, jid: "" })), ends_at: new Date(Date.now() + 60 * 864e5).toISOString(),
-      routine: { pkg: { name: r0.pkg_name || r0.name, days, holidays: r0.holidays !== false, ways } } });
+      routine: { pkg: { name: r0.pkg_name || r0.name, days, holidays: r0.holidays !== false, land: landOf(r0.land), ways } } });
     count("sh_new_p");
     return json({ id, url: `${url.origin}/?v=${id}` });
   }
@@ -1296,6 +1296,7 @@ async function api(req, env, url) {
           if (added.length) patch.made = (r.made || []).filter(m => { const d = m.replace("!", ""); return !added.includes(isoDow(d))
             || trips0.some(t => t.state?.routine === r.id && berlinDate(Date.parse(t.legs[0].from.plan)) === d); }); }
         if (b.holidays != null) patch.holidays = b.holidays !== false;
+        if (b.land != null) patch.land = landOf(b.land);
         if (b.paused != null) Object.assign(patch, { paused: !!b.paused, auto_pause: null, idle_ask: null });
         if (b.idleOk) patch.idle_ask = null;
         if (name) { patch.pkg_name = name; patch.name = r.name.replace(/^.*?( \((hin|zurück)\))?$/, `${name}$1`); }
@@ -1334,7 +1335,7 @@ async function api(req, env, url) {
       { const d = dupOf(tpl[0].from.name, tpl[tpl.length - 1].to.name, dep, R.week || null, R.week ? null : days); if (d) return fail(409, dupMsg(d)); }
       const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${tpl[tpl.length - 1].to.name}`, days,
         dep, ...(R.week ? { week: R.week, days: Object.keys(R.week.t || {}).map(Number).sort() } : {}), ...(R.win_to ? { win_from: R.win_from, win_to: R.win_to } : {}), tpl, ticket: ["spar", "flex", "dticket", "bc100"].includes(R.ticket) ? R.ticket : "flex", min_t: Math.min(30, Math.max(0, +R.min_t || 0)),
-        holidays: R.holidays !== false, paused: false, skip: [], made: [] });
+        holidays: R.holidays !== false, land: landOf(R.land), paused: false, skip: [], made: [] });
       count("t_share_r");
       const { makeDue } = await import("./routines.js"); await makeDue(env, Date.now()).catch(() => {});
       return json(routineView(r), 201);
@@ -1351,7 +1352,7 @@ async function api(req, env, url) {
       if (!from.name || !to.name || (!from.eva && from.lat == null) || (!to.eva && to.lat == null)) return fail(400, "Start oder Ziel unbekannt.");
       { const d = dupOf(from.name, to.name, null, week); if (d) return fail(409, dupMsg(d)); }
       const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${to.name}`, days: wdays, dep: t[String(wdays[0])], week,
-        tpl: [{ jid: "", label: "", from, to }], ticket: ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex", min_t: Math.min(30, Math.max(0, +b.minT || 0)), holidays: b.holidays !== false, paused: false, skip: [], made: [] });
+        tpl: [{ jid: "", label: "", from, to }], ticket: ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex", min_t: Math.min(30, Math.max(0, +b.minT || 0)), holidays: b.holidays !== false, land: landOf(b.land), paused: false, skip: [], made: [] });
       count("t_week");
       await retire();
       return json(routineView(r), 201);
@@ -1367,7 +1368,7 @@ async function api(req, env, url) {
       // aus einer gerade angelegten Reise: deren Tag gilt als erledigt, die Reise gehört dazu
       const t0 = b.tripId ? await ownTrip(env, dev, String(b.tripId)) : null, made = t0 ? [berlinDate(Date.parse(t0.legs[0].from.plan))] : [];
       const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${to.name}`, days, dep: wf, win_from: wf, win_to: wt,
-        tpl: [{ jid: "", label: "", from, to, ...(t0 ? { fv: t0.legs.some(isFV) } : {}) }], ticket: ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex", min_t: Math.min(30, Math.max(0, +b.minT || 0)), holidays: b.holidays !== false, paused: false, skip: [], made });
+        tpl: [{ jid: "", label: "", from, to, ...(t0 ? { fv: t0.legs.some(isFV) } : {}) }], ticket: ["spar", "flex", "dticket", "bc100"].includes(b.ticket) ? b.ticket : "flex", min_t: Math.min(30, Math.max(0, +b.minT || 0)), holidays: b.holidays !== false, land: landOf(b.land), paused: false, skip: [], made });
       if (t0 && b.fresh && Date.parse(t0.legs[0].from.plan) - Date.now() > leadOf(r)) { await db.remove(env, "rb_trips", t0.id); await db.update(env, "rb_routines", r.id, { made: [] }); r.made = []; }
       else if (t0) await db.update(env, "rb_trips", t0.id, { state: { ...(t0.state || {}), routine: r.id, rname: r.name } });
       await retire();
@@ -1378,7 +1379,7 @@ async function api(req, env, url) {
     const legs = (t.state?.undo?.legs && b.original ? t.state.undo.legs : t.legs), dep0 = Date.parse(legs[0].from.plan);
     { const d = dupOf(legs[0].from.name, legs[legs.length - 1].to.name, wallTime(dep0), null, days); if (d) return fail(409, dupMsg(d)); }
     const r = await db.insert(env, "rb_routines", { account_id: dev.account_id, name: cleanName(b.name) || `Nach ${legs[legs.length - 1].to.name}`, days, dep: wallTime(dep0),
-      tpl: legs.map(({ jid, tid, ...l }) => ({ ...l, jid: "" })), ticket: t.ticket, min_t: +legs[0].minT || 0, holidays: b.holidays !== false, paused: false, skip: [], made: [berlinDate(dep0)],
+      tpl: legs.map(({ jid, tid, ...l }) => ({ ...l, jid: "" })), ticket: t.ticket, min_t: +legs[0].minT || 0, holidays: b.holidays !== false, land: landOf(b.land), paused: false, skip: [], made: [berlinDate(dep0)],
       // „Ankunft bis“: gewählte Ankunftszeit merken (Anzeige und Ändern), die Verbindung bleibt fest
       arr_by: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.arrBy || "")) ? String(b.arrBy) : null });
     // gerade erst für diese regelmäßige Fahrt angelegt und noch weit weg: wieder weg – sie erscheint zur üblichen Zeit (1 bzw. 3 Std. vorher)
@@ -1395,7 +1396,7 @@ async function api(req, env, url) {
     const id = b64u(crypto.getRandomValues(new Uint8Array(8)));
     const tpl = r.tpl.map(({ jid, tid, ...l }) => ({ ...noDoors(l), jid: "" }));
     await db.insert(env, "rb_shares", { id, legs: tpl, ends_at: new Date(Date.now() + 60 * 864e5).toISOString(),
-      routine: { days: r.days, dep: r.dep, week: r.week || null, win_from: r.win_from || null, win_to: r.win_to || null, holidays: r.holidays !== false, ticket: r.ticket, min_t: r.min_t || 0 } });
+      routine: { days: r.days, dep: r.dep, week: r.week || null, win_from: r.win_from || null, win_to: r.win_to || null, holidays: r.holidays !== false, land: landOf(r.land), ticket: r.ticket, min_t: r.min_t || 0 } });
     count("sh_new_r");
     return json({ id, url: `${url.origin}/?v=${id}` });
   }
@@ -1432,6 +1433,7 @@ async function api(req, env, url) {
         if (r.week) { if (d.some(x => !r.week.t[String(x)])) return fail(400, "Neue Tage bitte über „Wochenplan oder Strecke ändern“ mit Uhrzeit eintragen.");
           const t = Object.fromEntries(d.map(x => [String(x), r.week.t[String(x)]])); patch.week = { ...r.week, t }; patch.dep = t[String(d[0])]; } }
       if (b.holidays != null) patch.holidays = !!b.holidays;
+      if (b.land != null) patch.land = landOf(b.land);
       if (b.winFrom && b.winTo && r.win_to) {
         const ok = s => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s));
         if (!ok(b.winFrom) || !ok(b.winTo) || b.winTo <= b.winFrom) return fail(400, "Bitte ein gültiges Zeitfenster wählen.");

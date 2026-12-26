@@ -16,10 +16,16 @@ async function rest(env, path, init = {}) {
 const mem = env => env.MOCK === "1";
 const now = () => new Date().toISOString();
 
+// Feiertage je Bundesland (26.12.2026): Ist die Spalte rb_routines.land noch nicht eingespielt, ohne sie speichern statt Fehler
+// (dann gilt wie bisher Berlin). Nach dem Einspielen greift das nie.
+const noLand = (table, row, e) => table === "rb_routines" && row && Object.hasOwn(row, "land") && /\bland\b/.test(String(e?.message || "")) && /column|PGRST204|42703/i.test(String(e?.message || ""));
+const withoutLand = ({ land, ...row }) => row;
 export async function insert(env, table, row) {
   if (mem(env)) { const r = { id: crypto.randomUUID(), created_at: now(), ...row }; MEM[table].set(r.id, r); return r; }
-  const [r] = await rest(env, table, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(row) });
-  return r;
+  try {
+    const [r] = await rest(env, table, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(row) });
+    return r;
+  } catch (e) { if (noLand(table, row, e)) return insert(env, table, withoutLand(row)); throw e; }
 }
 export async function get(env, table, id) {
   if (mem(env)) return MEM[table].get(id) || null;
@@ -28,7 +34,8 @@ export async function get(env, table, id) {
 }
 export async function update(env, table, id, patch) {
   if (mem(env)) { const r = MEM[table].get(id); if (r) Object.assign(r, patch); return r; }
-  await rest(env, `${table}?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+  try { await rest(env, `${table}?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }); }
+  catch (e) { if (!noLand(table, patch, e)) throw e; const p = withoutLand(patch); if (Object.keys(p).length) await update(env, table, id, p); }
 }
 // Nur speichern, wenn der Datensatz seit dem Laden nicht geändert wurde (z. B. vom Prüflauf, während man in der App eine Verbindung übernimmt)
 export async function updateIf(env, table, id, patch, at) {

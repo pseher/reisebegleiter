@@ -314,6 +314,8 @@ button.link { padding: 10px 4px; }
 .rbody .rbtns .btn { margin: 0; white-space: normal; }
 .chk { display: flex; align-items: center; gap: 10px; margin: 4px 0; min-height: 44px; cursor: pointer; }   /* ganze Zeile antippbar, mind. 44 px */
 .chk input { width: 22px; height: 22px; flex: 0 0 auto; margin: 0; }
+.land-row { display: flex; align-items: center; gap: 8px; margin: 0 0 6px 32px; color: var(--muted); }
+.land-row select { min-height: 44px; flex: 1 1 auto; max-width: 260px; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
 input.txt { width: 100%; min-height: var(--tap); font: inherit; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); box-sizing: border-box; margin-bottom: 6px; }
 .danger-t { color: var(--lost); }
 .win-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
