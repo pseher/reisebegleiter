@@ -13,7 +13,7 @@ test("Karte „Fährst du das öfter?“ nur nach der ersten einzelnen Fahrt", (
   assert.match(app, /regoCard\(t\)/);
   assert.match(app, /askedRep = !!repeatBlock\(\)/);   // nicht doppelt fragen (Testrunde 23.12.)
   assert.match(app, /n === 1 && !askedRep && newId/);
-  assert.match(app, /body: \{ tripId: t\.id, name: "", days: REGO_D\.days, holidays: true \}/);
+  assert.match(app, /body: \{ tripId: t\.id, name: "", days: REGO_D\.days, holidays: true, land: LAND \}/);
   assert.match(app, /if \(pushState\(\) !== "on"\) askPushSoon\(\)/);
 });
 

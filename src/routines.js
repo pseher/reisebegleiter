@@ -29,21 +29,39 @@ export function wallToMs(date, hhmm) {
 export const addDays = (date, n) => { const [y, m, d] = date.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 export const isoDow = date => { const [y, m, d] = date.split("-").map(Number); return ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1; };
 
-// Gesetzliche Feiertage in Berlin
+// Gesetzliche Feiertage je Bundesland (land = Kürzel wie „BE“, Standard Berlin). Nur landesweite Feiertage –
+// solche, die nur in einzelnen Orten gelten (Mariä Himmelfahrt in Teilen Bayerns, Fronleichnam in Teilen Sachsens und
+// Thüringens, Augsburger Friedensfest), zählen nicht.
+export const LAENDER = { BW: "Baden-Württemberg", BY: "Bayern", BE: "Berlin", BB: "Brandenburg", HB: "Bremen", HH: "Hamburg", HE: "Hessen",
+  MV: "Mecklenburg-Vorpommern", NI: "Niedersachsen", NW: "Nordrhein-Westfalen", RP: "Rheinland-Pfalz", SL: "Saarland", SN: "Sachsen",
+  ST: "Sachsen-Anhalt", SH: "Schleswig-Holstein", TH: "Thüringen" };
+export const landOf = v => (Object.hasOwn(LAENDER, String(v || "").toUpperCase()) ? String(v).toUpperCase() : "BE");
 function easter(y) {
   const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3),
     h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
   return new Date(Date.UTC(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1)).toISOString().slice(0, 10);
 }
 const HOL = new Map();
-export function holidayName(date) {
-  const y = +date.slice(0, 4);
-  if (!HOL.has(y)) {
-    const e = easter(y);
-    HOL.set(y, new Map([[`${y}-01-01`, "Neujahr"], [`${y}-03-08`, "Frauentag"], [addDays(e, -2), "Karfreitag"], [addDays(e, 1), "Ostermontag"], [`${y}-05-01`, "Tag der Arbeit"],
-      [addDays(e, 39), "Christi Himmelfahrt"], [addDays(e, 50), "Pfingstmontag"], [`${y}-10-03`, "Tag der Deutschen Einheit"], [`${y}-12-25`, "1. Weihnachtstag"], [`${y}-12-26`, "2. Weihnachtstag"]]));
+export function holidayName(date, land = "BE") {
+  const y = +date.slice(0, 4), L = landOf(land), key = `${y}|${L}`;
+  if (!HOL.has(key)) {
+    const e = easter(y), in_ = (...ls) => ls.includes(L);
+    // Buß- und Bettag: Mittwoch vor dem 23. November
+    const bb = (() => { for (let d = 22; d >= 16; d--) { const s = `${y}-11-${d}`; if (isoDow(s) === 3) return s; } })();
+    const list = [[`${y}-01-01`, "Neujahr"], [addDays(e, -2), "Karfreitag"], [addDays(e, 1), "Ostermontag"], [`${y}-05-01`, "Tag der Arbeit"],
+      [addDays(e, 39), "Christi Himmelfahrt"], [addDays(e, 50), "Pfingstmontag"], [`${y}-10-03`, "Tag der Deutschen Einheit"], [`${y}-12-25`, "1. Weihnachtstag"], [`${y}-12-26`, "2. Weihnachtstag"]];
+    if (in_("BW", "BY", "ST")) list.push([`${y}-01-06`, "Heilige Drei Könige"]);
+    if (in_("BE", "MV")) list.push([`${y}-03-08`, "Frauentag"]);
+    if (in_("BB")) list.push([e, "Ostersonntag"], [addDays(e, 49), "Pfingstsonntag"]);
+    if (in_("BW", "BY", "HE", "NW", "RP", "SL")) list.push([addDays(e, 60), "Fronleichnam"]);
+    if (in_("SL")) list.push([`${y}-08-15`, "Mariä Himmelfahrt"]);
+    if (in_("TH")) list.push([`${y}-09-20`, "Weltkindertag"]);
+    if (in_("BB", "HB", "HH", "MV", "NI", "SN", "ST", "SH", "TH")) list.push([`${y}-10-31`, "Reformationstag"]);
+    if (in_("BW", "BY", "NW", "RP", "SL")) list.push([`${y}-11-01`, "Allerheiligen"]);
+    if (in_("SN")) list.push([bb, "Buß- und Bettag"]);
+    HOL.set(key, new Map(list));
   }
-  return HOL.get(y).get(date) || null;
+  return HOL.get(key).get(date) || null;
 }
 
 // Fährt die Strecke an diesem Tag? (null = ja, sonst der Grund)
@@ -57,7 +75,7 @@ export function offReason(r, date) {
   if (!(r.days || []).includes(isoDow(date))) return "kein Fahrtag";
   if ((r.skip || []).includes(date)) return "ausgesetzt";
   // Rückweg am Folgetag (Nachtdienst): zählt der Feiertag des Diensttags (Nacht 24.12. → Rückweg 25.12. wird überwacht)
-  if (r.holidays !== false) { const h = holidayName(r.pkg_shift ? prevDate(date) : date); if (h) return h; }
+  if (r.holidays !== false) { const h = holidayName(r.pkg_shift ? prevDate(date) : date, r.land); if (h) return h; }
   return null;
 }
 // Wochenplan („je Tag anders“): week = { mode: "dep" | "arr", t: { "1": "07:40", "3": "09:15", … } } (1 = Montag).
@@ -272,7 +290,7 @@ const pl = s => ({ name: s.name, eva: s.eva || "", ...(s.lat != null ? { lat: s.
 const countR = () => count("t_routine");
 export function routineView(r, now = Date.now()) {
   const n = nextRun(r, now), today = berlinDate(now);
-  return { id: r.id, name: r.name, days: r.days, dep: r.dep, win: r.win_to ? [r.win_from, r.win_to] : null, holidays: r.holidays !== false, paused: !!r.paused, ticket: r.ticket,
+  return { id: r.id, name: r.name, days: r.days, dep: r.dep, win: r.win_to ? [r.win_from, r.win_to] : null, holidays: r.holidays !== false, land: landOf(r.land), paused: !!r.paused, ticket: r.ticket,
     week: r.week || null, arrBy: r.arr_by || null, pkg: r.pkg || null, pkgName: r.pkg_name || null, pkgShift: r.pkg_shift || 0,
     from: r.tpl[0].from.name, to: r.tpl[r.tpl.length - 1].to.name, label: r.week ? (r.week.mode === "arr" ? "je Tag: Ankunft bis …" : "je Tag: Abfahrt ab …") : r.win_to ? `alle Fahrten zwischen ${r.win_from} und ${r.win_to}` : r.tpl.map(l => l.label).join(" → "),
     next: n, lead: leadOf(r) / 60e3, ...(r.paused && r.auto_pause ? { auto: r.auto_pause } : {}), ...(!r.paused && r.idle_ask ? { idleAsk: r.idle_ask } : {}), today, todayOff: offReason({ ...r, paused: false }, today), skip: (r.skip || []).filter(d => d >= today),

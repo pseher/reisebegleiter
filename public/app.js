@@ -922,7 +922,7 @@ function toTicket() {
 async function saveWindowRoutine() {
   const R = W.reg; W.busy = "Wird gespeichert …"; render();
   try {
-    const r = await api("/api/routines", { method: "POST", body: { from: W.rFrom, to: W.rTo, name: R.name.trim(), days: R.days, winFrom: R.from, winTo: R.to, ticket: REGIONAL ? "dticket" : "flex", holidays: R.hol, minT: MINT, replace: W.replaceR || undefined } });
+    const r = await api("/api/routines", { method: "POST", body: { from: W.rFrom, to: W.rTo, name: R.name.trim(), days: R.days, winFrom: R.from, winTo: R.to, ticket: REGIONAL ? "dticket" : "flex", holidays: R.hol, land: LAND, minT: MINT, replace: W.replaceR || undefined } });
     ROUTINES = await api("/api/routines").catch(() => ROUTINES);
     flash = `Gespeichert: „${r.name}“, ${daysText(r.days)} ${r.win[0]}–${r.win[1]}. Die Fahrt erscheint jeweils ein paar Stunden vorher auf der Startseite.`;
     if (!W.retNo) offerReturn({ routine: r.id, from: W.rFrom, to: W.rTo, reg: { name: r.name, days: r.days, hol: r.holidays, kind: "win", from: "16:00", to: "18:00" } });
@@ -932,7 +932,7 @@ async function saveWindowRoutine() {
 async function saveWeekRoutine() {
   const R = W.reg; W.busy = "Wird gespeichert …"; render();
   try {
-    const r = await api("/api/routines", { method: "POST", body: { from: W.rFrom, to: W.rTo, name: R.name.trim(), days: R.days, week: { mode: R.wmode === "arr" ? "arr" : "dep", t: R.wt, base: R.at }, ticket: REGIONAL ? "dticket" : undefined, ticket: "flex", holidays: R.hol, minT: MINT, replace: W.replaceR || undefined } });
+    const r = await api("/api/routines", { method: "POST", body: { from: W.rFrom, to: W.rTo, name: R.name.trim(), days: R.days, week: { mode: R.wmode === "arr" ? "arr" : "dep", t: R.wt, base: R.at }, ticket: REGIONAL ? "dticket" : undefined, ticket: "flex", holidays: R.hol, land: LAND, minT: MINT, replace: W.replaceR || undefined } });
     ROUTINES = await api("/api/routines").catch(() => ROUTINES);
     flash = `Gespeichert: „${r.name}“, ${weekWord(r.week)} ${weekText(r.week)}. Die Fahrt erscheint jeweils ${leadTxt(r)} vorher auf der Startseite.`;
     if (!W.retNo) offerReturn({ routine: r.id, from: W.rFrom, to: W.rTo, reg: { name: r.name, days: r.days, hol: r.holidays, kind: "fix", at: "" } });   // Rückweg: Zeiten bewusst neu eingeben
@@ -966,7 +966,7 @@ let PK_DAY = null, PK_SAVE = "";   // geöffneter Tag in der Wochenübersicht; S
 // Pakete aus den regelmäßigen Fahrten zusammensetzen (gleiche pkg-Kennung)
 function packages() {
   const m = new Map();
-  for (const r of ROUTINES) if (r.pkg) { if (!m.has(r.pkg)) m.set(r.pkg, { id: r.pkg, name: r.pkgName || r.name, days: null, holidays: r.holidays, ways: [] }); const k = m.get(r.pkg); k.ways.push(r);
+  for (const r of ROUTINES) if (r.pkg) { if (!m.has(r.pkg)) m.set(r.pkg, { id: r.pkg, name: r.pkgName || r.name, days: null, holidays: r.holidays, land: r.land, ways: [] }); const k = m.get(r.pkg); k.ways.push(r);
     if (!r.pkgShift) k.days = r.days; if (r.paused) k.paused = true; }
   for (const k of m.values()) if (!k.days) k.days = (k.ways[0].days || []).map(d => ((d + 5) % 7) + 1).sort();   // nur Folgetag-Weg: Tage zurückrechnen
   for (const k of m.values()) k.ways.sort((a, b) => (/\(zurück\)$/.test(a.name) ? 1 : 0) - (/\(zurück\)$/.test(b.name) ? 1 : 0));
@@ -1040,6 +1040,7 @@ function pkWizard(k = null) {
   const plN = n => { const pl = PLACES.find(x => x.name === n); return pl ? placeObj(pl) : null; };
   startWizard(); W.regIntent = true; W.pkMode = true; W.step = k ? "pksum" : "pkname";   // Ändern: Übersicht, nur antippen, was sich ändert
   const way = r => r && { from: r.fromPl, to: r.toPl, kind: wayKind(r), a: r.win ? r.win[0] : r.week?.base || r.dep, b: r.win ? r.win[1] : "", next: !!r.pkgShift };
+  if (k?.land && LAENDER[k.land]) LAND = k.land;   // beim Ändern: Land dieses Pakets vorbelegen (nicht merken)
   W.pk = k ? { id: k.id, name: k.name, days: [...k.days], hol: k.holidays, nv: k.ways[0].ticket === "dticket", w1: way(k.ways[0]), ret: k.ways.length > 1, w2: way(k.ways[1]) || null }
     : { name: "", days: [], hol: true, nv: REGIONAL, w1: { from: last?.fromPl || plN("Zuhause"), to: last?.toPl || null, kind: "win", a: "", b: "" }, ret: true, w2: null };
   go("add");
@@ -1070,7 +1071,7 @@ async function pkSave() {
   const K = W.pk, way = w => ({ from: w.from, to: w.to, kind: w.kind, a: w.a, b: w.kind === "win" ? w.b : undefined, next: !!w.next });
   W.busy = "Wird gespeichert …"; render();
   try {
-    await api("/api/packages", { method: "POST", body: { name: K.name.trim(), days: K.days, holidays: K.hol, minT: MINT, ticket: K.nv ? "dticket" : "flex", replace: K.id || undefined, ways: [way(K.w1), ...(K.ret ? [way(K.w2)] : [])] } });
+    await api("/api/packages", { method: "POST", body: { name: K.name.trim(), days: K.days, holidays: K.hol, land: LAND, minT: MINT, ticket: K.nv ? "dticket" : "flex", replace: K.id || undefined, ways: [way(K.w1), ...(K.ret ? [way(K.w2)] : [])] } });
     ROUTINES = await api("/api/routines").catch(() => ROUTINES);
     flash = `Paket „${K.name.trim()}“ gespeichert${K.days.length ? ` für ${daysText(K.days)}` : " – ordne es unten den Tagen zu"}.`;
     W = null; go("routines");
@@ -1155,7 +1156,7 @@ function routineRow(r) {
       ${r.win ? `<div class="win-row"><input type="time" id="rwf-${r.id}" data-rwin="${r.id}" value="${esc(r.win[0])}" aria-label="von"><span>bis</span><input type="time" id="rwt-${r.id}" data-rwin="${r.id}" value="${esc(r.win[1])}" aria-label="bis"></div>`
         : `<p class="small" style="margin:0 0 4px">${esc(r.dep)} ab ${esc(cleanStop(r.from))} · ${esc(r.label)}${r.via?.length ? `<br><span class="muted">Umstieg: ${r.via.map(v => `${esc(cleanStop(v.at))}${v.platform ? ` (${esc(platWord(v, v.platform))})` : ""} → ${esc(v.label)}`).join(", ")}</span>` : ""}</p>`}
       <p class="small muted" style="margin:8px 0 0">Fahrtage</p>${dayChips(r.days, `data-rday="${r.id}" data-d`)}`}
-      <label class="small chk"><input type="checkbox" data-rhol="${r.id}" ${r.holidays ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
+      <label class="small chk"><input type="checkbox" data-rhol="${r.id}" ${r.holidays ? "checked" : ""}> An Feiertagen nicht fahren</label>${landSel(`data-rland="${r.id}"`, r.land || "BE")}
       <p class="small muted" style="margin:10px 0 2px">Aussetzen (z. B. Urlaub, Ferien)</p>
       <div class="win-row"><input type="date" id="rsf-${r.id}" min="${t0}" value="${nx ? nx.date : t0}" aria-label="von"><span>bis</span><input type="date" id="rst-${r.id}" min="${t0}" value="${nx ? nx.date : t0}" aria-label="bis"></div>
       <button class="btn sec mini" data-rrange="${r.id}" style="margin:6px 0 0">Diese Tage aussetzen</button>
@@ -1191,6 +1192,7 @@ function bindRoutines() {
     await rCall(`/api/routines/${id}/skip`, { method: "POST", body: { date: f, to: t } }); await loadTrips().catch(() => {}); reloadRoutines(); });
   $app.querySelectorAll("[data-rchange]").forEach(b => b.onclick = () => changeRoutine(R(b.dataset.rchange)));
   $app.querySelectorAll("[data-rhol]").forEach(b => b.onchange = async () => { await rCall(`/api/routines/${b.dataset.rhol}`, { method: "PATCH", body: { holidays: b.checked } }); reloadRoutines(); });
+  $app.querySelectorAll("[data-rland]").forEach(b => b.onchange = async () => { LAND = b.value; try { localStorage.setItem("rb_land", LAND); } catch {} await rCall(`/api/routines/${b.dataset.rland}`, { method: "PATCH", body: { land: b.value } }); reloadRoutines(); });
   $app.querySelectorAll("[data-rpause]").forEach(b => b.onclick = async () => { const r = R(b.dataset.rpause); await rCall(`/api/routines/${r.id}`, { method: "PATCH", body: { paused: !r.paused } }); reloadRoutines(); });
   $app.querySelectorAll("[data-rname]").forEach(b => b.onclick = async () => { const r = R(b.dataset.rname), n = await ask("Neuer Name", { input: r.name, ok: "Speichern" }); if (!n) return;
     await rCall(`/api/routines/${r.id}`, { method: "PATCH", body: { name: n } }); reloadRoutines(); });
@@ -1210,6 +1212,7 @@ function changeRoutine(r) {
   startWizard(); W.regIntent = true; W.step = "regsetup"; W.replaceR = r.id; W.rFrom = r.fromPl; W.rTo = r.toPl;
   const [h, m] = (r.win ? r.win[0] : r.dep).split(":").map(Number), pad = x => String(x).padStart(2, "0");
   W.oldTicket = r.ticket;
+  if (r.land && LAENDER[r.land]) LAND = r.land;   // beim Ändern: Land dieser Fahrt vorbelegen (nicht merken)
   W.reg = { name: r.name, days: [...r.days], kind: r.week ? "week" : r.win ? "win" : "fix", at: r.arrBy || r.dep, mode: r.arrBy ? "arr" : undefined, from: r.win ? r.win[0] : r.dep, to: r.win ? r.win[1] : `${pad(Math.min(23, h + 1))}:${pad(m)}`, hol: r.holidays,
     wmode: r.week?.mode || "dep", wt: { ...(r.week?.t || {}) }, wbase: r.week?.base || "" };
   go("add");
@@ -1236,7 +1239,7 @@ function routineForm(t) {
     <p class="small muted" style="margin:0 0 6px">Z. B. für den Weg zur Arbeit: An jedem Fahrtag lege ich diese Verbindung vorher an und überwache sie – mit Fernzug ca. 3 Std., sonst ca. 1 Std. vor der Abfahrt.</p>
     <input class="txt" id="rfName" maxlength="40" placeholder="Name, z. B. Schule oder Arbeit" value="${esc(RF.name)}">
     ${dayChips(RF.days, "data-rfd")}
-    <label class="small chk"><input type="checkbox" id="rfHol" ${RF.hol ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
+    <label class="small chk"><input type="checkbox" id="rfHol" ${RF.hol ? "checked" : ""}> An Feiertagen nicht fahren</label>${landSel("data-landpick")}
     <button class="btn sec" id="rfSave">${esc(daysText(RF.days))} um ${hm(t.legs[0].dep.plan)} überwachen</button></div>`;
 }
 function bindRoutineForm(t) {
@@ -1255,7 +1258,7 @@ function bindRoutineForm(t) {
     const tpl = t.legs.map(l => `${nice(l)} ${hm(l.dep.plan)}`).join(" → ");
     const tight = (t.transfers || []).filter(x => x.status === "WATCH" || x.status === "RISK" || x.tightPlan).map(x => `${cleanStop(x.at || "")} (${Math.round(x.gap)} Min.)`);
     if (!(await ask(`Regelmäßig überwachen?\n\n${daysText(RF.days)} um ${hm(t.legs[0].dep.plan)} gilt diese Verbindung als Muster:\n${tpl}${tight.length ? `\n\nAchtung: Umstieg in ${tight.join(", ")} ist knapp. Wenn du sonst anders fährst, ändere die Fahrt vorher.` : ""}\n\nIch lege die Fahrt an jedem dieser Tage ein paar Stunden vorher selbst an.`, { ok: "Ja, so jeden Tag", cancel: "Vorher ändern" }))) return;
-    const r = await rCall("/api/routines", { method: "POST", body: { tripId: t.id, name: RF.name.trim(), days: RF.days, holidays: RF.hol } });
+    const r = await rCall("/api/routines", { method: "POST", body: { tripId: t.id, name: RF.name.trim(), days: RF.days, holidays: RF.hol, land: LAND } });
     if (!r) return;
     Object.assign(RF, { days: [1, 2, 3, 4, 5], name: "", hol: true });
     await loadTrips().catch(() => {}); ROUTINES = await api("/api/routines").catch(() => ROUTINES);
@@ -3069,6 +3072,13 @@ function bindCommon() {
 // Geladen wird erst beim ersten Tippen auf ‹ oder › (Abfahrts- und Ankunftstafel), danach wird nur noch geblättert.
 let BLK = null;
 let REGIONAL = false; try { REGIONAL = localStorage.getItem("rb_regional") === "1"; } catch {}   // „Nur Nahverkehr“ (gemerkt)
+// Feiertage je Bundesland (Morgentest 25.12.: Pendler Mainz–Wiesbaden sah „Feiertage (Berlin)“). Gemerkt: das zuletzt gewählte Land.
+const LAENDER = { BW: "Baden-Württemberg", BY: "Bayern", BE: "Berlin", BB: "Brandenburg", HB: "Bremen", HH: "Hamburg", HE: "Hessen",
+  MV: "Mecklenburg-Vorpommern", NI: "Niedersachsen", NW: "Nordrhein-Westfalen", RP: "Rheinland-Pfalz", SL: "Saarland", SN: "Sachsen",
+  ST: "Sachsen-Anhalt", SH: "Schleswig-Holstein", TH: "Thüringen" };
+let LAND = (() => { try { const v = localStorage.getItem("rb_land"); return LAENDER[v] ? v : "BE"; } catch { return "BE"; } })();
+const landSel = (attr, cur = LAND) => `<label class="small land-row">Feiertage von <select ${attr} aria-label="Bundesland für die Feiertage">${Object.entries(LAENDER).map(([k, v]) => `<option value="${k}"${k === cur ? " selected" : ""}>${v}</option>`).join("")}</select></label>`;
+document.addEventListener("change", e => { const t = e.target; if (t?.matches?.("[data-landpick]") && LAENDER[t.value]) { LAND = t.value; try { localStorage.setItem("rb_land", LAND); } catch {} } });
 // Verlassen: gewählte Änderungen nicht stillschweigend verwerfen
 async function blkLeave() {
   if (!BLK) return true;
@@ -3766,7 +3776,7 @@ function renderWizard() {
           ${row("pkway", "Hinweg", `${esc(cleanStop(K.w1.from?.name || "?"))} → ${esc(cleanStop(K.w1.to?.name || "?"))}`)}
           ${row("pkwhen", "Wann hin?", esc(t(K.w1)))}
           ${row("pkret", "Rückweg", K.ret ? `${esc(cleanStop(K.w2.to?.name || "?"))} · ${esc(t(K.w2))}${K.w2.next ? " · am nächsten Tag" : ""}` : "keiner")}
-          ${row("pkdays", "Tage", `${K.days.length ? esc(daysText(K.days)) : "keinem Tag zugeordnet"}${K.hol ? " · nicht an Feiertagen" : ""}${K.nv ? " · nur Nahverkehr" : ""}`)}</ul>
+          ${row("pkdays", "Tage", `${K.days.length ? esc(daysText(K.days)) : "keinem Tag zugeordnet"}${K.hol ? ` · nicht an Feiertagen (${esc(LAENDER[LAND])})` : ""}${K.nv ? " · nur Nahverkehr" : ""}`)}</ul>
         ${err}<button class="btn big-btn" id="pkSave">Änderungen speichern</button>${back}`;
       $app.querySelectorAll("[data-pkgo]").forEach(b => b.onclick = () => { W.error = ""; W.step = b.dataset.pkgo; render(); });
       document.getElementById("pkSave").onclick = async () => {
@@ -3822,7 +3832,7 @@ function renderWizard() {
       const P = [...packages().filter(k => k.id !== K.id), me], clash = DOW.map((nm, i) => [nm, pkClash(P, i + 1, "neu")]).filter(x => x[1]);
       $app.innerHTML = `${hd(5)}<h1>An welchen Tagen gilt „${esc(K.name)}“?</h1>
         ${dayChips(K.days, "data-pkd")}
-        <label class="small chk"><input type="checkbox" id="pkHol" ${K.hol ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
+        <label class="small chk"><input type="checkbox" id="pkHol" ${K.hol ? "checked" : ""}> An Feiertagen nicht fahren</label>${landSel("data-landpick")}
         <label class="small chk"><input type="checkbox" id="pkNv" ${K.nv ? "checked" : ""}> Nur Nahverkehr (z. B. mit Deutschlandticket – ohne ICE/IC)</label>
         <p class="small muted" style="margin:6px 0 0">${K.days.length ? "" : "Du kannst die Tage auch später in der Wochenübersicht zuordnen."}</p>
         ${clash.length ? `<p class="small warn-t">${ic("warn", "i-in")} ${clash.map(([nm, c]) => `${nm}: ${esc(c)}`).join(" ")}</p>` : ""}
@@ -3860,7 +3870,7 @@ function renderWizard() {
         ${R.mode === "win" ? `<div class="win-row"><input type="time" id="rsFrom" value="${esc(R.from)}"><span>bis</span><input type="time" id="rsTo" value="${esc(R.to)}"></div>`
           : `<div class="win-row"><span>${arr ? "Ankunft bis" : "Abfahrt ab"}</span><input type="time" id="rsAt" value="${esc(R.at)}"></div>`}
         <p class="k" style="margin:16px 0 4px">An welchen Tagen?</p>${dayChips(R.days, "data-rsd")}
-        <label class="small chk"><input type="checkbox" id="rsHol" ${R.hol ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
+        <label class="small chk"><input type="checkbox" id="rsHol" ${R.hol ? "checked" : ""}> An Feiertagen nicht fahren</label>${landSel("data-landpick")}
         ${err}${R.mode === "win" ? `<button class="btn big-btn" data-rsame="1">Weiter: Haltestellen wählen</button>`
           : `<p class="k" style="margin:16px 0 6px">Dieselbe Uhrzeit an allen gewählten Tagen</p>
         <button class="btn big-btn" data-rsame="1">Weiter zu den Haltestellen</button>
@@ -4309,7 +4319,7 @@ function renderWizard() {
         <ul class="list"><li><button data-wrk="fix" aria-pressed="${R.kind === "fix"}"><b>${R.kind === "fix" ? "● " : "○ "}Genau diese: ${depHm}</b><br><span class="small muted">Immer dieselbe Verbindung</span></button></li>
           <li><button data-wrk="win" aria-pressed="${R.kind === "win"}"><b>${R.kind === "win" ? "● " : "○ "}In einem Zeitfenster</b><br><span class="small muted">Ich zeige dir alle Fahrten darin – du tippst an, welche du nimmst</span></button></li></ul>
         ${R.kind === "win" ? `<div class="win-row"><input type="time" id="wrFrom" value="${esc(R.from)}"><span>bis</span><input type="time" id="wrTo" value="${esc(R.to)}"></div>` : ""}
-        <label class="small chk"><input type="checkbox" id="wrHol" ${R.hol ? "checked" : ""}> An Feiertagen (Berlin) nicht fahren</label>
+        <label class="small chk"><input type="checkbox" id="wrHol" ${R.hol ? "checked" : ""}> An Feiertagen nicht fahren</label>${landSel("data-landpick")}
         <button class="btn" id="wrNext">${W.regMore ? "Übernehmen" : "Weiter"}</button>
         <button class="btn quiet" id="wrCancel">${W.regMore ? "Doch nur diesmal" : "Doch nicht regelmäßig"}</button>${back}`;
       const keep = () => { R.name = document.getElementById("wrName").value; R.from = document.getElementById("wrFrom")?.value || R.from; R.to = document.getElementById("wrTo")?.value || R.to; R.hol = document.getElementById("wrHol").checked; };
@@ -4640,8 +4650,8 @@ async function saveTrip(ticket) {
       // gleich regelmäßig: genaue Abfahrt (aus dieser Reise) oder Zeitfenster (Start/Ziel dieser Reise)
       const R = W.reg, f = W.legs[0].from, t = W.legs[W.legs.length - 1].to;
       const r = await api("/api/routines", { method: "POST", body: R.kind === "win"
-        ? { tripId: newId, from: f, to: t, name: R.name.trim(), days: R.days, winFrom: R.from, winTo: R.to, ticket, holidays: R.hol, minT: MINT, replace: W.replaceR || undefined, fresh: !!W.regIntent }
-        : { tripId: newId, name: R.name.trim(), days: R.days, holidays: R.hol, replace: W.replaceR || undefined, fresh: !!W.regIntent, arrBy: R.mode === "arr" ? R.at : undefined } }).catch(e => { alert(`Die Fahrt ist angelegt, aber regelmäßig ging nicht: ${e.message}`); return null; });
+        ? { tripId: newId, from: f, to: t, name: R.name.trim(), days: R.days, winFrom: R.from, winTo: R.to, ticket, holidays: R.hol, land: LAND, minT: MINT, replace: W.replaceR || undefined, fresh: !!W.regIntent }
+        : { tripId: newId, name: R.name.trim(), days: R.days, holidays: R.hol, land: LAND, replace: W.replaceR || undefined, fresh: !!W.regIntent, arrBy: R.mode === "arr" ? R.at : undefined } }).catch(e => { alert(`Die Fahrt ist angelegt, aber regelmäßig ging nicht: ${e.message}`); return null; });
       if (r) {
         ROUTINES = await api("/api/routines").catch(() => ROUTINES);
         flash = `Gespeichert: „${r.name}“, ${daysText(r.days)} ${r.win ? `${r.win[0]}–${r.win[1]}` : r.dep}. Die Fahrt erscheint jeweils ein paar Stunden vorher hier.`;
@@ -4839,7 +4849,7 @@ function bindRego(t) {
   $app.querySelector("[data-regogo]")?.addEventListener("click", async e => {
     if (!REGO_D.days.length) return alert("Bitte mindestens einen Tag wählen.");
     const btn = e.currentTarget; btn.disabled = true;   // vor dem await merken – danach ist currentTarget leer
-    const r = await rCall("/api/routines", { method: "POST", body: { tripId: t.id, name: "", days: REGO_D.days, holidays: true } });
+    const r = await rCall("/api/routines", { method: "POST", body: { tripId: t.id, name: "", days: REGO_D.days, holidays: true, land: LAND } });
     if (!r) { btn.disabled = false; return; }
     REGO = null; uiev("rego_ok");
     await loadTrips().catch(() => {}); ROUTINES = await api("/api/routines").catch(() => ROUTINES);
@@ -4987,7 +4997,8 @@ async function shareConn(t, btn) {
   } catch (e) { alert(`Teilen ging nicht\n\n${e.message}`); }
   finally { if (btn) btn.disabled = false; }
 }
-const routineWhen = (R, legs) => R.week ? `${R.week.mode === "arr" ? "Ankunft bis" : "Abfahrt ab"} ${weekText(R.week)}${R.holidays ? " · nicht an Feiertagen" : ""}` : `${daysText(R.days)} · ${R.win_to ? `alle Fahrten ${R.win_from}–${R.win_to}` : `ab ${R.dep}`}${R.holidays ? " · nicht an Feiertagen" : ""}`;
+const holTxt = R => (R.holidays ? ` · nicht an Feiertagen${R.land && LAENDER[R.land] ? ` (${LAENDER[R.land]})` : ""}` : "");
+const routineWhen = (R, legs) => R.week ? `${R.week.mode === "arr" ? "Ankunft bis" : "Abfahrt ab"} ${weekText(R.week)}${holTxt(R)}` : `${daysText(R.days)} · ${R.win_to ? `alle Fahrten ${R.win_from}–${R.win_to}` : `ab ${R.dep}`}${holTxt(R)}`;
 async function shareRoutine(r, btn) {
   if (!r) return; if (btn) btn.disabled = true;
   try {
