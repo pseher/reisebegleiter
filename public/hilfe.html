@@ -57,7 +57,8 @@
 
     <input id="q" type="search" placeholder="Oder die Themen durchsuchen, z. B. „Sparpreis“ oder „Gerät“" aria-label="Hilfe durchsuchen">
 
-    <figure class="vid"><video controls playsinline preload="none" poster="/video/poster.jpg?v=2" src="/video/umstiegsheld.mp4?v=2" aria-label="Umstiegsheld in 49 Sekunden"></video>
+    <p id="noHit" class="small muted" hidden>Dazu habe ich kein Thema gefunden. Frag oben bei „Frag Umstiegsheld“ – oder versuch ein anderes Wort.</p>
+    <figure class="vid" id="hVid"><video controls playsinline preload="none" poster="/video/poster.jpg?v=2" src="/video/umstiegsheld.mp4?v=2" aria-label="Umstiegsheld in 49 Sekunden"></video>
       <figcaption>Umstiegsheld in 49 Sekunden</figcaption></figure>
 
     <h2>Häufige Fragen</h2>
@@ -224,8 +225,9 @@
     <script>
       // Suche: nur passende Abschnitte zeigen und öffnen
       const q = document.getElementById("q"), ds = [...document.querySelectorAll("main.legal details")];
-      q.oninput = () => { const v = q.value.trim().toLowerCase();
-        ds.forEach(d => { const hit = !v || d.textContent.toLowerCase().includes(v); d.hidden = !hit; if (v) d.open = hit; });
+      q.oninput = () => { const v = q.value.trim().toLowerCase(); let hits = 0;
+        ds.forEach(d => { const hit = !v || d.textContent.toLowerCase().includes(v); d.hidden = !hit; if (v) d.open = hit; if (hit) hits++; });
+        document.getElementById("hVid").hidden = !!v; document.getElementById("noHit").hidden = !v || hits > 0;   // Treffer direkt unter dem Suchfeld (Nielsen-Prüfung 27.12.)
         document.querySelectorAll("main.legal > h2").forEach(h => { let n = h.nextElementSibling, any = false; while (n && n.tagName === "DETAILS") { any ||= !n.hidden; n = n.nextElementSibling; } h.hidden = !!v && !any; }); };
 
       // Frag Umstiegsheld: gleiche Geräte-Anmeldung wie die App

@@ -154,7 +154,7 @@ async function api0(path, { method = "GET", body } = {}, retry = true) {
   const r = await fetch(path, { signal: ac.signal, method, headers: { Authorization: `Bearer ${AUTH.id}.${AUTH.token}`, ...(standalone ? { "X-RB-App": "1" } : {}), "X-RB-Env": `${typeof BNAME === "function" ? BNAME() : ""}|${typeof pushHere === "function" && pushHere() ? 1 : 0}|${isMobileDev() ? 1 : 0}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401 && retry) { AUTH = null; try { localStorage.removeItem("rb_auth"); } catch {} return api0(path, { method, body }, false); }   // Gerät unbekannt (z. B. aufgeräumt): neu anfangen
   const data = await r.json().catch(() => ({})); clearTimeout(to);
-  if (!r.ok) throw new Error(data.error || `Fehler ${r.status}`);
+  if (!r.ok) throw new Error(data.error || (r.status >= 500 ? "Umstiegsheld ist gerade nicht erreichbar. Deine Fahrten bleiben gespeichert – bitte in ein paar Minuten noch einmal versuchen." : "Das hat nicht geklappt. Bitte die Seite neu laden und noch einmal versuchen."));   // nie nur „Fehler 500“ (Nielsen-Prüfung 27.12.)
   return data;
 }
 
@@ -239,6 +239,7 @@ function syncHistory() {
 addEventListener("popstate", () => {
   if (skipPop) { skipPop = false; return; }
   if (HELP) return closeHelp(true);
+  if (document.querySelector(".picker")) { history.pushState({ rb: 1 }, ""); guard = true; document.querySelector(".picker [data-pclose]")?.click(); return; }   // offene Ortssuche: nur sie schließen (Nielsen-Prüfung 27.12.)
   if (document.querySelector(".dlg-wrap")) { history.pushState({ rb: 1 }, ""); guard = true; return; }   // offene Rückfrage: nur sie schließen
   if (view === "add" && W?.busy) { history.pushState({ rb: 1 }, ""); guard = true; return; }               // wird gerade gespeichert/gesucht: dableiben
   guard = false;
@@ -280,7 +281,7 @@ function helpCtx() {
     return ["Neue Fahrt anlegen", ["Wie wähle ich Start und Ziel?", "Kann ich eine Fahrt als Favorit speichern?"]];
   }
   if (view === "routines") return ["Regelmäßige Fahrten", ["Was ist ein Paket?", "Wie ordne ich Pakete den Tagen zu?", "Wie pausiere ich im Urlaub?"]];
-  if (view === "settings") return ["Einstellungen", ["Wie sichere ich mein Konto?", "Wie verbinde ich ein zweites Gerät?", "Warum kommen keine Mitteilungen?"]];
+  if (view === "settings") return ["Einstellungen", ["Wie sichere ich meine Fahrten?", "Wie verbinde ich ein zweites Gerät?", "Warum kommen keine Mitteilungen?"]];
   if (openId) return ["Ansicht einer Fahrt", ["Was ist Plan B?", "Was bedeutet „Knapp“?", "Wie teile ich meine Ankunft?"]];
   return ["Startseite", ["Wie lege ich eine Fahrt an?", "Was ist Plan B?", "Wie bekomme ich Mitteilungen?"]];
 }
@@ -314,7 +315,7 @@ function drawHelp() {
         <textarea id="hNote" maxlength="1000" rows="2" placeholder="Was fehlt dir noch? (freiwillig)"></textarea>
         <button class="btn sec" data-hsend style="margin-top:6px">An Umstiegsheld senden</button>` : ""}
       ${H.sent ? `<p class="small ok-t">Danke, ist angekommen!</p>` : ""}` : ""}
-    <p class="small" style="margin:12px 0 0"><a href="/hilfe" target="_blank" rel="noopener">Alle Hilfe-Themen ansehen</a></p>
+    <p class="small" style="margin:12px 0 0"><a href="/hilfe"${standalone ? "" : ' target="_blank" rel="noopener"'}>Alle Hilfe-Themen ansehen</a></p>
     <button class="btn sec" data-hclose style="margin-top:12px">Hilfe schließen</button></div>`;
   el.querySelectorAll("[data-hclose]").forEach(b => b.onclick = () => closeHelp());
   const q = el.querySelector("#hQ"); q.oninput = () => { H.q = q.value; };
@@ -347,7 +348,7 @@ function headerBack() {
   const root = atRoot(); b.hidden = root; if (brand) brand.hidden = !root;
 }
 document.getElementById("hdrBack")?.addEventListener("click", () => { if (guard) history.back(); else { const bk = document.getElementById("wBack"); if (view === "add" && bk) bk.click(); else { openId = null; sheetId = null; go("home"); } } });
-const flashBox = () => offlineBox() + flashBox0();
+const flashBox = () => offlineBox() + (typeof undoBox === "function" ? undoBox() : "") + flashBox0();
 let SHARE_AFTER = null;   // Fahrt gerade geändert: neue Ankunft gleich teilen können
 const flashBox0 = () => pushBox() + (() => { if (!flash) return ""; const f = flash, sh = SHARE_AFTER && openId === SHARE_AFTER ? SHARE_AFTER : null; flash = ""; SHARE_AFTER = null;
   const bad = /ließen sich nicht|nicht einschalten|geht gerade nicht|fehlgeschlagen|hat nicht geklappt/i.test(f);   // Fehler nicht im grünen Erfolgs-Kasten (Jule 19.12.)
@@ -580,7 +581,7 @@ function jetztCard(t, slim = false) {
       <div class="jt"><b>${hm(z.rt)}</b> <span>Ankunft${z.platform ? ` · ${esc(platWord(t.legs[t.legs.length - 1], z.platform))}` : ""}</span></div></button>`; }
   // Knapp, aber der nächste fährt denselben Weg: ruhig (gelb), ohne Plan B – „klappt's nicht: 11:12“
   const rn0 = t._pb || t._sw ? null : recNow(t), swH = rn0 ? sameWayAlt(t, rn0.k) : null;
-  if (swH) return jetztCard({ ...t, status: "WATCH", _sw: { a: swH, at: t.transfers[rn0.k].at } }, slim);
+  if (swH) { const trH = t.transfers[rn0.k], lostH = trH.status === "LOST" || trH.gap < 0; return jetztCard({ ...t, status: lostH ? "RISK" : "WATCH", _sw: { a: swH, at: trH.at, lost: lostH } }, slim); }
   const rn = rn0;
   // Du sitzt in einem Zug, der laut Daten vorher endet, und es gibt keinen stimmigen Vorschlag: genau das sagen (nicht „aussteigen in …“)
   const cr = !rn ? cutRide(t) : -1;
@@ -598,14 +599,14 @@ function jetztCard(t, slim = false) {
   const wf0 = t.legs[0].walkFrom?.min, when = t.phase === "enroute" ? "unterwegs" : wf0 ? (leaveAt(t.legs[0].dep.rt, wf0) <= Date.now() + MIN ? "jetzt los!" : `los ${inMin(new Date(leaveAt(t.legs[0].dep.rt, wf0)).toISOString())}`) : inMin(t.legs[0].dep.rt);
   const what = !n ? "" : n.cancelled ? `<span class="late">${esc(lbl)} fällt aus</span>` : `${esc(lbl)}${n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}`;
   return `<button class="hero jetzt${slim ? " slim" : ""} s-${planOnly(t) ? `PLAN${planTight(t) ? " tight" : ""}` : t.status}" data-open="${t.id}">
-    <div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(shortPlace(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(shortPlace(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span class="jpill${t.status === "OK" && (t.finalDelay || 0) >= 3 ? " late-ok" : ""}">${esc(t._sw ? "Knapp" : listState(t))}</span></div>
+    <div class="jk"><span>${t.rname ? `${ic("repeat", "i-in")} ${esc(t.rname)}` : `${esc(shortPlace(t.legs[0].walkFrom?.name || t.legs[0].dep.name))} → ${esc(shortPlace(t.legs[t.legs.length - 1].walkTo?.name || t.legs[t.legs.length - 1].arr.name))}`} · ${esc(when)}</span><span class="jpill${t.status === "OK" && (t.finalDelay || 0) >= 3 ? " late-ok" : ""}">${esc(t._sw ? (t._sw.lost ? "Neuer Weg" : "Knapp") : listState(t))}</span></div>
     ${n?.leave && n.kind === "board" && t.phase === "before" ? (() => { const go = leaveAt(n.at, n.walkFrom.min), left = Math.round((go - Date.now()) / MIN);
       const lt = leaveTxt(n.at, n.walkFrom.min);
       return `<div class="jpos">${ic("walk", "i-in")}<span><b class="${lt.cls}">${lt.txt}</b> · ${n.walkFrom.min} Min. zu Fuß</span></div>`; })() : ""}
     ${n ? `<div class="jt"><b>${hm(n.at)}</b> <span>${n.kind === "board" || n.kind === "change" ? `ab ${esc(cleanStop(n.station || ""))} · ` : n.kind === "ride-change" ? `aussteigen ${esc(cleanStop(n.station || ""))}` : n.kind === "ride-arrive" ? `an ${esc(cleanStop(n.station || ""))}` : ""}${n.kind === "board" || n.kind === "change" ? what : n.platform ? ` · ${esc(platWord(n, n.platform))}` : ""}</span></div>` : ""}
     ${n ? posShort(n, t.legs[n.i]) : ""}
     ${t._pb ? `<div class="jpb">${ic("swap", "i-in")}<span><b>Plan B:</b> ${hm(t._pb.a.dep)} ab ${esc(cleanStop(t._pb.a.legs?.[0]?.from?.name || (t._pb.a.from === "start" ? t.legs[0].dep.name : t._pb.a.at)))} · ${esc((t._pb.a.legs || []).map(l => nice(l)).join(" → "))}${t._pb.a.arr ? ` · an ${hm(t._pb.a.arr)}` : ""}</span></div>` : ""}
-    <div class="js">${t._sw ? esc(`Umstieg ${cleanStop(t._sw.at)} knapp · klappt's nicht: ${hm(t._sw.a.dep)}`) : esc(t.status === "OK" ? (n?.then && !n.then.lost ? `Umstieg ${cleanStop(n.then.station || "")} klappt · ${n.then.gap} Min.` : (() => { const z = t.legs[t.legs.length - 1], w = z.walkTo ? (z.walkEnd || 0) * MIN : 0; return `${t.phase === "enroute" ? "an" : "Ankunft"} ${hm(new Date(Date.parse(z.arr.rt) + w).toISOString())} ${shortPlace(z.walkTo?.name || z.arr.name)}`; })()) : t.status === "WATCH" && /^Noch läuft/.test(t.title || "") ? knappLine(t) : t.title === listState(t) ? String(t.sub || "").split(/(?<=\.) /)[0] : t.title)}${t.status === "LOST" ? " – antippen" : ""}</div></button>`;
+    <div class="js">${t._sw ? esc(t._sw.lost ? `Umstieg ${cleanStop(t._sw.at)} klappt nicht · nimm den um ${hm(t._sw.a.dep)}` : `Umstieg ${cleanStop(t._sw.at)} knapp · sonst der um ${hm(t._sw.a.dep)}`) : esc(t.status === "OK" ? (n?.then && !n.then.lost ? `Umstieg ${cleanStop(n.then.station || "")} klappt · ${n.then.gap} Min.` : (() => { const z = t.legs[t.legs.length - 1], w = z.walkTo ? (z.walkEnd || 0) * MIN : 0; return `${t.phase === "enroute" ? "an" : "Ankunft"} ${hm(new Date(Date.parse(z.arr.rt) + w).toISOString())} ${shortPlace(z.walkTo?.name || z.arr.name)}`; })()) : t.status === "WATCH" && /^Noch läuft/.test(t.title || "") ? knappLine(t) : t.title === listState(t) ? String(t.sub || "").split(/(?<=\.) /)[0] : t.title)}${t.status === "LOST" ? " – antippen" : ""}</div></button>`;
 }
 
 // Angekündigte regelmäßige Fahrt: ab wann sie überwacht wird (überall derselbe Begriff)
@@ -745,7 +746,8 @@ function quickAway() {
   if (!navigator.geolocation) { go("add"); return; }
   go("add");
   navigator.geolocation.getCurrentPosition(pos => { if (!W?.quick) return; W.rFrom = { eva: "", name: "Mein Standort", area: "genau hier", lat: pos.coords.latitude, lon: pos.coords.longitude, stop: true, here: true }; render(); },
-    () => {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    err => { if (!W?.quick) return; W.geoNote = err?.code === 1 ? "Dein Standort ist aus. Tipp bei „Von“ deinen Start ein – oder erlaube den Standort für umstiegsheld.de in den Browser-Einstellungen." : "Dein Standort ist gerade nicht zu finden. Tipp bei „Von“ deinen Start ein."; render(); },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 }
 
 // Wann? „heute“ nicht nennen, sonst „morgen“ bzw. Wochentag – damit eine Ankunft am nächsten Tag nicht übersehen wird
@@ -1028,7 +1030,7 @@ function bindPk() {
   $app.querySelectorAll("[data-pkedit]").forEach(b => b.onclick = () => pkWizard(packages().find(k => k.id === b.dataset.pkedit)));
   $app.querySelectorAll("[data-pkdel]").forEach(b => b.onclick = async () => { const k = packages().find(x => x.id === b.dataset.pkdel);
     if (!k || !(await ask(`Paket „${k.name}“ löschen? Seine Fahrten werden nicht mehr überwacht.`, { ok: "Löschen", danger: true }))) return;
-    await rCall(`/api/packages/${k.id}`, { method: "DELETE" }); flash = `„${k.name}“ gelöscht.`; reloadRoutines(); });
+    undoable(`Paket „${k.name}“ gelöscht.`, () => { ROUTINES = ROUTINES.filter(x => x.pkg !== k.id); }, async () => { await api(`/api/packages/${k.id}`, { method: "DELETE" }); await loadTrips().catch(() => {}); }); });
 }
 // Umhaken nacheinander speichern: immer nur den neuesten Stand je Paket, erst am Ende neu laden (sonst überholen sich die Anfragen)
 const PK_WANT = {}; let PK_BUSY = false;
@@ -1178,6 +1180,18 @@ function skipChips(r) {
   return groups.map(([a, b]) => `<button class="chip" data-runskip="${r.id}|${a}|${b}" title="Wieder fahren">${a === b ? dateWord(a) : `${dateWord(a)} – ${dateWord(b)}`} ✕</button>`).join(" ");
 }
 async function rCall(path, opts) { try { const v = await api(path, opts); return v; } catch (e) { alert(e.message); return null; } }
+// Löschen mit „Rückgängig“ (Nielsen-Prüfung 27.12.): sofort ausblenden, erst nach 7 Sekunden wirklich löschen
+let UNDO = null;
+function undoable(text, hide, run) {
+  if (UNDO) { clearTimeout(UNDO.timer); UNDO.run(); }
+  hide();
+  const u = { text, run: () => run().catch(() => {}).finally(() => { if (UNDO === u) UNDO = null; }), timer: 0 };
+  u.timer = setTimeout(() => u.run().finally(() => reloadRoutines()), 7000);
+  UNDO = u; render();
+}
+const undoBox = () => (UNDO ? `<div class="banner ok small undo-bar" role="status">${esc(UNDO.text)} <button class="link" data-undo>Rückgängig</button></div>` : "");
+document.addEventListener("click", e => { if (!e.target.closest?.("[data-undo]") || !UNDO) return; clearTimeout(UNDO.timer); UNDO = null; reloadRoutines(); });
+addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && UNDO) { clearTimeout(UNDO.timer); UNDO.run(); } });
 async function reloadRoutines() { ROUTINES = await api("/api/routines").catch(() => ROUTINES); render(); }
 function bindRoutines() {
   const R = id => ROUTINES.find(r => r.id === id);
@@ -1186,7 +1200,7 @@ function bindRoutines() {
     el?.scrollIntoView({ block: "start" }); if (pk) el?.classList.add("pk-hi"); R_SCROLL = null; }
   $app.querySelectorAll("[data-rday]").forEach(b => b.onclick = async () => { const r = R(b.dataset.rday), d = +b.dataset.d;
     const days = r.days.includes(d) ? r.days.filter(x => x !== d) : [...r.days, d]; if (!days.length) return alert("Mindestens ein Tag.");
-    await rCall(`/api/routines/${r.id}`, { method: "PATCH", body: { days } }); reloadRoutines(); });
+    const ok = await rCall(`/api/routines/${r.id}`, { method: "PATCH", body: { days } }); if (ok) flash = `${["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][d - 1]} ${days.includes(d) ? "hinzugefügt" : "entfernt"} – gespeichert.`; reloadRoutines(); });
   // Zeitfenster speichert sofort (wie Tage und Feiertage)
   $app.querySelectorAll("[data-rwin]").forEach(b => b.onchange = async () => { const id = b.dataset.rwin, f = document.getElementById(`rwf-${id}`).value, t = document.getElementById(`rwt-${id}`).value;
     if (!f || !t || t <= f) return alert("Das Ende des Zeitfensters muss nach dem Beginn liegen.");
@@ -1204,14 +1218,15 @@ function bindRoutines() {
     await rCall(`/api/routines/${r.id}`, { method: "PATCH", body: { name: n } }); reloadRoutines(); });
   $app.querySelectorAll("[data-rskip]").forEach(b => b.onclick = async () => { const [id, date] = b.dataset.rskip.split("|");
     const dw = dateWord(date), when = dw === "heute" || dw === "morgen" ? dw[0].toUpperCase() + dw.slice(1) : `Am ${dw}`;
-    if (!(await ask(`${when} nicht fahren?\n\nIch überwache diese Fahrt dann an dem Tag nicht.`, { ok: "Nicht fahren" }))) return;
+    if (!(await ask(`${when} aussetzen?\n\nIch überwache diese Fahrt dann an dem Tag nicht. Danach geht es automatisch weiter.`, { ok: "Aussetzen" }))) return;
     await rCall(`/api/routines/${id}/skip`, { method: "POST", body: { date } }); await loadTrips().catch(() => {}); reloadRoutines(); });
   $app.querySelectorAll("[data-runskip]").forEach(b => b.onclick = async () => { const [id, date, to] = b.dataset.runskip.split("|");
     await rCall(`/api/routines/${id}/skip`, { method: "POST", body: { date, to: to || date, on: false } }); reloadRoutines(); });
   $app.querySelectorAll("[data-rshare]").forEach(b => b.onclick = () => shareRoutine(R(b.dataset.rshare), b));
   $app.querySelectorAll("[data-rdel]").forEach(b => b.onclick = async () => { const r = R(b.dataset.rdel);
     if (!(await ask(`„${r.name}“ löschen?\n\nEs werden keine neuen Fahrten mehr angelegt. Schon angelegte Fahrten bleiben, bis sie vorbei sind.`, { ok: "Löschen", danger: true }))) return;
-    await rCall(`/api/routines/${r.id}`, { method: "DELETE" }); R_OPEN = null; flash = `Fester Weg „${r.name}“ wird nicht mehr überwacht.${ROUTINES.some(x => x.pkg && x.pkgName === r.name) ? ` Dein Paket „${r.name}“ läuft weiter.` : ""}`; await loadTrips().catch(() => {}); reloadRoutines(); });
+    const pkNote = ROUTINES.some(x => x.pkg && x.pkgName === r.name) ? ` Dein Paket „${r.name}“ läuft weiter.` : "";
+    undoable(`Fester Weg „${r.name}“ gelöscht.${pkNote}`, () => { ROUTINES = ROUTINES.filter(x => x.id !== r.id); R_OPEN = null; }, async () => { await api(`/api/routines/${r.id}`, { method: "DELETE" }); await loadTrips().catch(() => {}); }); });
 }
 function changeRoutine(r) {
   if (!r) return;
@@ -1233,7 +1248,7 @@ function routineForm(t) {
       <p class="small muted" style="margin:0 0 6px">${r.week ? `${weekWord(r.week)} ${esc(weekText(r.week))}` : `${daysText(r.days)} · ${r.win ? `${esc(r.win[0])}–${esc(r.win[1])}` : r.arrBy ? `Ankunft bis ${esc(r.arrBy)} (ab ${esc(r.dep)})` : esc(r.dep)}`} · ${r.paused ? "pausiert" : "wird überwacht"}</p>
       ${t.phase === "before" ? `<button class="btn sec small-btn" data-rskip="${r.id}|${date}">${dw === "heute" || dw === "morgen" ? `${dw[0].toUpperCase()}${dw.slice(1)}` : `Am ${dw}`} nicht fahren</button>` : ""}
       ${r.pkg ? `<div class="mini-row"><button class="btn sec mini" data-ropenr="${r.id}">Paket „${esc(r.pkgName || r.name)}“ ansehen</button></div></div>`
-      : `<div class="mini-row"><button class="btn sec mini" data-rpause="${r.id}">${r.paused ? "Wieder überwachen" : "Pausieren (z. B. Urlaub)"}</button>
+      : `<div class="mini-row"><button class="btn sec mini" data-rpause="${r.id}">${r.paused ? "Wieder überwachen" : "Pausieren (bis du wieder einschaltest)"}</button>
       <button class="btn danger mini" data-rstop="${r.id}">Regelmäßig beenden</button></div>`}</div>`;
   }
   if (t.routine) return "";
@@ -1990,7 +2005,7 @@ function hereCard(t) {
   // Auswahl der Suche oben, darunter die Ergebnisse
   if (isMissed) return `<h3 class="sec-h">So kommst du jetzt weiter</h3>
     <div class="seg-info small muted"><span>ab ${esc(cleanStop(t.legs[mode === "cancel" ? t.here.idx ?? 0 : t.missed ?? 0].dep.name))}${mode === "cancel" ? " · ich aktualisiere das laufend" : " · sofort"}</span>${mode === "cancel" ? "" : `<button class="link" data-missed="${t.id}|${t.missed ?? 0}">${ic("refresh", "i-in")} Aktualisieren</button>`}</div>
-    <div class="tiles">${rows.trim() || `<div class="cmp-row"><p class="small muted" style="margin:0">Gerade keine Verbindung gefunden.</p></div>`}</div>`;
+    <div class="tiles">${rows.trim() || `<div class="cmp-row"><p class="small muted" style="margin:0">Gerade finde ich ab hier keine weitere Verbindung. Ich suche weiter und melde mich – achte auch auf Durchsagen zum Ersatzverkehr.</p></div>`}</div>`;
   return `<section class="card"><div class="k">Andere Verbindungen</div>
     ${searchSeg(t, mode)}
     <div class="seg-info small muted"><span>${mode === "now" ? "ab sofort" : mode === "next" ? (t.here.from ? `aussteigen in ${esc(cleanStop(t.here.from.name))}, an ${hm(t.here.from.at)}` : `ab ${esc(cleanStop(ns.name))}, ${Date.now() < Date.parse(ns.at) && ns.fromIdx === Math.max(0, t.current) ? "jetzt" : `an ${hm(ns.at)}`}`) : `geplante Zeit · ${day(t.legs[0].dep.plan)}`}</span>
@@ -2361,7 +2376,7 @@ function renderTrip(t, many) {
   const pbBusy = t.missed != null || t.sos || sosBusy === t.id || PB_FULL === t.id;   // volle Liste nur auf Wunsch bzw. in den eigenen Abläufen
   $app.innerHTML = `${flashBox()}
     ${AN ? slimHead(t) : `<div class="trip-head"><h1 class="th-title">${t.rname ? `<span class="th-r">${ic("repeat", "i-in")} ${esc(t.rname)}</span>` : ""}${route(t)}</h1>
-      <div class="th-act2">${t.follow === true ? `<button class="chip del-chip" data-del="${t.id}">Nicht mehr mitverfolgen</button></div>` : `${t.phase !== "done" ? `<button class="btn sec mini act2" data-share="${t.id}" title="Ankunft oder Verbindung an andere schicken">${ic("share")}Teilen</button>` : ""}<button class="btn sec mini act2 fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" title="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}">${ic("star")}Favorit</button><span class="sp"></span>${moreBtn(`t:${t.id}`, [(t.phase === "before" || t.phase === "enroute") && { attr: `data-edit="${t.id}"`, icon: "edit", label: "Ändern" }, { attr: `data-del="${t.id}" aria-label="Fahrt löschen"`, icon: "trash", label: "Löschen", danger: true }])}</div>`}<p class="muted small">${day(t.legs[0].dep.plan)} · ${hm(new Date(t.legs[0].walkFrom?.min ? Date.parse(t.legs[0].dep.rt) - t.legs[0].walkFrom.min * MIN : Date.parse(t.legs[0].dep.rt)).toISOString())} – ${t.status === "LOST" ? `<span class="late">Ankunft ${hm(t.planArr || t.plan.arr)} nicht mehr erreichbar</span>` : `${hm(new Date(Date.parse(t.legs[t.legs.length - 1].arr.rt) + (t.legs[t.legs.length - 1].walkTo ? (t.legs[t.legs.length - 1].walkEnd || 0) * MIN : 0)).toISOString())}${sameDay(Date.parse(t.legs[t.legs.length - 1].arr.rt), Date.parse(t.legs[0].dep.plan)) ? "" : ` (${new Date(t.legs[t.legs.length - 1].arr.rt).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})`}${t.legs[0].walkFrom || t.legs[t.legs.length - 1].walkTo ? " · Tür zu Tür" : ""}`}${t.legs.length > 1 ? ` · ${t.legs.length - 1} Umstieg${t.legs.length > 2 ? "e" : ""}` : ""}${ticketNote(t)}</p>
+      <div class="th-act2">${t.liveOn && t.phase !== "done" && t.follow !== true ? `<button class="chip" data-liveoff="${t.id}">${ic("x", "i-in")} Live-Link beenden</button>` : ""}${t.follow === true ? `<button class="chip del-chip" data-del="${t.id}">Nicht mehr mitverfolgen</button></div>` : `${t.phase !== "done" ? `<button class="btn sec mini act2" data-share="${t.id}" title="Ankunft oder Verbindung an andere schicken">${ic("share")}Teilen</button>` : ""}<button class="btn sec mini act2 fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" title="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}">${ic("star")}Favorit</button><span class="sp"></span>${moreBtn(`t:${t.id}`, [(t.phase === "before" || t.phase === "enroute") && { attr: `data-edit="${t.id}"`, icon: "edit", label: "Ändern" }, { attr: `data-del="${t.id}" aria-label="Fahrt löschen"`, icon: "trash", label: "Löschen", danger: true }])}</div>`}<p class="muted small">${day(t.legs[0].dep.plan)} · ${hm(new Date(t.legs[0].walkFrom?.min ? Date.parse(t.legs[0].dep.rt) - t.legs[0].walkFrom.min * MIN : Date.parse(t.legs[0].dep.rt)).toISOString())} – ${t.status === "LOST" ? `<span class="late">Ankunft ${hm(t.planArr || t.plan.arr)} nicht mehr erreichbar</span>` : `${hm(new Date(Date.parse(t.legs[t.legs.length - 1].arr.rt) + (t.legs[t.legs.length - 1].walkTo ? (t.legs[t.legs.length - 1].walkEnd || 0) * MIN : 0)).toISOString())}${sameDay(Date.parse(t.legs[t.legs.length - 1].arr.rt), Date.parse(t.legs[0].dep.plan)) ? "" : ` (${new Date(t.legs[t.legs.length - 1].arr.rt).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})`}${t.legs[0].walkFrom || t.legs[t.legs.length - 1].walkTo ? " · Tür zu Tür" : ""}`}${t.legs.length > 1 ? ` · ${t.legs.length - 1} Umstieg${t.legs.length > 2 ? "e" : ""}` : ""}${ticketNote(t)}</p>
 </div>`}
     ${t.follow === true ? `<p class="small explain">${ic("eye", "i-in")} <b>Mitverfolgt.</b> Diese Fahrt hat dir jemand geteilt. Nimmt die reisende Person unterwegs eine andere Verbindung, ziehe ich hier automatisch nach. Die Hinweise sind aus ihrer Sicht geschrieben.</p>`
       : t.follow === "gone" ? `<p class="small explain">${ic("eye", "i-in")} Die geteilte Fahrt wurde beim Absender gelöscht – ich überwache diese Verbindung hier einfach weiter.</p>` : ""}
@@ -2417,6 +2432,11 @@ function renderTrip(t, many) {
   });
   // Regelmäßige Fahrt: gilt die Änderung nur heute oder für alle Fahrten?
   $app.querySelectorAll("[data-share]").forEach(b => b.onclick = () => shareTrip(t, b));
+  // Geteilten Live-Link zurückziehen (Nielsen-Prüfung 27.12.)
+  $app.querySelectorAll("[data-liveoff]").forEach(b => b.onclick = async () => {
+    if (!(await ask("Live-Link beenden?\n\nWer den Link hat, sieht danach nichts mehr von dieser Fahrt. Du kannst jederzeit einen neuen teilen.", { ok: "Beenden" }))) return;
+    try { await api(`/api/trips/${t.id}/live`, { method: "DELETE" }); flash = "Live-Link beendet – niemand sieht diese Fahrt mehr über den alten Link."; } catch (e) { return alert(e.message); }
+    await loadTrips().catch(() => {}); render(); });
   $app.querySelectorAll("[data-bahn]").forEach(b => b.onclick = async () => {
     const fl = restLegs(t).filter(isFlixL);
     if (fl.length) {
@@ -2488,7 +2508,7 @@ function appCard() {
     ${row("Browser", esc(bShown) + (isIOS ? " (iPhone/iPad)" : isAndroid ? " (Android)" : ""))}
     ${row("Als App", standalone ? "installiert" : "nicht installiert – läuft im Browser", standalone ? "ok-t" : "")}
     ${row("Mitteilungen", pushTxt, ps === "on" ? "ok-t" : ps === "off" ? "" : "late")}
-    <div class="kv"><span>Abends Bescheid für morgen<br><small class="muted">20 Uhr: erste regelmäßige Fahrt und gemeldete Störungen${EVE && ps !== "on" ? "<br>Kommt erst, wenn Mitteilungen eingeschaltet sind." : ""}</small></span><button class="chip" id="eveTick" style="flex:0 0 auto;min-width:56px;height:auto;align-self:center" aria-pressed="${EVE}">${EVE ? "an" : "aus"}</button></div>
+    <div class="kv"><span>Abends Bescheid für morgen<br><small class="muted">20 Uhr: erste regelmäßige Fahrt und gemeldete Störungen${EVE && ps !== "on" ? "<br>Kommt erst, wenn Mitteilungen eingeschaltet sind." : ""}</small></span><button class="chip" id="eveTick" style="flex:0 0 auto;min-width:56px;height:auto;align-self:center" aria-pressed="${EVE}">${EVE ? (ps === "on" ? "an" : "noch aus") : "aus"}</button></div>
     ${standalone ? "" : weakBrowser() ? `<p class="small" style="margin:10px 0 6px">In ${esc(BNAME())} gehen keine Mitteilungen aufs Handy, und „Zum Startbildschirm“ legt nur eine Verknüpfung an. Die App selbst funktioniert – Warnungen siehst du beim Öffnen.
         Mitteilungen gehen z. B. in <b>Firefox</b>, <b>Samsung Internet</b>, <b>Edge</b> oder <b>Chrome</b>. Deine Fahrten nimmst du mit: bei „Deine Geräte“ einen Code anzeigen und im anderen Browser eingeben.</p>
         ${isAndroid ? `<div class="chips">${openerBtns("chip")}</div>` : ""}`
@@ -2628,7 +2648,7 @@ function devicesCard() {
       <span class="small muted">${d.me ? "" : `zuletzt ${sameDay(Date.parse(d.seen), Date.now()) ? "heute" : `am ${dayShort(d.seen)}`} · `}${!d.push ? "Mitteilungen aus" : d.warn ? "bekommt Warnungen unterwegs" : "keine Warnungen unterwegs"}</span></span>
       <span class="dev-act">${d.push ? `<button class="chip" data-devwarn="${d.id}|${d.warn ? 0 : 1}">${d.warn ? "Warnungen aus" : "Warnungen an"}</button>` : ""}${d.me ? "" : `<button class="chip" data-devdel="${d.id}">Trennen</button>`}</span></li>`).join("");
   const codeBox = DEV.code && Date.parse(DEV.until) > Date.now() ? `<div class="link-code">
-      <p class="small" style="margin:0">Auf dem anderen Gerät Umstiegsheld öffnen → Einstellungen → „Code eingeben“:</p>
+      <p class="small" style="margin:0">Auf dem anderen Gerät Umstiegsheld öffnen → Einstellungen → „Deine Geräte“ → „Code eingeben“:</p>
       <div class="code-big" aria-label="Code ${esc(DEV.code.split("").join(" "))}">${fmtCode(DEV.code)}</div>
       <p class="small muted" style="margin:0">Gilt bis ${hm(DEV.until)} Uhr. Nur an deine eigenen Geräte weitergeben. Nach dem Verbinden gilt ein vorhandener Wiederherstellungscode nicht mehr – dann bitte einen neuen erstellen.</p>
       <div class="row" style="margin-top:8px"><button class="btn sec small-btn" id="devShare">Als Link schicken</button><button class="btn quiet small-btn" id="devCodeX">Fertig</button></div></div>` : "";
@@ -3300,6 +3320,7 @@ function bindWhen(key, changed) {
   const set = ms => { W[key] = ms; changed(); render(); };
   $app.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { W.cal = null; W.timeNote = ""; set(Date.now() + +b.dataset.q * MIN); });
   $app.querySelectorAll("[data-tmode]").forEach(b => b.onclick = () => { W.byArr = b.dataset.tmode === "arr"; W.conns = null; render(); });
+  $app.querySelector("[data-regoff]")?.addEventListener("click", () => { REGIONAL = false; try { localStorage.setItem("rb_regional", "0"); } catch {} if (W) W.conns = null; render(); });
   const reg = document.getElementById("onlyReg"); if (reg) reg.onchange = () => { REGIONAL = reg.checked; try { localStorage.setItem("rb_regional", REGIONAL ? "1" : "0"); } catch {} W.conns = null; };
   $app.querySelector("[data-cal]")?.addEventListener("click", () => { W.cal = W.cal === key ? null : key; W.calM = startOfDay(W[key]); render(); });
   const own = sel => [...$app.querySelectorAll(sel)].filter(b => !b.closest(".fav-days"));   // Kalender der Favoriten hat eigene Knöpfe
@@ -3393,6 +3414,7 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
     const close = v => { ov.remove(); document.body.style.overflow = prevOv; document.removeEventListener("keydown", esck); if (changed && !v) render(); done(v); };
     const esck = e => { if (e.key === "Escape") close(null); }; document.addEventListener("keydown", esck);
     ov.querySelector("[data-pclose]").onclick = () => close(null);
+    const skipEva = skipKey ? skipKey.split(",").pop() : "", isSkip = st => !!skipKey && (pkPlaceKey(st) === skipKey || (!!skipEva && !!st?.eva && String(st.eva) === skipEva));
     const row = (attr, icon, t, sub, dis = false) => `<li><button class="pk-row" ${attr} ${dis ? "disabled" : ""}><span class="pk-ic">${icon}</span><span class="pk-tx"><b>${esc(t)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button></li>`;
     const home = () => {
       const rec = placesOnly ? [] : recentStops().slice(0, 5);
@@ -3457,7 +3479,7 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
       draw();
     };
     const list = (arr, sub, grouped = false) => {
-      const rows = idx => `<ul class="pl-list">${idx.map(i => row(`data-pres="${i}"`, ic(arr[i].here ? "locate" : stopIcon(arr[i])), arr[i].name, sub(arr[i]))).join("")}</ul>`;
+      const rows = idx => `<ul class="pl-list">${idx.map(i => row(`data-pres="${i}"`, ic(arr[i].here ? "locate" : stopIcon(arr[i])), arr[i].name, isSkip(arr[i]) ? "schon am anderen Ende gewählt" : sub(arr[i]), isSkip(arr[i]))).join("")}</ul>`;
       const all = arr.map((_, i) => i), stn = all.filter(i => !arr[i].stop), stp = all.filter(i => arr[i].stop);
       // Bahnhöfe und Haltestellen getrennt zeigen – sonst weiß man bei vielen gleichen Namen („Buch …“) nicht, welcher der Bahnhof ist
       body.innerHTML = grouped && stn.length && stp.length ? `<p class="pk-h">Bahnhöfe (S-Bahn und Züge)</p>${rows(stn)}<p class="pk-h">Haltestellen (Bus, Tram, U-Bahn)</p>${rows(stp)}` : rows(all);
@@ -3474,7 +3496,7 @@ function openPicker({ title, here = false, placesOnly = false, skipKey = "", all
       const where = x => (x.area && x.foreign ? ` · ${x.area} (${x.foreign})` : x.area ? ` · ${x.area}` : x.foreign ? ` · ${x.foreign}` : "");   // Ausland mit Land
       const subS = st => (st.stop ? `${modeWord(st.modes) || "Haltestelle"}${where(st)}` : "Bahnhof");
       const subA = x => `${x.poi ? "Ort" : x.needNum ? "Straße – Hausnummer folgt" : "Adresse"}${where(x)}`;
-      const rowOf = (g, i) => g.k === "adr" ? row(`data-padr="${i}"`, ic("pin"), ad[i].name, subA(ad[i])) : row(`data-pres="${i}"`, ic(stopIcon(res[i])), res[i].name, subS(res[i]));
+      const rowOf = (g, i) => g.k === "adr" ? row(`data-padr="${i}"`, ic("pin"), ad[i].name, subA(ad[i])) : row(`data-pres="${i}"`, ic(stopIcon(res[i])), res[i].name, isSkip(res[i]) ? "schon am anderen Ende gewählt" : subS(res[i]), isSkip(res[i]));
       const many = G.length > 1, shown = filter === "all" ? G : G.filter(g => g.k === filter);
       const tabs = many ? `<div class="pk-tabs" role="group" aria-label="Treffer filtern"><button data-pkf="all" aria-pressed="${filter === "all"}">Alle</button>${G.map(g => `<button data-pkf="${g.k}" aria-pressed="${filter === g.k}">${ic(g.icon, "i-in")}${g.c} <b>${g.ix.length}</b></button>`).join("")}</div>` : "";
       body.innerHTML = tabs + shown.map(g => { const all = filter !== "all" || open[g.k] || g.ix.length <= 3, ix = all ? g.ix : g.ix.slice(0, 3);
@@ -3882,7 +3904,8 @@ function renderWizard() {
         <button class="btn big-btn" data-rsame="1">Weiter zu den Haltestellen</button>
         <p class="small muted" style="margin:8px 2px 0">An manchen Tagen andere Zeiten, z. B. Früh- und Spätdienst? <button class="link small" data-topk>Dafür ein Paket anlegen ›</button></p>`}${back}`;
       const keep = () => { const at = document.getElementById("rsAt"); if (at) R.at = at.value; R.from = document.getElementById("rsFrom")?.value || R.from;
-        R.to = document.getElementById("rsTo")?.value || R.to; R.hol = document.getElementById("rsHol").checked; };
+        R.to = document.getElementById("rsTo")?.value || R.to; const hol = document.getElementById("rsHol"); if (hol) R.hol = hol.checked; };
+      ["rsAt", "rsFrom", "rsTo", "rsHol"].forEach(id => { const el = document.getElementById(id); if (el) { el.addEventListener("input", keep); el.addEventListener("change", keep); } });   // auch bei „Zurück“ nichts verlieren (Nielsen-Prüfung 27.12.)
       $app.querySelectorAll("[data-rsd]").forEach(b => b.onclick = () => { keep(); const d = +b.dataset.rsd; R.days = R.days.includes(d) ? R.days.filter(x => x !== d) : [...R.days, d].sort(); render(); });
       $app.querySelector("[data-topk]")?.addEventListener("click", () => { W = null; pkWizard(); });
       $app.querySelectorAll("[data-rsame]").forEach(b => b.onclick = () => { keep();
@@ -3973,7 +3996,7 @@ function renderWizard() {
     const dests = []; if (W.quick) for (const d of [...trips.filter(t => t.active !== false).map(t => t.legs[t.legs.length - 1].arr), ...FAVS.map(f => f.to)])
       if (d && (d.eva || d.lat != null) && !dests.some(x => plainStop(x.name) === plainStop(d.name)) && dests.length < 6) dests.push({ eva: d.eva || "", name: d.name, lat: d.lat, lon: d.lon });
     $app.innerHTML = `<p class="steps">${W.editId ? "Fahrt ändern" : W.quick ? "Schnell weg von hier" : W.regIntent ? (W.replaceR ? "Regelmäßige Fahrt ändern" : "Neue regelmäßige Fahrt") : "Neue Fahrt"}</p>
-      ${W.quick ? `<h1>Wohin?</h1>` : ""}
+      ${W.quick ? `<h1>Wohin?</h1>${W.geoNote && !W.rFrom ? `<div class="banner warnbox small" role="status">${esc(W.geoNote)}</div>` : ""}` : ""}
       ${!W.editId && !W.quick && FAVS.length ? `<section class="card favs"><button class="fav-head" data-favtoggle aria-expanded="${FAV_OPEN}"><span class="k" style="margin:0">${ic("star", "i-in")} Favoriten · ${FAVS.length}</span>${chevI(FAV_OPEN)}</button>${!FAV_OPEN ? "" : `<ul class="fav-list">${FAVS.map((f, i) => (i >= 3 && !W.favAll && W.favOpen !== i) ? "" : `<li class="fav-row ${W.favOpen === i ? "open" : ""}"><button data-fav="${i}" aria-expanded="${W.favOpen === i}">
         <span class="fav-time">${esc(f.time)}</span><span class="fav-main"><b>${esc(cleanStop(f.from.name))} → ${esc(cleanStop(f.to.name))}</b><span class="fav-sub">${esc(f.trains.join(" → "))}</span></span></button><button class="fav-del" data-favdel="${i}" aria-label="Favorit entfernen">✕</button></li>${W.favOpen === i ? `<li class="fav-days-li">${favDays(f)}</li>` : ""}`).join("")}</ul>
         ${FAVS.length > 3 && !W.favAll ? `<button class="link small" data-favall>Alle ${FAVS.length} Favoriten zeigen</button>` : ""}`}
@@ -4010,7 +4033,7 @@ function renderWizard() {
     document.getElementById("impOpen")?.addEventListener("click", () => { W.impOpen = true; render(); scrollTo(0, 0); });
     $app.querySelectorAll("[data-qd]").forEach(b => b.onclick = () => { W.rTo = dests[+b.dataset.qd]; W.error = ""; W.when = keepWhen(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
     $app.querySelectorAll("[data-pl]").forEach(b => b.onclick = () => { W.rTo = placeObj(PLACES[+b.dataset.pl]); W.error = ""; W.when = keepWhen(); if (W.rFrom) { W.conns = null; W.step = "conns"; } render(); });
-    const setEnd = (key, st) => { W[key === "rf" ? "rFrom" : "rTo"] = st; if (key === "rf") W.inTrain = null; if (W.typed) delete W.typed[key]; W.retNote = ""; W.error = ""; if (key === "rf" && W.autoNext) W.autoEnds = true; W.autoNext = false;
+    const setEnd = (key, st) => { if (!W) return; W[key === "rf" ? "rFrom" : "rTo"] = st; if (key === "rf") W.inTrain = null; if (W.typed) delete W.typed[key]; W.retNote = ""; W.error = ""; if (key === "rf" && W.autoNext) W.autoEnds = true; W.autoNext = false;
       if (W.quick && key === "rt" && W.rFrom) { W.when = keepWhen(); W.conns = null; W.step = "conns"; } render(); };
     $app.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { const key = b.dataset.pick, other = key === "rf" ? W.rTo : W.rFrom;
       const r = await openPicker({ title: key === "rf" ? "Von" : W.quick ? "Wohin?" : "Nach", here: key === "rf", skipKey: other ? pkPlaceKey(other) : "" });
@@ -4095,7 +4118,7 @@ function renderWizard() {
       ${ph === "none" ? "" : `${err}${W.conns && (ph === "pre" ? true : !K && W.when > Date.now() + 5 * MIN) ? `<button class="btn sec mini" id="earlierC">↑ Frühere Verbindungen</button>` : ""}
       ${W.conns && !W.editId ? `<button class="chip buf-chip sm-chip" id="bufC" aria-pressed="${!!W.buf}">${W.buf ? `${ic("check", "i-in")} Mehr Puffer (mind. ${searchMin()} Min.)` : `${ic("clock", "i-in")} Mehr Puffer beim Umsteigen`}</button>
         ${W.buf ? `<p class="small muted" style="margin:4px 2px 10px">Oft dieselbe Ankunft, nur früher los. Deine eingestellte Umstiegszeit für die Überwachung bleibt.</p>` : ""}` : ""}
-      ${ph === "none" ? "" : flixNote()}<div>${!W.conns ? `<div class="spinner"></div>` : ph === "pre" && !W.conns.length ? `<p class="muted">${W.depMin ? `Später erreichst du den ${esc(K.first.label)} um ${hm(K.first.dep)} nicht mehr.` : "Keine passende Verbindung gefunden."}</p>` : !W.conns.length && W.connErr ? `<button class="btn sec" data-retry>Erneut suchen</button>` : !W.conns.length ? `<p class="muted">Keine passende Verbindung gefunden.${REGIONAL ? " „Nur Nahverkehr“ ist an – vielleicht fährt hier nur ein Fernzug." : W.byArr ? " Probier eine spätere Ankunftszeit." : ""}</p>` : connList(W.conns)}</div>
+      ${ph === "none" ? "" : flixNote()}<div>${!W.conns ? `<div class="spinner"></div>` : ph === "pre" && !W.conns.length ? `<p class="muted">${W.depMin ? `Später erreichst du den ${esc(K.first.label)} um ${hm(K.first.dep)} nicht mehr.` : "Keine passende Verbindung gefunden."}</p>` : !W.conns.length && W.connErr ? `<button class="btn sec" data-retry>Erneut suchen</button>` : !W.conns.length ? `<p class="muted">Keine passende Verbindung gefunden.${REGIONAL ? " „Nur Nahverkehr“ ist an – vielleicht fährt hier nur ein Fernzug.</p><button class='btn sec mini' data-regoff>Auch Fernzüge zeigen</button><p class='muted' hidden>" : W.byArr ? " Probier eine spätere Ankunftszeit." : ""}</p>` : connList(W.conns)}</div>
       ${W.conns && (W.conns.length || K || (!W.connErr && !W.byArr)) ? `${ph === "pre" && (!W.conns.length || W.conns.length < 4) && W.depMin ? "" : ph === "pre" && !W.conns.length ? "" : `<button class="btn sec mini" id="laterC">${W.conns.length ? "↓ Spätere Verbindungen" : "Eine Stunde später suchen"}</button>`}` : ""}`}
       ${ph === "post" && K.pre ? `<button class="btn quiet" id="backPre">Zurück zu Teil 1</button>` : ""}
       ${W.conns || ph === "none" ? (W.editId ? `<button class="btn quiet" id="otherRoute">Anderer Tag, Start oder Ziel …</button>` : SPECIAL) : ""}${back}`;
@@ -4649,7 +4672,8 @@ async function saveTrip(ticket) {
   try {
     let newId = null;
     let twin = false;
-    for (const legs of W.multi || [W.legs]) { const r = await api("/api/trips", { method: "POST", body: { legs: legs.map(l => ({ ...l, minT: MINT })), ticket, src: W.mode === "import" ? "import" : W.mode === "train" ? "board" : W.quick ? "quick" : W.fav ? "fav" : "search", ...(W.mode !== "import" && !W.byArr && Number.isFinite(W.when) && W.when > Date.now() + 5 * MIN ? { notBefore: new Date(W.when).toISOString() } : {}) } }); newId = r.id || newId; if (r.existed) twin = true; }
+    let replacedN = 0;
+    for (const legs of W.multi || [W.legs]) { const r = await api("/api/trips", { method: "POST", body: { legs: legs.map(l => ({ ...l, minT: MINT })), ticket, src: W.mode === "import" ? "import" : W.mode === "train" ? "board" : W.quick ? "quick" : W.fav ? "fav" : "search", ...(W.mode !== "import" && !W.byArr && Number.isFinite(W.when) && W.when > Date.now() + 5 * MIN ? { notBefore: new Date(W.when).toISOString() } : {}) } }); newId = r.id || newId; if (r.existed) twin = true; replacedN += r.replaced || 0; }
     funnel("trip");
     if (W.inTrain) uiev("tr_trip");
     if (W.reg && newId && !W.multi) {
@@ -4657,7 +4681,8 @@ async function saveTrip(ticket) {
       const R = W.reg, f = W.legs[0].from, t = W.legs[W.legs.length - 1].to;
       const r = await api("/api/routines", { method: "POST", body: R.kind === "win"
         ? { tripId: newId, from: f, to: t, name: R.name.trim(), days: R.days, winFrom: R.from, winTo: R.to, ticket, holidays: R.hol, land: LAND, minT: MINT, replace: W.replaceR || undefined, fresh: !!W.regIntent }
-        : { tripId: newId, name: R.name.trim(), days: R.days, holidays: R.hol, land: LAND, replace: W.replaceR || undefined, fresh: !!W.regIntent, arrBy: R.mode === "arr" ? R.at : undefined } }).catch(e => { alert(`Die Fahrt ist angelegt, aber regelmäßig ging nicht: ${e.message}`); return null; });
+        : { tripId: newId, name: R.name.trim(), days: R.days, holidays: R.hol, land: LAND, replace: W.replaceR || undefined, fresh: !!W.regIntent, arrBy: R.mode === "arr" ? R.at : undefined } }).catch(async e => { if (/schon überwacht/.test(e.message) && W.regIntent) { await api(`/api/trips/${newId}`, { method: "DELETE" }).catch(() => {}); W.dupMsg = e.message; } else alert(`Die einzelne Fahrt ist angelegt. Regelmäßig anlegen ging aber nicht: ${e.message}`); return null; });
+      if (!r && W?.dupMsg) { flash = `${W.dupMsg} Ich habe nichts doppelt angelegt.`; W = null; await loadTrips().catch(() => {}); openId = null; go("routines"); return; }
       if (r) {
         ROUTINES = await api("/api/routines").catch(() => ROUTINES);
         flash = `Gespeichert: „${r.name}“, ${daysText(r.days)} ${r.win ? `${r.win[0]}–${r.win[1]}` : r.dep}. Die Fahrt erscheint jeweils ein paar Stunden vorher hier.`;
@@ -4674,15 +4699,16 @@ async function saveTrip(ticket) {
       W.pickedIdx = null; W.ticketGuess = ticket; W.busy = null; W.saving = false; W.step = "pickTrip";
       await loadTrips().catch(() => {}); return render();
     }
-    if (W.pushAsk) { const ask0 = W.pushAsk; ask0.then(r => (r === "granted" ? enablePush().then(() => render()) : null))
+    if (W.pushAsk) { const ask0 = W.pushAsk; ask0.then(r => (r === "granted" ? enablePush().then(() => render()) : (flash = "Ohne Mitteilungen kann ich dich unterwegs nicht warnen. Öffne Umstiegsheld ab und zu – oder schalte Mitteilungen später unter Einstellungen ein.", render())))
       .catch(e => { flash = `Mitteilungen ließen sich nicht einschalten: ${e.message} – versuch es später unter Einstellungen → „App & Mitteilungen“.`; render(); }); }
     const n = (W.multi || [W.legs]).length;
-    const tell = pushState() === "on" || W.pushAsk ? "Ich melde mich, wenn du etwas tun solltest." : !pushHere() ? "Öffne Umstiegsheld unterwegs ab und zu – hier siehst du jede Änderung." : "Hier in der App siehst du jede Änderung – mit Mitteilungen auch unterwegs.";
-    flash = twin && n <= 1 ? "Diese Fahrt überwachst du schon – ich habe sie nicht doppelt angelegt." : n > 1 ? `${n} Fahrten angelegt. ${tell}` : `Fahrt angelegt. ${tell}`;
+    const denied = typeof Notification !== "undefined" && Notification.permission === "denied";
+    const tell = pushState() === "on" || (W.pushAsk && !denied) ? "Ich melde mich, wenn du etwas tun solltest." : denied ? "Mitteilungen sind aus – öffne Umstiegsheld unterwegs ab und zu, hier siehst du jede Änderung." : !pushHere() ? "Öffne Umstiegsheld unterwegs ab und zu – hier siehst du jede Änderung." : "Hier in der App siehst du jede Änderung – mit Mitteilungen auch unterwegs.";
+    flash = (twin && n <= 1 ? "Diese Fahrt überwachst du schon – ich habe sie nicht doppelt angelegt." : n > 1 ? `${n} Fahrten angelegt. ${tell}` : `Fahrt angelegt. ${tell}`) + (replacedN ? " Deine frühere Fahrt zum selben Ziel habe ich beendet – ein geteilter Live-Link zeigt jetzt diese Fahrt." : "");
     const optOut = W.pushNo, lg = W.legs || [], askedRep = !!repeatBlock();   // „Öfter so fahren?“ stand schon bei „Passt das so?“ – nicht noch einmal fragen
     if (n === 1 && !askedRep && newId && !twin && lg.length && !W.isReturn && !(ROUTINES || []).length && !later("rego")) REGO = newId;
     if (n === 1 && lg.length && !W.retNo && !W.quick) offerReturn({ tripId: newId, from: W.rFrom || placeOfStop(lg[0].from), to: W.rTo || placeOfStop(lg[lg.length - 1].to), after: Date.parse(lg[lg.length - 1].to.plan) });
-    W = null; await loadTrips().catch(() => {}); openId = n > 1 ? null : newId; go("home"); if (!optOut) askPushSoon();
+    W = null; await loadTrips().catch(() => {}); openId = n > 1 ? null : newId; go("home"); if (!optOut && !denied) askPushSoon();
   } catch (e) { if (!W) return; W.busy = null; W.saving = false; W.error = e.message; render(); if (!$app.querySelector(".err")) alert(`Das hat nicht geklappt\n\n${e.message}`); }
 }
 
