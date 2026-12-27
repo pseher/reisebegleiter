@@ -262,7 +262,7 @@ function bindMore() {
   if (MORE) setTimeout(() => document.addEventListener("click", ev => { if (!MORE) return; MORE = null;
     if (ev.target.closest(".act-menu")) document.querySelectorAll(".act-menu").forEach(m => m.remove()); else render(); }, { once: true }), 0);
 }   // Startseite: nur dort die ausführliche Fußzeile mit allen Links
-function render() { HOME = false; render0(); bindMore(); loadRides(); bindFb(); bindPlEdit(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
+function render() { HOME = false; $app.classList.remove("home-wide"); render0(); bindMore(); loadRides(); bindFb(); bindPlEdit(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
 // Schutz vor Doppeltipp: Wechselt der Bildschirm, zählt ein Tipp in den ersten 350 ms nicht (sonst trifft der zweite Tipp den Knopf, der jetzt dort liegt)
 let SCREEN_AT = 0, SCREEN_SIG = "";
 function markScreen() { const sig = `${view}|${W?.step || ""}|${W?.preDone ? 2 : 1}|${openId || ""}|${sheetId || ""}`; if (sig !== SCREEN_SIG) { SCREEN_SIG = sig; SCREEN_AT = Date.now(); } }
@@ -282,7 +282,7 @@ function helpCtx() {
   if (view === "routines") return ["Regelmäßige Fahrten", ["Was ist ein Paket?", "Wie ordne ich Pakete den Tagen zu?", "Wie pausiere ich im Urlaub?"]];
   if (view === "settings") return ["Einstellungen", ["Wie sichere ich mein Konto?", "Wie verbinde ich ein zweites Gerät?", "Warum kommen keine Mitteilungen?"]];
   if (openId) return ["Ansicht einer Fahrt", ["Was ist Plan B?", "Was bedeutet „Knapp“?", "Wie teile ich meine Ankunft?"]];
-  return ["Startseite", ["Wie lege ich eine Fahrt an?", "Was bedeutet die grüne Kachel?", "Wie bekomme ich Mitteilungen?"]];
+  return ["Startseite", ["Wie lege ich eine Fahrt an?", "Was ist Plan B?", "Wie bekomme ich Mitteilungen?"]];
 }
 let HELP = null;   // { ctx, q, busy, ans, err, rated, sent }
 function openHelp() { const [ctx, ex] = helpCtx(); HELP = { ctx, ex, q: "" }; history.pushState({ rb: 1, help: 1 }, ""); drawHelp(); setTimeout(() => document.getElementById("hQ")?.focus(), 50); }
@@ -458,14 +458,15 @@ function renderList(active) {
       <p style="margin:0 0 8px">Umstiegsheld wohnt jetzt unter <b>umstiegsheld.de</b>. So nimmst du deine Fahrten und Favoriten mit:</p>
       <ol class="small" style="margin:0 0 10px;padding-left:20px"><li>Hier: Einstellungen → „Gerät hinzufügen“ → Code anzeigen.</li><li>umstiegsheld.de öffnen → Einstellungen → „Code eingeben“.</li><li>Dort Mitteilungen erlauben und die App neu zum Startbildschirm hinzufügen.</li></ol>
       <div class="row"><button class="btn sec small-btn" data-go="settings">Code anzeigen</button><a class="btn small-btn" href="https://umstiegsheld.de/" target="_blank" rel="noopener">umstiegsheld.de öffnen</a></div></section>` : "";
+  const hero = fresh && NEWHOME; $app.classList.toggle("home-wide", hero);
   $app.innerHTML = `${flashBox()}${moved}
-    ${fresh && NEWHOME ? freshTop() : fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>` : ""}
+    ${hero ? `<div class="fh"><div class="fh-a">${freshTop()}</div><div class="fh-b">${freshTiles()}${freshFoot()}${!(DEV.list && DEV.list.length > 1) ? joinBtn() : ""}</div></div>` : fresh ? `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1><p class="lead">Fällt dein Bus oder Zug aus oder wird der Umstieg knapp, sag ich dir sofort Bescheid – mit Plan B.</p>` : ""}
     ${nowShown.map((t, i) => jetztCard(t, i > 0 || nowList.length > 1)).join("")}
     ${nowList.length > 3 ? `<button class="link small now-more" data-nowmore>${NOW_MORE ? "Weniger zeigen" : `+ ${nowList.length - 3} weitere jetzt`}</button>` : ""}
     ${fresh && NEWHOME ? "" : inAppCard()}
     ${idleCard()}
-    ${fresh ? freshTiles() : `<button class="btn cta-big cta-mid" data-quick>${ic("locate", "i-in")} Schnell weg – wohin?</button>${tiles(cur, nowShown)}`}
-    ${fresh && NEWHOME ? freshFoot() : fresh ? `<ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>${demoCard()}` : ""}
+    ${hero ? "" : fresh ? freshTiles() : `<button class="btn cta-big cta-mid" data-quick>${ic("locate", "i-in")} Schnell weg – wohin?</button>${tiles(cur, nowShown)}`}
+    ${hero ? "" : fresh ? `<ul class="trust">${["Kostenlos und ohne Anmeldung", "Live-Daten von DB, Verkehrsverbünden und Transitous", "Unabhängig – verkauft keine Tickets, zeigt keine Werbung"].map(x => `<li>${ic("check")}<span>${x}</span></li>`).join("")}</ul>${demoCard()}` : ""}
     ${justDone.length ? `<div class="sec-row"><span>Gerade angekommen</span></div><ul class="trips compact">${justDone.map(row).join("")}</ul>` : ""}
     ${justDone.map(x => fbTripCard(x.t)).find(Boolean) || ""}
     ${!nowList.length && !justDone.some(x => x.t.helped) ? fbTopCard() : ""}
@@ -478,7 +479,7 @@ function renderList(active) {
     ${fresh && isIOS ? "" : hintCard()}
     ${doneL.length ? `<div class="sec-row"><span>Erledigt · ${doneL.length}</span><button class="link" data-doneopen>${DONE_OPEN ? "Weniger" : "Zeigen ›"}</button></div>
       ${DONE_OPEN ? `<ul class="trips compact">${doneL.map(row).join("")}</ul>` : ""}` : ""}
-    ${fresh && !(DEV.list && DEV.list.length > 1) ? `<button class="btn quiet${NEWHOME ? " join-sm" : ""}" data-linkjoin>${isIOS && standalone ? "Fahrten schon in Safari angelegt? Code eingeben" : "Schon auf einem anderen Gerät oder Code gesichert? Hier eingeben"}</button>` : ""}`;
+    ${fresh && !hero && !(DEV.list && DEV.list.length > 1) ? joinBtn() : ""}`;
   if (fresh && !DEV.list && !DEV.asked) { DEV.asked = true; api("/api/devices").then(l => { DEV.list = l; if (view === "home" && !openId && l.length > 1) render(); }).catch(() => {}); }
   $app.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { openId = b.dataset.open; openLeg = null; render(); scrollTo(0, 0); });
   $app.querySelector("[data-later]")?.addEventListener("click", () => { LATER_OPEN = !LATER_OPEN; render(); });
@@ -617,28 +618,33 @@ const pendText = r => (pendAt(r) > Date.now() ? `Überwachung ab ${hm(new Date(p
 const NEWHOME = true;   // neue Startseite für alle freigegeben (Peter 19.12.)
 function freshTop() {
   const inapp = INAPP && !standalone ? `<p class="inapp-line small">${ic("info", "i-in")} Im ${esc(INAPP)}-Browser kann ich dich später nicht warnen. <button class="link small" data-inappcopy>Link kopieren</button> und in ${isIOS ? "Safari" : "Chrome"} öffnen – oder erst hier ausprobieren.</p>` : "";
-  return `<h1 class="hero-h">Dein Weg. Ich pass auf.</h1>
-    <p class="lead">Fahrplan-Apps zeigen dir alles – wenn du nachschaust. <b>Ich schau für dich</b> und sag Bescheid, wenn's knapp wird. Mit Plan B.</p>
+  // Design-Testrunde 27.12.: Worum es geht steht über der Überschrift, „Kostenlos …“ direkt unter dem Hauptknopf, Plan B wird erklärt, Beispiel ohne Video-Versprechen
+  return `<p class="hero-eyebrow">Anschluss-Wächter für Bus und Bahn</p>
+    <h1 class="hero-h">Dein Weg. Ich pass auf.</h1>
+    <p class="lead">Fahrplan-Apps zeigen dir alles – wenn du nachschaust. <b>Ich schau für dich</b> und sag Bescheid, wenn's knapp wird. Gleich mit Plan B: der besten anderen Verbindung.</p>
     <button class="btn cta-big" data-quick>${ic("locate", "i-in")} Schnell weg – wohin?</button>
-    <p class="small muted cta-sub">Ab hier, jetzt: Start ist dein Standort, du tippst nur das Ziel. Ich pass dann auf.</p>
+    <p class="small muted cta-sub">Start ist dein Standort, du tippst nur das Ziel.</p>
+    <ul class="trust-row" aria-label="Kosten und Datenschutz">${["Kostenlos", "Ohne Anmeldung", "Ohne Werbung"].map(x => `<li>${ic("check", "i-in")}${x}</li>`).join("")}</ul>
     ${inapp}
-    ${demoGone() ? "" : `<button class="demo-mini" data-demo><span class="dm-play" aria-hidden="true">▶</span><span><b>So hilft es, wenn der Anschluss platzt</b><span class="small muted">Beispiel ansehen · 30 Sek.</span></span></button>`}`;
+    ${demoGone() ? "" : `<button class="demo-mini" data-demo><span class="dm-play" aria-hidden="true">${ic("chevr")}</span><span><b>So hilft Umstiegsheld, wenn ein Anschluss wackelt</b><span class="small muted">Beispiel in 4 Bildern</span></span></button>`}`;
 }
 function freshTiles() {
   const tile = (attr, icon, title, sub) => `<button class="tile" ${attr}><span class="ti-ic" aria-hidden="true">${icon}</span><b>${title}</b><span>${sub}</span></button>`;
   return `<div class="tiles4 tiles-sm">
     ${tile('data-go="add"', ic("plus"), "Fahrt planen", "Von – nach, auch später")}
     ${tile('data-go="routines"', ic("repeat"), "Regelmäßige Fahrten", "Arbeitsweg, Schulweg, Dienste …")}
-    ${tile("data-tnear", ic("board"), "Abfahrten in der Nähe", "Was fährt gleich?")}
+    ${tile("data-tnear", ic("clock"), "Abfahrten in der Nähe", "Was fährt gleich?")}
     ${tile("data-fboard", ic("home"), "Meine Orte", PLACES.some(x => x.place) ? "Antippen oder von Ort zu Ort ziehen" : "Zuhause, Arbeit … mit einem Tipp")}
   </div>`;
 }
+const whoLine = () => `<p class="who-line small">Unabhängig, aus Berlin · <a href="/ueber">Wer steckt dahinter? ›</a></p>`;
+const joinBtn = () => `<button class="join-link" data-linkjoin>${isIOS && standalone ? "In Safari angelegt? Code eingeben" : "Code von einem anderen Gerät eingeben"} ›</button>`;
 function freshFoot() {
   const can = !standalone && (INSTALL || isIOS || isAndroid);
   if (can && INSTALLED && !INSTALL) return `<div class="inst-done small">✓ <b>Liegt auf deinem Startbildschirm.</b> Öffne Umstiegsheld ab jetzt am besten dort. ${isAndroid && !INAPP ? `<a class="btn inst-open" href="intent://${location.host}/#Intent;scheme=https;category=android.intent.category.BROWSABLE;end" data-instopen>In der App öffnen</a><span class="small muted">Tut sich nichts: das Umstiegsheld-Symbol auf dem Startbildschirm antippen.</span>` : `Öffne sie über das Symbol auf dem Startbildschirm – nur dort warne ich dich auch bei gesperrtem Handy.`}</div>
-    <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
+    ${whoLine()}`;
   return `${can ? `<button class="inst-card" data-finstall><img src="/icon-192.png" alt="" width="44" height="44"><span class="ic-txt"><b>Als App aufs Handy</b><span class="small muted">Warnt dich auch bei gesperrtem Handy · ohne App-Store</span></span><span class="inst-go">Installieren</span></button>` : ""}
-    <p class="trust-line small muted">Kostenlos · ohne Anmeldung · ohne Werbung</p>`;
+    ${whoLine()}`;
 }
 // ---------- „Meine Orte“ als Fahrplan zum Antippen (Peter 19.12., Idee wie SBB-Touch-Fahrplan, eigenes Aussehen) ----------
 // Antippen = von hier dorthin, jetzt. Mit dem Finger von Ort zu Ort ziehen = diese Strecke, jetzt. Darunter die gespeicherten Strecken.
@@ -712,7 +718,7 @@ function tiles(cur, shown = []) {
     ${(() => { const cnt = L => { const np = new Set(L.filter(r => r.pkg).map(r => r.pkg)).size, ns = L.filter(r => !r.pkg).length; return { np, ns, n: np + ns }; };   // Paket zählt einmal
       const all = cnt(ROUTINES), on = cnt(ROUTINES.filter(r => !r.paused)), txt = c => [c.ns ? `${c.ns} ${c.ns === 1 ? "Fahrt" : "Fahrten"}` : "", c.np ? `${c.np} ${c.np === 1 ? "Paket" : "Pakete"}` : ""].filter(Boolean).join(" · ");
       return tile('data-go="routines"', `${ic("repeat")}${all.n ? `<em class="cnt">${all.n}</em>` : ""}`, "Regelmäßige Fahrten", !all.n ? "Arbeitsweg, Schulweg, Dienste …" : on.n ? `${txt(on)} überwacht` : `${txt(all)} pausiert`); })()}
-    ${tile("data-tnear", ic("board"), "Abfahrten in der Nähe", "Was fährt gleich?")}
+    ${tile("data-tnear", ic("clock"), "Abfahrten in der Nähe", "Was fährt gleich?")}
     ${sosTrip && (sosTrip.status === "RISK" || sosTrip.status === "LOST") ? tile(`data-sos="${sosTrip.id}" data-sosopen`, "!", "SOS: Anschluss in Gefahr", "Dein Plan klappt wohl nicht – ich suche sofort eine andere Verbindung", redTop ? "quick" : "sos")
       : sosTrip && sosTrip.status === "WATCH" ? tile(`data-sos="${sosTrip.id}" data-sosopen`, ic("alt"), "Anschluss wird knapp", "Möglichkeiten ab deinem Zug ansehen", "quick")
       : tile("data-fboard", ic("home"), "Meine Orte", PLACES.some(x => x.place) ? "Antippen oder von Ort zu Ort ziehen" : "Zuhause, Arbeit … mit einem Tipp")}
@@ -4742,7 +4748,7 @@ function demoCard() {
       <p class="demo-pb">${ic("swap", "i-in")} <span><b>Plan B:</b> ${DEMO.nb} · an ${DEMO.nArr}</span></p>
       <p class="demo-tap">Ein Tipp auf „Die nehme ich“ – und alle Anschlüsse danach passen wieder.</p></div>
     <p class="small muted" style="margin:8px 0 10px">Das schickt dir Umstiegsheld von selbst aufs Handy – du musst nicht nachschauen.</p>
-    <button class="btn sec" data-demo>▶ Ausprobieren (30 Sek.)</button></section>`;
+    <button class="btn sec" data-demo>Beispiel ansehen (4 Bilder)</button></section>`;
 }
 function demoPlay() {
   funnel("demo"); demoHide();   // einmal angesehen (auch abgebrochen) → Beispiel-Karte und Link danach nicht mehr zeigen (Peter 19.12.)
