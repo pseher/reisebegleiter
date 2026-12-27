@@ -86,6 +86,12 @@ async function replaceOld(env, mine, trip, now) {
     const og = withCoords(o.legs[o.legs.length - 1].to);
     if (!near(og, goal) || Date.parse(o.legs[0].from.plan) > now + 15 * MIN || Date.parse(o.ends_at) < now - 3 * 3600e3) continue;
     await db.update(env, "rb_trips", o.id, { active: false, state: { ...(o.state || {}), replacedBy: trip.id }, updated_at: new Date().toISOString() });
+    // Geteilter Live-Link der alten Fahrt zeigt ab jetzt die neue – sonst sieht, wer abholt, eingefrorene Zeiten (Nielsen-Prüfung 27.12.)
+    if (o.state?.live && !trip.state?.live) {
+      await db.update(env, "rb_shares", o.state.live, { trip_id: trip.id, ends_at: new Date(Date.parse(trip.ends_at) + 864e5).toISOString() }).catch(() => {});
+      trip.state = { ...(trip.state || {}), live: o.state.live };
+      await db.update(env, "rb_trips", trip.id, { state: trip.state }).catch(() => {});
+    }
     count("trip_replaced"); n++;
   }
   return n;
@@ -153,7 +159,7 @@ export function view(trip, now = Date.now()) {
   const back = st.back && (canUndo || canFirst) && now - st.back.at < 20 * 60e3 ? { via: st.back.via, arr: st.back.arr, cur: st.back.cur } : null;
   // still umgestellt (gleicher Weg, späterer Zug): eine Stunde lang „Neuer Weg“ zeigen
   const auto = st.auto && canUndo && now - st.auto.at < 3600e3 ? { was: st.auto.was, label: st.auto.label, k: st.auto.k } : null;
-  return { id: trip.id, back, auto, stuck, him, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, canFirst, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(zv.arr.plan + zw), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
+  return { id: trip.id, liveOn: !!st.live, back, auto, stuck, him, follow: st.follow?.trip ? true : st.follow?.gone ? "gone" : false, routine: st.routine || null, rname: st.rname || null, rnote: st.rnote || null, win, bought: !!st.bought, notBefore: st.notBefore || null, helped: !!(st.warned || st.origArr || canUndo), ticket: trip.ticket, plan: current, canUndo, canFirst, undoZb, here, sos: sosV, missed: v.missed, planArr: iso(zv.arr.plan + zw), minT: +trip.legs[0]?.minT || 0, created_at: trip.created_at, active: trip.active, checkedAt: st.at || null,
     status: v.status, phase: v.phase, title: v.title, sub: v.sub, next: v.next ? { ...v.next, at: iso(v.next.at), plan: iso(v.next.plan), depAt: iso(v.next.depAt), ...(v.next.leave ? { leave: iso(v.next.leave) } : {}), then: v.next.then ? { ...v.next.then, at: iso(v.next.then.at) } : null } : null, zbLifted: v.zbLifted, zbWhy: v.zbWhy, finalDelay: v.finalDelay, current: v.current,
     legs: v.legs.map(l => ({ ...l, dep: { ...l.dep, plan: iso(l.dep.plan), rt: iso(l.dep.rt) }, arr: { ...l.arr, plan: iso(l.arr.plan), rt: iso(l.arr.rt) } })),
     transfers: v.transfers.map((t, k) => ({ ...t, arrRt: iso(t.arrRt), depRt: iso(t.depRt), alt: (st.alt?.[k] || []).map(a => ({ ...a, zb: altZb(a, k) })), altChecked: !!st.altAt?.[k] })) };
@@ -444,8 +450,8 @@ async function api(req, env, url) {
     // Vorschau-Dienste, Suchmaschinen und Testautomaten legen keine Konten an
     // Ausnahme: der eigene Morgentest weist sich mit TEST_KEY aus (Cloudflare-Geheimnis, mind. 16 Zeichen). Ohne das Geheimnis gibt es keine Ausnahme.
     const testRun = keyOk(req.headers.get("X-Test-Key"), env.TEST_KEY);
-    if (!testRun && isAutomat(req)) return fail(403, "Dein Browser wurde als automatischer Zugriff erkannt. Bitte öffne Umstiegsheld in einem normalen Browser wie Chrome, Safari oder Firefox.");
-    if (!(await db.guard(env, `reg-ip:${(await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12)}`, 3600, 200))) return fail(429, "Gerade zu viele neue Geräte von diesem Anschluss. Bitte später noch einmal.");
+    if (!testRun && isAutomat(req)) return fail(403, "Dieser Browser wird leider nicht unterstützt. Öffne umstiegsheld.de bitte in Chrome, Safari oder Firefox – dort klappt alles.");
+    if (!(await db.guard(env, `reg-ip:${(await sha(`rb-ip|${ipKey(req)}`)).slice(0, 12)}`, 3600, 200))) return fail(429, "Über dieses Internet (z. B. ein WLAN) melden sich gerade sehr viele neue Geräte an. Bitte in einer Stunde noch einmal versuchen.");
     // Woher kommen neue Geräte? Nur die Art des Browsers zählen (In-App-Browser von Instagram/Facebook, sonst System) – die Kennung wird nicht gespeichert
     if (testRun) count("reg_test"); else { const ua = req.headers.get("User-Agent") || "";
       count(`reg_${/Instagram/i.test(ua) ? "ig" : /FBAN|FBAV|FB_IAB/i.test(ua) ? "fb" : /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Android/i.test(ua) ? "android" : "pc"}`); }
@@ -520,7 +526,7 @@ async function api(req, env, url) {
   if (p === "/api/help/ask" && method === "POST") {
     const b = await jsonBody(req), q = String(b.q || "").trim().slice(0, 500);
     if (q.length < 3) return fail(400, "Bitte stell deine Frage in ein paar Worten.");
-    if (!(await db.guard(env, `help:${dev.account_id}`, 86400, 30)) || !(await db.guard(env, "help-all", 86400, 1500))) return fail(429, "Heute sind schon viele Fragen gestellt worden. Schau unten in die Themen – oder morgen wieder.");
+    if (!(await db.guard(env, `help:${dev.account_id}`, 86400, 30)) || !(await db.guard(env, "help-all", 86400, 1500))) return fail(429, "Für heute sind die Fragen aufgebraucht. Antworten auf viele Fragen findest du unter umstiegsheld.de/hilfe – oder frag morgen wieder.");
     const ctx = String(b.ctx || "").replace(/[<>]/g, "").slice(0, 80);   // Seite in der App, von der aus gefragt wurde
     const r = await helpAnswer(env, url.origin, q, ctx);
     const row = await db.insert(env, "rb_help", { account_id: dev.account_id, q, a: r.a, unsure: r.unsure, ver: String(b.ver || "").slice(0, 20), ctx: ctx || null }).catch(() => null);
@@ -774,8 +780,8 @@ async function api(req, env, url) {
     // Meldungen beginnen mit dem ersten Cron-Lauf – auch für Gleiswechsel oder Zugbindung, die schon beim Anlegen bestehen
     trip.state = { ...trip.state, rem: {}, start: null, pl: {}, zb: false };
     await db.update(env, "rb_trips", trip.id, { obs: trip.obs, state: trip.state });
-    await replaceOld(env, mine, trip, now).catch(e => console.log("Alte Fahrt beenden:", e.message));
-    return json(view(trip, now), 201);
+    const replaced = await replaceOld(env, mine, trip, now).catch(e => { console.log("Alte Fahrt beenden:", e.message); return 0; });
+    return json({ ...view(trip, now), replaced }, 201);
   }
 
   // Mitverfolgen (vom Live-Link): eigene Kopie der Fahrt, die sich mit dem Original abgleicht – mit ganz normalen Mitteilungen
@@ -813,6 +819,14 @@ async function api(req, env, url) {
 
   // Live-Link anlegen (einer pro Reise; zeigt auch eine später geänderte Verbindung)
   const mlv = /^\/api\/trips\/([0-9a-f-]{36})\/live$/i.exec(p);
+  // Live-Link zurückziehen: wer ihn hat, sieht danach „Link nicht gefunden“ (Nielsen-Prüfung 27.12.)
+  if (mlv && method === "DELETE") {
+    const t = await ownTrip(env, dev, mlv[1]);
+    if (!t) return fail(404, "Reise nicht gefunden");
+    const id = t.state?.live;
+    if (id) { await db.remove(env, "rb_shares", id).catch(() => {}); const { live, ...rest } = t.state || {}; t.state = rest; await db.update(env, "rb_trips", t.id, { state: t.state, updated_at: new Date().toISOString() }); count("lv_del"); }
+    return json({ ok: true });
+  }
   if (mlv && method === "POST") {
     const t = await ownTrip(env, dev, mlv[1]);
     if (!t) return fail(404, "Reise nicht gefunden");

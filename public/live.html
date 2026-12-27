@@ -24,7 +24,8 @@
     .lv-legs li.now { background: var(--watch-bg); margin: 0 -16px; padding: 10px 16px; }
     .lv-x { font-size: 14px; color: var(--muted); grid-column: 2; }
     .lv-x.bad { color: var(--risk); font-weight: 600; }
-  </style>
+    .lv-off { background: #fff4d6; color: #5a4300; border-radius: 12px; padding: 8px 12px; margin: 0 0 10px; }
+</style>
 </head>
 <body>
   <header class="top"><a class="brand" href="/" style="text-decoration:none"><img src="/logo-mark.svg" alt="" width="30" height="30"><span>Umstiegsheld · Live</span></a></header>
@@ -46,7 +47,10 @@ async function load() {
   let d;
   try { const r = await fetch(`/api/live/${encodeURIComponent(id)}`, { cache: "no-store" }); d = await r.json().catch(() => ({}));
     if (!r.ok) { $.innerHTML = `<section class="card"><h1>${r.status === 410 ? "Diese Fahrt ist vorbei" : r.status === 404 && /gelöscht/.test(d.error || "") ? "Fahrt gelöscht" : "Link nicht gefunden"}</h1><p class="muted">${esc(d.error || "")}</p><a class="btn sec" href="/">Zu Umstiegsheld</a></section>`; clearInterval(timer); return; } }
-  catch { return; }   // kurz kein Netz: alten Stand stehen lassen, gleich wieder versuchen
+  catch {   // kurz kein Netz: alten Stand stehen lassen, ehrlich sagen, gleich wieder versuchen
+    if ($.querySelector(".lv-hero") && !document.getElementById("lvOff")) $.insertAdjacentHTML("afterbegin", `<p id="lvOff" class="small lv-off" role="status">Gerade keine Internetverbindung – das ist der letzte Stand. Ich versuche es gleich wieder.</p>`);
+    return; }
+  if (d.ended && d.phase !== "done") { $.innerHTML = `<section class="card"><h1>Diese Fahrt wird nicht mehr verfolgt</h1><p class="muted">Sie wurde beendet oder geändert. Frag am besten kurz nach, mit welcher Verbindung sie jetzt kommt.</p></section>`; return; }
   const L = d.legs, a = L[0], z = L[L.length - 1], dr = d.door, dest = dr?.name || clean(z.arr.name);
   // Ankunft: an der Tür (falls Fußweg bekannt), Verspätung gegen den ursprünglichen Plan (auch nach einem Plan B)
   const arrRt = dr ? dr.rt : z.arr.rt, arrPlan = d.origArr || (dr ? dr.plan : z.arr.plan), late = mins(arrRt, arrPlan);
