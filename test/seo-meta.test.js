@@ -14,7 +14,7 @@ test("Beschreibungen: 120–155 Zeichen", () => {
   }
 });
 test("Gekürzte Titel: höchstens 60 Zeichen", () => {
-  for (const k of ["umstiegszeit-planen", "bahnverbindung-ueberwachen", "deutschlandticket-anschluss-fernzug-verpasst", "letzte-verbindung-verpasst", "schichtdienst-pendeln"]) {
+  for (const k of ["umstiegszeit-planen", "bahnverbindung-ueberwachen", "deutschlandticket-anschluss-fernzug-verpasst", "letzte-verbindung-verpasst", "schichtdienst-pendeln", "zug-verspaetet-was-tun", "s-bahn-muenchen-stoerung", "s-bahn-hamburg-stoerung", "bahn-app-pendler"]) {
     const t = plain(read(`ratgeber/${k}.html`).match(/<title>(.*?)<\/title>/)[1]); assert.ok(t.length <= 60, `${k}: ${t.length}`);
   }
 });
