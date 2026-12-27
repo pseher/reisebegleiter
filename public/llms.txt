@@ -38,6 +38,10 @@ Wichtige Funktionen:
 - [Wie viel Umstiegszeit brauche ich? Mit Koffer, Kind oder Rollstuhl](https://umstiegsheld.de/ratgeber/umstiegszeit-planen): Puffer mit Koffer, Kind oder Rollstuhl
 - [Umsteigen in Berlin Hbf](https://umstiegsheld.de/ratgeber/umsteigen-berlin-hbf): Gleise oben und tief, Zeitbedarf, mit Koffer
 - [S-Bahn Berlin gestört – so kommst du trotzdem an](https://umstiegsheld.de/ratgeber/s-bahn-berlin-stoerung): Alternativen mit U-Bahn, Regionalzug, Tram und Bus
+- [S-Bahn München gestört – so kommst du trotzdem an](https://umstiegsheld.de/ratgeber/s-bahn-muenchen-stoerung): Stammstrecke gestört, Alternativen mit U-Bahn, Regionalzug, Tram und Bus
+- [S-Bahn Hamburg gestört – Alternativen mit U-Bahn und Bus](https://umstiegsheld.de/ratgeber/s-bahn-hamburg-stoerung): U-Bahn, Bus, Regionalzug und Ersatzverkehr im HVV
+- [Zug verspätet – was jetzt?](https://umstiegsheld.de/ratgeber/zug-verspaetet-was-tun): erste Schritte, Zugbindung ab 20 Minuten, Entschädigung ab 60 Minuten
+- [Bahn-App für Pendler](https://umstiegsheld.de/ratgeber/bahn-app-pendler): was DB Navigator und Verbund-Apps können und was Pendler zusätzlich brauchen
 
 ## Optional
 

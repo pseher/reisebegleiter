@@ -61,9 +61,11 @@ MORE=[("/ratgeber/anschluss-verpasst","Anschlusszug verpasst – was tun?"),("/r
       ("/ratgeber/umsteigen-berlin-hbf","Umsteigen in Berlin Hbf – wie viel Zeit brauche ich?"),("/ratgeber/s-bahn-berlin-stoerung","S-Bahn Berlin gestört – so kommst du trotzdem an"),
       ("/ratgeber/alternative-verbindung-verspaetung","Alternative Zugverbindung bei Verspätung finden"),("/ratgeber/bahnverbindung-ueberwachen","Bahnverbindung automatisch überwachen"),
       ("/ratgeber/stressfrei-pendeln","Stressfrei Bahn fahren: Tipps für Pendler"),("/ratgeber/schichtdienst-pendeln","Pendeln im Schichtdienst – ohne Stress zur Früh-, Spät- und Nachtschicht"),
-      ("/ratgeber/schulweg-bus-bahn","Schulweg mit Bus und Bahn – entspannt für Kind und Eltern"),("/ratgeber/ankunft-teilen-abholen","Abholen am Bahnhof – Ankunft live teilen statt warten")]
+      ("/ratgeber/schulweg-bus-bahn","Schulweg mit Bus und Bahn – entspannt für Kind und Eltern"),("/ratgeber/ankunft-teilen-abholen","Abholen am Bahnhof – Ankunft live teilen statt warten"),
+      ("/ratgeber/zug-verspaetet-was-tun","Zug verspätet – was jetzt? Rechte und Plan B"),("/ratgeber/s-bahn-muenchen-stoerung","S-Bahn München gestört – so kommst du trotzdem an"),
+      ("/ratgeber/s-bahn-hamburg-stoerung","S-Bahn Hamburg gestört – Alternativen mit U-Bahn und Bus"),("/ratgeber/bahn-app-pendler","Bahn-App für Pendler – was du wirklich brauchst")]
 # Je Artikel 5 thematisch passende Links; die Übersicht zeigt alle
-REL={"anschluss-verpasst":"alternative-verbindung-verspaetung zugbindung-aufgehoben letzte-verbindung-verpasst bus-anschluss-verpasst umstiegszeit-planen",
+REL={"anschluss-verpasst":"zug-verspaetet-was-tun alternative-verbindung-verspaetung zugbindung-aufgehoben letzte-verbindung-verpasst bus-anschluss-verpasst",
  "zugbindung-aufgehoben":"anschluss-verpasst alternative-verbindung-verspaetung deutschlandticket-anschluss-fernzug-verpasst letzte-verbindung-verpasst regionalzug-verpasst-deutschlandticket",
  "regionalzug-verpasst-deutschlandticket":"deutschlandticket-anschluss-fernzug-verpasst anschluss-verpasst alternative-verbindung-verspaetung bus-anschluss-verpasst letzte-verbindung-verpasst",
  "deutschlandticket-anschluss-fernzug-verpasst":"regionalzug-verpasst-deutschlandticket zugbindung-aufgehoben umstiegszeit-planen anschluss-verpasst umsteigen-berlin-hbf",
@@ -72,13 +74,17 @@ REL={"anschluss-verpasst":"alternative-verbindung-verspaetung zugbindung-aufgeho
  "bus-anschluss-verpasst":"umstiegszeit-planen anschluss-verpasst letzte-verbindung-verpasst schulweg-bus-bahn alternative-verbindung-verspaetung",
  "umstiegszeit-planen":"umsteigen-berlin-hbf anschlusszug-erreichen anschluss-verpasst bus-anschluss-verpasst alternative-verbindung-verspaetung",
  "umsteigen-berlin-hbf":"umstiegszeit-planen anschlusszug-erreichen s-bahn-berlin-stoerung alternative-verbindung-verspaetung anschluss-verpasst",
- "s-bahn-berlin-stoerung":"alternative-verbindung-verspaetung umsteigen-berlin-hbf bus-anschluss-verpasst letzte-verbindung-verpasst bahnverbindung-ueberwachen",
- "alternative-verbindung-verspaetung":"anschluss-verpasst zugbindung-aufgehoben s-bahn-berlin-stoerung letzte-verbindung-verpasst umstiegszeit-planen",
- "bahnverbindung-ueberwachen":"alternative-verbindung-verspaetung stressfrei-pendeln schichtdienst-pendeln s-bahn-berlin-stoerung anschlusszug-erreichen",
- "stressfrei-pendeln":"bahnverbindung-ueberwachen schichtdienst-pendeln umstiegszeit-planen s-bahn-berlin-stoerung anschlusszug-erreichen",
+ "s-bahn-berlin-stoerung":"alternative-verbindung-verspaetung umsteigen-berlin-hbf s-bahn-hamburg-stoerung s-bahn-muenchen-stoerung bahnverbindung-ueberwachen",
+ "alternative-verbindung-verspaetung":"zug-verspaetet-was-tun anschluss-verpasst zugbindung-aufgehoben s-bahn-berlin-stoerung letzte-verbindung-verpasst",
+ "bahnverbindung-ueberwachen":"bahn-app-pendler alternative-verbindung-verspaetung stressfrei-pendeln schichtdienst-pendeln s-bahn-berlin-stoerung",
+ "stressfrei-pendeln":"bahnverbindung-ueberwachen bahn-app-pendler schichtdienst-pendeln umstiegszeit-planen zug-verspaetet-was-tun",
  "schichtdienst-pendeln":"letzte-verbindung-verpasst bahnverbindung-ueberwachen stressfrei-pendeln bus-anschluss-verpasst alternative-verbindung-verspaetung",
  "schulweg-bus-bahn":"bus-anschluss-verpasst bahnverbindung-ueberwachen ankunft-teilen-abholen umstiegszeit-planen stressfrei-pendeln",
- "ankunft-teilen-abholen":"schulweg-bus-bahn letzte-verbindung-verpasst bahnverbindung-ueberwachen bus-anschluss-verpasst anschluss-verpasst"}
+ "ankunft-teilen-abholen":"schulweg-bus-bahn letzte-verbindung-verpasst bahnverbindung-ueberwachen bus-anschluss-verpasst anschluss-verpasst",
+ "zug-verspaetet-was-tun":"alternative-verbindung-verspaetung zugbindung-aufgehoben anschluss-verpasst regionalzug-verpasst-deutschlandticket letzte-verbindung-verpasst",
+ "s-bahn-muenchen-stoerung":"s-bahn-berlin-stoerung s-bahn-hamburg-stoerung alternative-verbindung-verspaetung zug-verspaetet-was-tun bahnverbindung-ueberwachen",
+ "s-bahn-hamburg-stoerung":"s-bahn-berlin-stoerung s-bahn-muenchen-stoerung bus-anschluss-verpasst zug-verspaetet-was-tun bahnverbindung-ueberwachen",
+ "bahn-app-pendler":"bahnverbindung-ueberwachen stressfrei-pendeln zug-verspaetet-was-tun ankunft-teilen-abholen schichtdienst-pendeln"}
 FERTIG=["letzte-verbindung-verpasst","bus-anschluss-verpasst","umstiegszeit-planen","s-bahn-berlin-stoerung"]
 def more(path):
     t=dict(MORE); key=path.split("/")[-1]
@@ -402,6 +408,110 @@ page("/ratgeber/deutschlandticket-anschluss-fernzug-verpasst", "Deutschlandticke
     <h2>Besser: es vorher wissen</h2>
     <p>Umstiegsheld überwacht gerade den Umstieg vom Regionalzug in den Fernzug und meldet sich, wenn der Anschluss wackelt – mit Plan B. Mehr: <a href="/ratgeber/regionalzug-verpasst-deutschlandticket">Regionalzug verspätet mit Deutschlandticket</a></p>
 {cta("Fahrt anlegen und Anschluss im Blick behalten")}""", date="2026-12-21")
+
+page("/ratgeber/zug-verspaetet-was-tun", "Zug verspätet – was jetzt? Deine Rechte und Plan B",
+ "Zug verspätet? Was du in den ersten Minuten tun solltest, ab wann die Zugbindung fällt und welche Entschädigung dir zusteht – auch mit Deutschlandticket.", f"""    <h1>Zug verspätet – was jetzt?</h1>
+    <p class="lead">Die Anzeige springt auf „+25“, der Anschluss wackelt. Jetzt zählen zwei Dinge: schnell den besten Weg finden – und wissen, was dein Ticket erlaubt.</p>
+    <h2>Die ersten fünf Minuten</h2>
+    <ol>
+      <li><b>Auf die Ankunft schauen, nicht auf die Abfahrt.</b> Wichtig ist, wie spät du am Ziel bist. Davon hängen deine Rechte ab.</li>
+      <li><b>Den Anschluss prüfen.</b> Reicht die Zeit beim Umsteigen noch? Wenn nicht, such gleich eine andere Verbindung, solange noch Plätze frei sind. <a href="/ratgeber/alternative-verbindung-verspaetung">So findest du eine gute Alternative →</a></li>
+      <li><b>Ein Bildschirmfoto machen.</b> Von der Verspätungsanzeige oder der App. Das hilft später beim Antrag auf Entschädigung.</li>
+      <li><b>Bescheid sagen.</b> Wer dich abholt oder auf dich wartet, freut sich über eine kurze Nachricht – oder du teilst deine Ankunft gleich live. <a href="/ratgeber/ankunft-teilen-abholen">Ankunft teilen →</a></li>
+    </ol>
+    <h2>Ab 20 Minuten: mehr Freiheit</h2>
+    <ul>
+      <li><b>Sparpreis mit Zugbindung:</b> Ist absehbar, dass du mindestens 20 Minuten zu spät am Ziel bist, ist die Zugbindung aufgehoben. Du darfst dann einen anderen Zug nehmen. <a href="/ratgeber/zugbindung-aufgehoben">Was dann genau erlaubt ist →</a></li>
+      <li><b>Nahverkehrsticket:</b> Auch hier darfst du ab absehbar 20 Minuten einen anderen Zug nehmen, in der Regel auch einen Fernzug ohne Reservierungspflicht. Das Ticket dafür kaufst du erst selbst und lässt es dir später erstatten.</li>
+      <li><b>Deutschlandticket:</b> Hier gilt diese Regel nicht. ICE und IC bleiben tabu, auch bei Verspätung. <a href="/ratgeber/regionalzug-verpasst-deutschlandticket">Warum das so ist →</a></li>
+    </ul>
+    <h2>Ab 60 Minuten: Geld zurück</h2>
+    <ul>
+      <li><b>Einzelfahrkarte:</b> ab 60 Minuten Verspätung am Ziel 25 Prozent des Fahrpreises, ab 120 Minuten 50 Prozent.</li>
+      <li><b>Deutschlandticket und andere Zeitkarten im Nahverkehr:</b> 1,50 Euro pro Verspätung in der 2. Klasse. Beträge unter 4 Euro zahlt die Bahn nicht aus – du kannst Verspätungen aber sammeln und zusammen einreichen.</li>
+      <li><b>Nachts:</b> Kommst du spät abends nicht mehr weiter, kann die Bahn auch ein Taxi oder eine Übernachtung zahlen. <a href="/ratgeber/letzte-verbindung-verpasst">Letzte Verbindung verpasst →</a></li>
+    </ul>
+    <p>Bei manchen Ursachen, etwa schwerem Unwetter oder Personen im Gleis, muss die Bahn seit Juni 2023 keine Entschädigung mehr zahlen. Den Antrag stellst du online, in der App der Bahn oder mit dem Formular.</p>
+    <h2>Häufige Fragen</h2>
+    <h3>Zählt die Verspätung meines Zugs oder meine Ankunft?</h3>
+    <p>Deine Ankunft am Ziel. Verpasst du durch 15 Minuten Verspätung einen Anschluss und kommst eine Stunde später an, zählen 60 Minuten.</p>
+    <h3>Zwei Tickets, zwei Züge – wird das zusammengerechnet?</h3>
+    <p>Nein, jedes Ticket für sich. Ein Fall, der viele trifft: <a href="/ratgeber/deutschlandticket-anschluss-fernzug-verpasst">Deutschlandticket zum Bahnhof, dann ICE →</a></p>
+    <p class="stand">Stand: Dezember 2026, Angaben ohne Gewähr. Die genauen Regeln stehen bei <a href="https://www.bahn.de/service/zug/was-tun-wenn-es-mal-schief-laeuft" rel="noopener">bahn.de</a>.</p>
+    <h2>So hilft Umstiegsheld</h2>
+    <p>Umstiegsheld schaut für dich auf die Ankunft und den Umstieg. Wird es knapp, bekommst du eine Mitteilung und unter <b>Plan B</b> die besten anderen Verbindungen – mit Ankunftszeit. Für deinen täglichen Weg legst du einmal eine regelmäßige Fahrt an.</p>
+{cta("Fahrt anlegen und Verspätungen früh sehen")}""", date="2026-12-27")
+
+page("/ratgeber/s-bahn-muenchen-stoerung", "S-Bahn München gestört – so kommst du trotzdem an",
+ "Störung auf der Stammstrecke der S-Bahn München? Die besten Alternativen mit U-Bahn, Regionalzug, Tram und Bus – und welches Ticket dafür gilt.", f"""    <h1>S-Bahn München gestört: So kommst du trotzdem an</h1>
+    <p class="lead">Fast alle Münchner S-Bahn-Linien fahren durch denselben Tunnel unter der Innenstadt, die Stammstrecke. Hakt es dort, merkt man es im ganzen Netz. Mit dem richtigen Umstieg kommst du trotzdem gut an.</p>
+    <h2>Die üblichen Alternativen</h2>
+    <ul>
+      <li><b>U-Bahn:</b> Zwischen Hauptbahnhof und Ostbahnhof fährt die U5 fast parallel zur Stammstrecke, über Karlsplatz (Stachus) und Odeonsplatz. Kommst du von außen, lohnt oft der Umstieg in die U-Bahn schon vor der Innenstadt, zum Beispiel in Moosach oder Feldmoching.</li>
+      <li><b>Regionalzug:</b> Zwischen Pasing und Hauptbahnhof sowie zwischen Ostbahnhof und Hauptbahnhof fahren auch Regionalzüge. Mit einem MVV-Ticket für die passenden Zonen oder dem Deutschlandticket darfst du sie nutzen.</li>
+      <li><b>Tram und Bus:</b> Für kurze Stücke in der Stadt oft die entspanntere Wahl, weil sie unabhängig von der S-Bahn fahren.</li>
+      <li><b>Ersatzbusse:</b> Bei Bauarbeiten fahren Busse statt S-Bahnen. Sie brauchen meist länger – manchmal ist der Weg über die U-Bahn schneller.</li>
+    </ul>
+    <h2>So gehst du vor</h2>
+    <ol>
+      <li><b>Früh umsteigen:</b> Ist die Stammstrecke gestört, staut es sich dort. Ein Umstieg am Rand der Innenstadt ist oft schneller als das Warten im Tunnel.</li>
+      <li><b>Vom Ziel her denken:</b> Welche Verbindung bringt dich zuerst an? Nicht die, die als Nächstes abfährt.</li>
+      <li><b>Mit vollen U-Bahnen rechnen:</b> Bei einer großen S-Bahn-Störung weichen viele aus. Wer kann, nimmt eine Linie, die weniger andere nehmen.</li>
+      <li><b>Bauarbeiten vorher prüfen:</b> Sperrungen am Wochenende oder in den Ferien stehen meist Tage vorher fest.</li>
+    </ol>
+    <h2>Welches Ticket gilt</h2>
+    <p>Die S-Bahn gehört zum MVV. Ein MVV-Ticket gilt in den gekauften Zonen auch in U-Bahn, Tram, Bus und Regionalzug. Das Deutschlandticket gilt in all diesen Verkehrsmitteln, aber nicht in ICE und IC.</p>
+    <p class="stand">Stand: Dezember 2026, Angaben ohne Gewähr. Aktuelle Störungen und Bauarbeiten veröffentlichen die S-Bahn München und der MVV.</p>
+    <h2>So hilft Umstiegsheld</h2>
+    <p>Umstiegsheld nutzt deutschlandweit die Daten der Deutschen Bahn, zu der auch die S-Bahn München gehört. Für deinen täglichen Weg legst du eine <b>regelmäßige Fahrt</b> an. Wird es auf deiner Strecke knapp oder fällt ein Zug aus, bekommst du eine Mitteilung und unter <b>Plan B</b> andere Verbindungen mit Ankunftszeit.</p>
+{cta("Deinen Weg durch München überwachen")}""", date="2026-12-27")
+
+page("/ratgeber/s-bahn-hamburg-stoerung", "S-Bahn Hamburg gestört – Alternativen mit U-Bahn & Bus",
+ "S-Bahn Hamburg gestört oder gesperrt? Wie du mit U-Bahn, Bus und Regionalzug trotzdem ankommst, was der Ersatzverkehr bringt und welches Ticket gilt.", f"""    <h1>S-Bahn Hamburg gestört: So kommst du trotzdem an</h1>
+    <p class="lead">Stellwerksstörung, Bauarbeiten, Ersatzverkehr am Wochenende – wer in Hamburg S-Bahn fährt, braucht ab und zu einen Plan B. Mit U-Bahn und dem dichten Busnetz gibt es fast immer einen.</p>
+    <h2>Die üblichen Alternativen</h2>
+    <ul>
+      <li><b>U-Bahn:</b> Viele Ziele erreichst du auch mit der U-Bahn, die unabhängig von der S-Bahn fährt. Vom Hauptbahnhof nach Barmbek oder Wandsbeker Chaussee ist sie oft sogar schneller. Zum Flughafen geht es mit der U1 bis Ohlsdorf und von dort weiter mit der S-Bahn.</li>
+      <li><b>Bus:</b> Hamburg hat ein dichtes Busnetz, auch mit Schnellbussen. Für das letzte Stück ist der Bus oft die beste Lösung.</li>
+      <li><b>Regionalzug:</b> Auf einigen Strecken, etwa Richtung Harburg oder Bergedorf, fahren auch Regionalzüge. Mit einem HVV-Ticket für den passenden Bereich oder dem Deutschlandticket darfst du sie nutzen.</li>
+      <li><b>Ersatzbusse:</b> Bei Bauarbeiten fahren Busse statt S-Bahnen. Sie beginnen und enden nicht immer am selben Bahnhof wie die S-Bahn – lies kurz nach, wo sie halten.</li>
+    </ul>
+    <h2>So gehst du vor</h2>
+    <ol>
+      <li><b>Vom Ziel her denken:</b> Welche Verbindung bringt dich zuerst an? Nicht die, die als Nächstes abfährt.</li>
+      <li><b>Umstiege zählen:</b> Eine Alternative mit zwei knappen Umstiegen ist bei Störungen riskant, weil sich Verspätungen übertragen. <a href="/ratgeber/umstiegszeit-planen">Wie viel Umstiegszeit du brauchst →</a></li>
+      <li><b>Bauarbeiten vorher prüfen:</b> Geplante Sperrungen stehen meist Tage vorher fest – ein Blick am Vorabend erspart morgens Stress.</li>
+    </ol>
+    <h2>Welches Ticket gilt</h2>
+    <p>Die S-Bahn gehört zum HVV. Ein HVV-Ticket gilt im gekauften Bereich auch in U-Bahn, Bus, Hafenfähre und Regionalzug. Das Deutschlandticket gilt ebenfalls in diesen Verkehrsmitteln, aber nicht in ICE und IC.</p>
+    <p class="stand">Stand: Dezember 2026, Angaben ohne Gewähr. Aktuelle Störungen und Bauarbeiten veröffentlichen die S-Bahn Hamburg und der HVV.</p>
+    <h2>So hilft Umstiegsheld</h2>
+    <p>Umstiegsheld nutzt deutschlandweit die Daten der Deutschen Bahn, zu der auch die S-Bahn Hamburg gehört. Für deinen täglichen Weg legst du eine <b>regelmäßige Fahrt</b> an. Wird es auf deiner Strecke knapp oder fällt ein Zug aus, bekommst du eine Mitteilung und unter <b>Plan B</b> andere Verbindungen mit Ankunftszeit.</p>
+{cta("Deinen Weg durch Hamburg überwachen")}""", date="2026-12-27")
+
+page("/ratgeber/bahn-app-pendler", "Bahn-App für Pendler – was du wirklich brauchst",
+ "Welche Bahn-App brauchen Pendler? Was der DB Navigator gut kann, wo die Apps der Verkehrsverbünde helfen und was für den täglichen Weg zusätzlich hilft.", f"""    <h1>Bahn-App für Pendler: Was du wirklich brauchst</h1>
+    <p class="lead">Für eine einzelne Reise reicht eine App, die Verbindungen sucht und Tickets verkauft. Wer jeden Tag fährt, hat andere Fragen: Klappt mein Umstieg heute? Und was mache ich, wenn nicht?</p>
+    <h2>Was die großen Apps gut können</h2>
+    <ul>
+      <li><b>DB Navigator:</b> Verbindungen in ganz Deutschland suchen, Tickets kaufen, das Deutschlandticket aufs Handy holen und Echtzeit-Infos zu Zügen. Für gespeicherte Reisen meldet die App Verspätungen und Gleiswechsel.</li>
+      <li><b>Apps der Verkehrsverbünde</b> (zum Beispiel in Berlin, Hamburg oder München): Tickets für die Region und Infos zu U-Bahn, Tram und Bus vor Ort.</li>
+      <li><b>DB Streckenagent:</b> ein kostenloser E-Mail-Dienst der Bahn, der über Störungen und Bauarbeiten auf ausgewählten Strecken informiert.</li>
+    </ul>
+    <h2>Was Pendler zusätzlich brauchen</h2>
+    <ol>
+      <li><b>Den täglichen Weg einmal anlegen</b> – statt jeden Morgen neu zu suchen.</li>
+      <li><b>Den Umstieg im Blick:</b> nicht nur „Zug +10“, sondern „Schaffst du den Anschluss noch?“.</li>
+      <li><b>Einen fertigen Plan B,</b> wenn es nicht klappt – mit der Ankunftszeit, nicht nur der nächsten Abfahrt.</li>
+      <li><b>Am Vorabend Bescheid,</b> wenn morgen etwas anders ist, etwa wegen Bauarbeiten.</li>
+      <li><b>Ankunft teilen,</b> wenn dich jemand abholt.</li>
+    </ol>
+    <h2>Unser Tipp</h2>
+    <p>Nutz die App, in der dein Ticket steckt, zum Kaufen und Nachschlagen. Für den täglichen Weg kann eine zweite App helfen, die nur aufpasst und sich meldet, wenn es nötig ist. Das spart jeden Morgen den Blick auf die Anzeigetafel.</p>
+    <p class="stand">Stand: Dezember 2026, Angaben ohne Gewähr. Funktionen anderer Apps können sich ändern.</p>
+    <h2>So hilft Umstiegsheld</h2>
+    <p>Umstiegsheld ist genau für den täglichen Weg gemacht: Du legst eine <b>regelmäßige Fahrt</b> an, und die App passt auf. Wird ein Umstieg knapp oder fällt ein Zug aus, bekommst du eine Mitteilung und unter <b>Plan B</b> die beste andere Verbindung. Abends kommt ein kurzer Bescheid für morgen. Umstiegsheld verkauft keine Tickets und braucht keine Anmeldung.</p>
+{cta("Täglichen Weg anlegen – kostenlos, ohne Anmeldung")}""", date="2026-12-27")
 
 page("/ratgeber/", "Ratgeber: entspannt pendeln mit Bus und Bahn",
  "Tipps zum Pendeln mit Bus und Bahn: Anschluss verpasst, Schichtdienst, Schulweg und Abholen am Bahnhof – mit deinen Rechten und praktischen Lösungen.", '''    <h1>Ratgeber</h1>
