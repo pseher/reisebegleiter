@@ -154,7 +154,7 @@ async function api0(path, { method = "GET", body } = {}, retry = true) {
   const r = await fetch(path, { signal: ac.signal, method, headers: { Authorization: `Bearer ${AUTH.id}.${AUTH.token}`, ...(standalone ? { "X-RB-App": "1" } : {}), "X-RB-Env": `${typeof BNAME === "function" ? BNAME() : ""}|${typeof pushHere === "function" && pushHere() ? 1 : 0}|${isMobileDev() ? 1 : 0}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401 && retry) { AUTH = null; try { localStorage.removeItem("rb_auth"); } catch {} return api0(path, { method, body }, false); }   // Gerät unbekannt (z. B. aufgeräumt): neu anfangen
   const data = await r.json().catch(() => ({})); clearTimeout(to);
-  if (!r.ok) throw new Error(data.error || (r.status >= 500 ? "Umstiegsheld ist gerade nicht erreichbar. Deine Fahrten bleiben gespeichert – bitte in ein paar Minuten noch einmal versuchen." : "Das hat nicht geklappt. Bitte die Seite neu laden und noch einmal versuchen."));   // nie nur „Fehler 500“ (Nielsen-Prüfung 27.12.)
+  if (!r.ok) throw Object.assign(new Error(data.error || (r.status >= 500 ? "Umstiegsheld ist gerade nicht erreichbar. Deine Fahrten bleiben gespeichert – bitte in ein paar Minuten noch einmal versuchen." : "Das hat nicht geklappt. Bitte die Seite neu laden und noch einmal versuchen.")), { status: r.status });   // nie nur „Fehler 500“ (Nielsen-Prüfung 27.12.)
   return data;
 }
 
@@ -250,7 +250,8 @@ addEventListener("popstate", () => {
   render();
 });
 // Assistent übersteht Neuladen (nur in diesem Tab)
-const saveW = () => { try { if (view === "add" && W && !W.busy) sessionStorage.setItem("rb_w", JSON.stringify(W)); else sessionStorage.removeItem("rb_w"); } catch {} };
+// Während „… wird vorbereitet“ den letzten Stand behalten (Morgentest 27.12.: Neuladen in dem Moment → Auswahl weg, Startseite)
+const saveW = () => { try { if (view === "add" && W) { if (!W.busy) { sessionStorage.setItem("rb_w", JSON.stringify(W)); sessionStorage.setItem("rb_w_at", String(Date.now())); } } else { sessionStorage.removeItem("rb_w"); sessionStorage.removeItem("rb_w_at"); } } catch {} };
 
 // ---------- Darstellung ----------
 let openId = null, sheetId = null, openLeg = null, flash = "";
@@ -2279,7 +2280,7 @@ function timeline(t) {
     return walkM(m); };
   const doorRow = (txt, a, b, show) => `<li class="ch-xfer x-OK ch-door"><span></span><span class="ch-r dots"></span><span class="ch-x">${ic("walk", "i-in")} ${txt}${show ? walkBtn(a, b) : ""}</span></li>`;
   if (f0.walkFrom) rows.unshift((Date.parse(f0.dep.rt) < Date.now() && !t.preview ? s => s.replace('ch-door"', 'ch-door gone"') : s => s)(doorRow(`${f0.walkFrom.min || ""} Min. zu Fuß${f0.walkFrom.min && t.phase === "before" ? ` · los um <b>${hm(new Date(leaveAt(f0.dep.rt, f0.walkFrom.min)).toISOString())}</b>` : ""}`, f0.walkFrom, f0.dep, t.phase === "before")));
-  if (z.walkTo) rows.push(doorRow(`${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß zu <b>${esc(shortPlace(z.walkTo.name))}</b> · an <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
+  if (z.walkTo && !sameStation(z.walkTo.name, z.arr.name)) rows.push(doorRow(`${z.walkEnd || z.walkTo.min || ""} Min. zu Fuß zu <b>${esc(shortPlace(z.walkTo.name))}</b> · an <b>${hm(new Date(Date.parse(z.arr.rt) + (z.walkEnd || 0) * MIN).toISOString())}</b>`, z.arr, z.walkTo, t.phase !== "done"));
   // Erledigte Abschnitte (Thomas, 16.12.: „Was interessieren mich die letzten Stationen“): eine Zeile, aufklappbar
   const pastIdx = f0.walkFrom ? new Set([...[...pastRows].map(k => k + 1), ...(pastRows.has(0) ? [0] : [])]) : pastRows;   // Fußweg zum Start steht vorn
   let lead = 0; while (pastIdx.has(lead)) lead++;
@@ -4009,7 +4010,7 @@ function renderWizard() {
         <div class="row"><label class="btn" style="margin:4px 0">Foto, Screenshot oder PDF<input type="file" id="impFile" accept="image/*,application/pdf" multiple hidden></label>
           <button class="btn sec" id="impTextBtn" style="margin:4px 0">Link oder Text einfügen</button></div>
         ${W.showText ? `<textarea id="impText" rows="5" placeholder="Hier den geteilten Text oder die Buchungsbestätigung einfügen">${esc(W.impText || "")}</textarea>
-          <div class="row"><button class="btn sec" id="impPaste" style="margin:4px 0">Aus Zwischenablage</button><button class="btn" id="impGo" style="margin:4px 0">Einlesen</button></div>` : ""}
+          <div class="row"><button class="btn sec" id="impPaste" style="margin:4px 0">Aus Zwischenablage</button><button class="btn" id="impGo" style="margin:4px 0">Einlesen</button></div>${W.impErr ? `<p class="err small" id="impErr" role="alert">${esc(W.impErr)}</p>` : ""}` : ""}
       </section>
       <h3 class="sec-h" style="margin-top:22px">Oder selbst suchen: von wo nach wo?</h3>`}
 
@@ -4019,7 +4020,8 @@ function renderWizard() {
         const qT = W.rFrom && !W.rTo ? `${quickPlaces("rt", 3, pkPlaceKey(W.rFrom))}${dests.slice(0, W.quick ? 3 : 0).map((d, i) => qChip(`data-qd="${i}"`, `${ic("clock", "i-in")}${esc(cleanStop(d.name))}`)).join("")}` : "";
         const swap = W.rFrom || W.rTo ? `<button class="swap-btn" data-swap aria-label="Start und Ziel tauschen" title="Start und Ziel tauschen (Rückfahrt)">${ic("swap")}</button>` : "";
         return `<div class="route-card">${pickField("rf", "Von", W.rFrom, undefined, "", "", qF)}${pickField("rt", "Nach", W.rTo, undefined, "", swap, qT)}</div>`; })()}
-      ${W.regIntent && W.reg ? "" : (() => { const open = (W.whenOpen ?? (!!W.editId || !!W.timeNote)) || !!W.cal, v = W.when || Date.now();
+      ${W.regIntent && W.reg ? "" : (() => { if (!W.byArr && W.when && W.when < Date.now() - 2 * MIN) { W.when = Date.now(); W.timeNote = ""; }   // stehengebliebene Zeit (z. B. über Mitternacht, Morgentest 27.12.) → wieder „jetzt“
+        const open = (W.whenOpen ?? (!!W.editId || !!W.timeNote)) || !!W.cal, v = W.when || Date.now();
         const txt = Math.abs(v - Date.now()) < 2 * MIN && !W.byArr ? "jetzt" : `${sameDay(v, Date.now()) ? "heute" : sameDay(v, Date.now() + 864e5) ? "morgen" : new Date(v).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" })}, ${hm(new Date(v).toISOString())}`;
         return `<div class="opts${open ? " open" : ""}"><button class="opts-head" data-whenopen aria-expanded="${open}">${ic("clock")}<span>${W.byArr ? "Ankunft bis" : "Abfahrt"}</span><span class="muted small">${txt}</span><svg class="ic chev${open ? " up" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
           ${open ? `<div class="seg tmode" role="group" aria-label="Zeit gilt für" style="margin:2px 0 6px;grid-template-columns:1fr 1fr"><button data-tmode="dep" aria-pressed="${!W.byArr}"><b>Abfahrt ab</b></button><button data-tmode="arr" aria-pressed="${!!W.byArr}"><b>Ankunft bis</b></button></div>${whenPicker("when")}` : ""}</div>`; })()}
@@ -4082,6 +4084,7 @@ function renderWizard() {
       if (W.regIntent && W.reg?.kind === "win") return saveWindowRoutine();
       if (W.regIntent && W.reg?.kind === "week") return saveWeekRoutine();     // Wochenplan: Verbindung wird je Tag gesucht   // Zeitfenster: keine einzelne Verbindung nötig
       if (W.quick) W.when = keepWhen();
+      else if (!W.byArr && !W.regIntent && W.when && W.when < Date.now()) W.when = Date.now();   // Seite stand länger offen: ab jetzt suchen, nicht ab der alten Uhrzeit
       if (W.regIntent && W.reg?.kind === "fix") regWhen();   // nach „Früher/Später“ und Zurück wieder von der eigentlichen Uhrzeit aus suchen
       W.arrAfter = null; W.conns = null; W.error = ""; W.fav = null; W.step = "conns"; render(); };
     // Favorit antippen → Tag wählen → suchen (etwas vor der üblichen Uhrzeit, damit sie sicher dabei ist)
@@ -4099,10 +4102,11 @@ function renderWizard() {
     document.getElementById("byTrain") && (document.getElementById("byTrain").onclick = () => { W.mode = "train"; W.step = "station"; W.error = ""; render(); });
     document.getElementById("impFile")?.addEventListener("change", e => importFiles([...e.target.files]));
     document.getElementById("impTextBtn")?.addEventListener("click", () => { W.showText = !W.showText; render(); });
-    const it = document.getElementById("impText"); if (it) it.oninput = () => { W.impText = it.value; };
+    const it = document.getElementById("impText"); if (it) it.oninput = () => { W.impText = it.value; if (W.impErr && it.value.trim().length >= 10) { W.impErr = ""; document.getElementById("impErr")?.remove(); } };
     const ip = document.getElementById("impPaste");
     if (ip) ip.onclick = async () => { try { W.impText = await navigator.clipboard.readText(); render(); } catch { alert("Einfügen bitte per langem Tippen ins Textfeld."); } };
-    const ig = document.getElementById("impGo"); if (ig) ig.onclick = () => runImport({ text: W.impText || "" });
+    // Leeres Feld gar nicht erst abschicken (Morgentest 27.12.)
+    const ig = document.getElementById("impGo"); if (ig) ig.onclick = () => { if ((W.impText || "").trim().length < 10) { W.impErr = "Bitte zuerst den Text mit deiner Verbindung einfügen – zum Beispiel aus der DB-App über „Teilen“ → „Text kopieren“."; render(); document.getElementById("impText")?.focus(); return; } W.impErr = ""; runImport({ text: W.impText || "" }); };
   }
 
   else if (W.step === "conns") {
@@ -4124,7 +4128,7 @@ function renderWizard() {
       ${W.conns || ph === "none" ? (W.editId ? `<button class="btn quiet" id="otherRoute">Anderer Tag, Start oder Ziel …</button>` : SPECIAL) : ""}${back}`;
     $app.querySelector("[data-retry]")?.addEventListener("click", () => { W.conns = null; W.connErr = false; W.error = ""; render(); });
     if (!W.conns && ph !== "none") funnel("search");
-    if (!W.conns && ph !== "none") api(ph === "pre" && W.depMin ? `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}&time=${encodeURIComponent(new Date(W.depMin).toISOString())}`
+    if (!W.conns && ph !== "none") retryOnce(ph === "pre" && W.depMin ? `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}&time=${encodeURIComponent(new Date(W.depMin).toISOString())}`
       : ph === "pre" ? `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}&arrive=1&time=${encodeURIComponent(new Date(W.arrBy || K.latest).toISOString())}`
       : `/api/connections?from=${placeParam(sFrom)}&to=${placeParam(sTo)}&min=${searchMin()}${!K && W.byArr ? "&arrive=1" : ""}${REGIONAL ? "&regional=1" : ""}&time=${encodeURIComponent(new Date(ph === "post" ? (W.postWhen || Date.parse(K.last.arr) - MIN) : W.when).toISOString())}`)
       .then(c => { { const fx = c.filter(isFlixC), db = c.filter(x => !isFlixC(x)); W.flixHint = W.flix || REGIONAL ? null : flixBetter(fx, db, !K && W.byArr); if (!W.flix) c = db; }
@@ -4174,7 +4178,7 @@ function renderWizard() {
   else if (W.step === "pickTrip") {
     const past = t => Date.parse(t.legs[t.legs.length - 1].to.plan) < Date.now();
     const future = W.imported.filter(t => !past(t));
-    $app.innerHTML = `<p class="steps">Eingelesen</p><h1>${W.savedOne ? `${esc(W.savedOne)} ist angelegt. Auch die ${W.imported.length === 1 ? "andere Fahrt" : "anderen Fahrten"}?` : "Welche Fahrt?"}</h1>${W.note && !W.savedOne ? `<p class="small muted">${esc(W.note)}</p>` : ""}
+    $app.innerHTML = `<p class="steps">Eingelesen</p><h1>${W.savedOne ? `${esc(W.savedOne)} ist angelegt. Auch die ${W.imported.length === 1 ? "andere Fahrt" : "anderen Fahrten"}?` : "Welche Fahrt?"}</h1>${W.savedOne ? "" : askedNote(W.imported.flatMap(t => t.legs))}${W.note && !W.savedOne ? `<p class="small muted">${esc(W.note)}</p>` : ""}
       <ul class="list">${W.imported.map((t, i) => `<li><button data-it="${i}" ${past(t) ? "disabled" : ""}><b>${esc(t.label || `Fahrt ${i + 1}`)}</b>${past(t) ? ` <span class="late">schon vorbei</span>` : ""}<br>
         <span class="small muted">${esc(t.legs[0].from.name)} → ${esc(t.legs[t.legs.length - 1].to.name)} · ${new Date(t.legs[0].from.plan).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })}</span></button></li>`).join("")}</ul>
       ${future.length > 1 || (W.savedOne && future.length) ? `<button class="btn" id="allTrips">${future.length === 1 ? "Auch anlegen" : `Alle ${future.length} anlegen`}</button>` : ""}
@@ -4290,7 +4294,7 @@ function renderWizard() {
       .filter(x => (MINT > 0 ? x.gap < MINT : W.mode !== "route" && x.gap < 5)).sort((a, b) => a.gap - b.gap)[0];
     funnel("pick");
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
-      <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
+      <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${askedNote(W.legs)}${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
       ${W.fixNote ? `<p class="small fix-line"><span class="fix-i" data-fixnote role="button" tabindex="0">ⓘ angepasst</span>${W.fixShow ? ` <span class="muted">${esc(W.fixNote)}</span>` : ""}</p>` : W.liveBad ? `<div class="banner warnbox small"><b>${esc(W.liveBad)}.</b> Besser eine andere Verbindung wählen.</div>` : ""}
       ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Ich behalte ihn im Blick.</div>` : ""}
       <div class="card flat chain-card">${timeline(previewTrip(W.legs))}</div>
@@ -4445,6 +4449,17 @@ async function searchInto(q, id, onPick, stops = false) {
   } catch (e) { el.innerHTML = `<li><p class="err">${esc(e.message)}</p></li>`; }
 }
 
+// Verbindungssuche hakt kurz (Morgentest 27.12.: „antwortet gerade nicht“, eine Minute später ging es)? Einmal selbst nachfassen,
+// mit sichtbarem Hinweis – statt neue Nutzer gleich mit einer Fehlermeldung allein zu lassen
+function retryOnce(path, wait = 15000) {
+  const w0 = W;
+  return api(path).catch(e => {
+    if (!(e?.status >= 500) || W !== w0) throw e;
+    const sp = $app.querySelector(".spinner");
+    if (sp && !document.getElementById("retryN")) sp.insertAdjacentHTML("afterend", `<p class="small muted" id="retryN" role="status" style="text-align:center">Die Fahrplan-Auskunft hakt gerade. Ich versuche es in ${Math.round(wait / 1000)} Sekunden noch einmal …</p>`);
+    return new Promise(ok => setTimeout(ok, wait)).then(() => { if (W !== w0) throw e; return api(path); });
+  });
+}
 // Bild verkleinern (spart Zeit und KI-Kosten), PDF unverändert
 function fileToPayload(f) {
   return new Promise((ok, no) => {
@@ -4463,6 +4478,8 @@ async function importFiles(files) {
   try { runImport({ files: await Promise.all(files.slice(0, 3).map(fileToPayload)), text: W.impText || "" }); }
   catch (e) { W.error = e.message; render(); }
 }
+// Beim Einlesen einen anderen Zug gefunden als auf dem Ticket steht (Morgentest 27.12.): deutlich fragen statt still übernehmen
+const askedNote = legs => { const a = (legs || []).filter(l => l && l.asked); return a.length ? `<div class="banner warnbox small asked-note" role="alert">${a.map(l => `<b>${esc(l.asked)} habe ich nicht gefunden – meintest du ${esc(l.label)} um ${hm(l.from.plan)}?</b>`).join("<br>")}<br>Bitte mit deinem Ticket vergleichen: Mit Sparpreis gilt nur der gebuchte Zug. Stimmt es nicht, geh zurück und such die Verbindung über „Von / Nach“.</div>` : ""; };
 async function runImport(body) {
   W.busy = "Ich lese deine Fahrt …"; W.error = ""; render();
   try {
@@ -4495,12 +4512,15 @@ const NEAR = new Map();   // Suche: nächste Haltestelle je Ort (Koordinate → 
 // Fußweg-Entfernung als Zusatz: „ (ca. 400 m)“ – unter 1 km auf 50 m gerundet
 const walkM = m => !m || m < 30 ? "" : ` (ca. ${m < 1000 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`})`;
 // Tür zu Tür: Fußweg von der Startadresse zur ersten Haltestelle und von der letzten Haltestelle zur Zieladresse mitnehmen (wie withDoors im Server)
+// Start/Ziel ist der Bahnhof selbst (Morgentest 27.12.: „2 Min. zu Fuß zu Düsseldorf Hbf“, obwohl man dort ankommt)
+const isDoorStop = (p, st) => { if (!p || !st) return false; if (sameStation(p.name, st.name)) return true;
+  if (p.lat == null || st.lat == null) return false; const dy = (p.lat - st.lat) * 111e3, dx = (p.lon - st.lon) * 68e3; return Math.hypot(dx, dy) < 150; };
 function withDoors(legs, c, from, to) {
   if (!legs?.length || !c) return legs;
   const out = legs.slice(), z = out.length - 1, d = p => (p && p.lat != null && p.lon != null ? { name: p.name, lat: +p.lat, lon: +p.lon } : null), a = d(from), b = d(to);
   const mOf = v => (+v > 0 ? { m: Math.round(+v) } : {});
-  if (a && (c.walkStart || 0) >= 1) out[0] = { ...out[0], walkFrom: { ...a, min: Math.round(c.walkStart), ...mOf(c.walkStartM) } };
-  if (b && (c.walkEnd || 0) >= 1) out[z] = { ...out[z], walk: Math.round(c.walkEnd), walkTo: { ...b, min: Math.round(c.walkEnd), ...mOf(c.walkEndM) } };
+  if (a && (c.walkStart || 0) >= 1 && !isDoorStop(a, out[0].from)) out[0] = { ...out[0], walkFrom: { ...a, min: Math.round(c.walkStart), ...mOf(c.walkStartM) } };
+  if (b && (c.walkEnd || 0) >= 1 && !isDoorStop(b, out[z].to)) out[z] = { ...out[z], walk: Math.round(c.walkEnd), walkTo: { ...b, min: Math.round(c.walkEnd), ...mOf(c.walkEndM) } };
   return out;
 }
 async function pickConnection(c) {
@@ -5123,7 +5143,9 @@ async function takeShared() {
     if (files.length) { W.impText = text; importFiles(files); } else if (text) runImport({ text });
   } catch {}
 }
-try { const w = JSON.parse(sessionStorage.getItem("rb_w") || "null"); if (w?.step) { W = w; view = "add"; } } catch {}
+// Nur frisch Angefangenes fortsetzen – nach einer Stunde Pause startet die App wieder auf der Startseite (Morgentest 27.12.: immer „Fast fertig“)
+try { const w = JSON.parse(sessionStorage.getItem("rb_w") || "null"), at = +sessionStorage.getItem("rb_w_at") || 0;
+  if (w?.step && Date.now() - at < 3600e3) { W = w; view = "add"; } else { sessionStorage.removeItem("rb_w"); sessionStorage.removeItem("rb_w_at"); } } catch {}
 // Aus einer Meldung geöffnet: gleich die betroffene Reise zeigen
 const tripFromUrl = u => { try { return new URL(u, location.origin).searchParams.get("trip"); } catch { return null; } };
 const startTrip = tripFromUrl(location.href);
