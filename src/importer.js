@@ -126,9 +126,14 @@ export async function resolveExtracted(env, leg, cache, prevTo = null) {
     to: { name: t?.name || leg.to, eva: t?.eva, plan: arrIso, track: toTrack } }, cache);
   // Hat OpenBoards die echte Ankunft gefunden, ist sie nicht mehr geschätzt
   if (estimated && r && r.to.plan === arrIso) r.to.estimated = true;
+  // Ein anderer Zug als auf dem Ticket gefunden (Morgentest 27.12.: „ICE 123 um 06:12“ → still „ICE 618 um 06:11“)? Offen sagen –
+  // mit Sparpreis gilt nur der gebuchte Zug
+  if (r && num && r.jid && otherTrain(r.label, num)) r.asked = label;
   return r;
 }
 
+// Gefundener Zug trägt die Nummer vom Ticket nicht (auch nicht als Linie oder in Klammern, z. B. „RE 10 (4011)“)?
+export const otherTrain = (label, num) => !!num && /\d/.test(String(label || "")) && !(String(label).match(/\d+/g) || []).includes(String(num).replace(/^0+/, ""));
 const userErr = msg => Object.assign(new Error(msg), { user: true });
 // Nur ein Buchungs-/Teilen-Link von bahn.de (…?vbid=…) ohne weiteren Text: darin steht die Verbindung nicht drin
 export const onlyBahnLink = text => { const t = String(text || "").trim();

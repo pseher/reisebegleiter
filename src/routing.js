@@ -302,12 +302,16 @@ export async function resolveLeg(env, l, cache = new Map()) {
 
 // Tür zu Tür: Fußweg von der Startadresse zur ersten Haltestelle und von der letzten Haltestelle zur Zieladresse an den Teilstrecken merken
 const door = p => (p && p.lat != null && p.lon != null ? { name: String(p.name || "").slice(0, 80), lat: +p.lat, lon: +p.lon } : null);
+// Start/Ziel ist der Bahnhof selbst: kein „2 Min. zu Fuß zu Düsseldorf Hbf“ (Morgentest 27.12.)
+const fold0 = n => String(n || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/hauptbahnhof/g, "hbf").replace(/[^a-z0-9äöüß]/g, "");
+export const atStop = (p, st) => { if (!p || !st) return false; if (p.name && fold0(p.name) === fold0(st.name)) return true;
+  if (p.lat == null || st.lat == null) return false; return Math.hypot((p.lat - st.lat) * 111e3, (p.lon - st.lon) * 68e3) < 150; };
 export function withDoors(legs, c, from, to) {
   if (!legs?.length || !c) return legs;
   const out = legs.slice(), z = out.length - 1, a = door(from), b = door(to);
   const mOf = v => (Number.isFinite(+v) && +v > 0 ? { m: Math.min(20000, Math.round(+v)) } : {});
-  if (a && (c.walkStart || 0) >= 1) out[0] = { ...out[0], walkFrom: { ...a, min: Math.min(60, Math.round(c.walkStart)), ...mOf(c.walkStartM) } };
-  if (b && (c.walkEnd || 0) >= 1) out[z] = { ...out[z], walk: Math.min(60, Math.round(c.walkEnd)), walkTo: { ...b, min: Math.min(60, Math.round(c.walkEnd)), ...mOf(c.walkEndM) } };
+  if (a && (c.walkStart || 0) >= 1 && !atStop(a, out[0].from)) out[0] = { ...out[0], walkFrom: { ...a, min: Math.min(60, Math.round(c.walkStart)), ...mOf(c.walkStartM) } };
+  if (b && (c.walkEnd || 0) >= 1 && !atStop(b, out[z].to)) out[z] = { ...out[z], walk: Math.min(60, Math.round(c.walkEnd)), walkTo: { ...b, min: Math.min(60, Math.round(c.walkEnd)), ...mOf(c.walkEndM) } };
   return out;
 }
 export async function resolveConnection(env, legs) {

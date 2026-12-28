@@ -371,7 +371,7 @@ input.txt { width: 100%; min-height: var(--tap); font: inherit; padding: 10px 14
 /* Eigene Rückfrage (statt Browser-Fenster) */
 .dlg-wrap { position: fixed; inset: 0; z-index: 300; background: rgba(10, 20, 30, .45); display: flex; align-items: flex-end; justify-content: center; padding: 16px; }
 @media (min-width: 560px) { .dlg-wrap { align-items: center; } }
-.dlg { width: 100%; max-width: 440px; background: var(--card); color: var(--ink); border-radius: var(--r); padding: 20px 18px 16px; }
+.dlg { width: 100%; max-width: 440px; overflow-wrap: anywhere; background: var(--card); color: var(--ink); border-radius: var(--r); padding: 20px 18px 16px; }
 .dlg h2 { font-size: 1.25rem; margin: 0 0 8px; } .dlg p { margin: 0 0 14px; color: var(--muted); font-size: 1rem; line-height: 1.45; }
 .dlg-btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; }
 .dlg-btns .btn { margin: 0; min-height: 50px; }
@@ -720,7 +720,9 @@ body.in-app .foot-legal { padding-top: 4px; }
 
 /* ===== UX 12/2026: Fahrt-Ansicht ===== */
 /* Aktionen: Teilen + Favorit sichtbar, der Rest im „⋯“-Menü */
-.trip-head .th-act2 { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; }
+.trip-head .th-act2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 8px; }
+/* „Live-Link beenden“ ans Ende, damit Teilen/Favorit/⋯ auf dem Handy in eine Zeile passen (Morgentest 27.12.: Seite 429 statt 390 breit) */
+.trip-head .th-act2 > [data-liveoff] { order: 10; }
 .trip-head .th-act2 .sp { flex: 1; }
 .btn.act2 { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; margin: 0; font-weight: 600; color: var(--ink); }
 .btn.act2 .ic { width: 18px; height: 18px; }
