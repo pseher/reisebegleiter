@@ -2156,6 +2156,9 @@ function himCard(t) {
 }
 // Halte unterwegs (beim Aufklappen einer Teilstrecke geladen)
 const LEGSTOPS = new Map();
+// Schlüssel hängt an der Teilstrecke selbst, nicht nur an ihrer Nummer: nach dem Umplanen zeigte Abschnitt 1 sonst
+// die Halte des alten Busses weiter (Peter, 29.12.: X10 mit den Halten des Busses von 06:39)
+const stopsKey = (t, i) => { const l = t.legs[i] || {}; return `${t.id}:${i}:${l.label || ""}|${l.from?.name || ""}|${l.from?.plan || ""}|${l.to?.name || ""}`; };
 // Sitzt man gerade in dieser Teilstrecke?
 const curLeg = (t, i) => { const l = t.legs[i], n = Date.now(); return !!l && Date.parse(l.dep.rt) <= n && n < Date.parse(l.arr.rt); };
 // Zugeklappt: wo bin ich? „Nächster Halt: Lynarstr.“ (Halte werden dafür einmal geladen)
@@ -2165,7 +2168,7 @@ function nextStopTag(t, i) {
   const l = t.legs[i], p = l.pos;
   // Live-Position des Fahrzeugs geht vor (die Halte-Zeiten laufen im Stau sonst „davon“)
   if (p && !p.est && p.toGo > 0) return `<span class="now-at">${ic("pin", "i-in")} Nächster Halt: <b>${esc(cleanStop(p.toGo === 1 || !p.nxt ? l.arr.name : p.nxt))}</b>${p.toGo > 1 ? ` · noch ${halte(p.toGo)}` : ""}</span>`;
-  const k = `${t.id}:${i}`, d = LEGSTOPS.get(k), old = Date.now() - (LEGSTOPS_AT.get(k) || 0) > 2 * MIN;
+  const k = stopsKey(t, i), d = LEGSTOPS.get(k), old = Date.now() - (LEGSTOPS_AT.get(k) || 0) > 2 * MIN;
   if (!d || (old && Array.isArray(d))) { if (!d) LEGSTOPS.set(k, "…"); LEGSTOPS_AT.set(k, Date.now());
     api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.stops || []); if (openId === t.id) render(); }).catch(() => { if (!Array.isArray(LEGSTOPS.get(k))) LEGSTOPS.set(k, []); }); if (!d) return ""; }
   if (!Array.isArray(d)) return "";
@@ -2176,11 +2179,14 @@ function nextStopTag(t, i) {
   return `<span class="now-at">${ic("pin", "i-in")} Nächster Halt: <b>${esc(cleanStop(x ? x.name : l.arr.name))}</b></span>`;
 }
 function legStopsHtml(t, i) {
-  const k = `${t.id}:${i}`, d = LEGSTOPS.get(k);
-  if (!d) { LEGSTOPS.set(k, "…"); api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.src ? r.stops || [] : "fail"); if (openLeg === k) render(); }).catch(() => { LEGSTOPS.set(k, "fail"); if (openLeg === k) render(); }); return `<div class="muted">Halte werden geladen …</div>`; }
+  const k = stopsKey(t, i), ol = `${t.id}:${i}`; let d = LEGSTOPS.get(k);
+  if (!d) { LEGSTOPS.set(k, "…"); api(`/api/legstops?trip=${encodeURIComponent(t.id)}&i=${i}`).then(r => { LEGSTOPS.set(k, r?.src ? r.stops || [] : "fail"); if (openLeg === ol) render(); }).catch(() => { LEGSTOPS.set(k, "fail"); if (openLeg === ol) render(); }); return `<div class="muted">Halte werden geladen …</div>`; }
   if (d === "…") return `<div class="muted">Halte werden geladen …</div>`;
   // Nichts bekommen (Quelle gedrosselt o. Ä.): sagen statt schweigen – und beim nächsten Tipp neu fragen
-  if (d === "fail") return `<div class="muted small">Halte gerade nicht abrufbar. <button class="link small" data-lsretry="${k}">Noch einmal versuchen</button></div>`;
+  if (d === "fail") return `<div class="muted small">Halte gerade nicht abrufbar. <button class="link small" data-lsretry="${esc(k)}">Noch einmal versuchen</button></div>`;
+  // Sicherheitsnetz: Halte, die zeitlich gar nicht in diese Teilstrecke passen (vor der Abfahrt / nach der Ankunft), nicht zeigen
+  const l0 = t.legs[i], d0 = Date.parse(l0.dep.plan) - MIN, a0 = Date.parse(l0.arr.plan) + MIN;
+  if (Array.isArray(d)) d = d.filter(x => x.noTime || !x.plan || (Date.parse(x.plan) >= d0 && Date.parse(x.plan) <= a0));
   if (!d.length) return "";
   // Wo ist das Fahrzeug? Live-Position geht vor; sonst Fahrplan um die aktuelle Verspätung verschoben (im Stau liefen die Zeiten sonst „davon“)
   const now = Date.now(), l = t.legs[i], p = l.pos, cur = curLeg(t, i);
