@@ -2362,6 +2362,7 @@ async function maybeWhere(t) {
 function slimHead(t) {
   const z = t.legs[t.legs.length - 1], dest = shortPlace(z.walkTo?.name || z.arr.name), arr = new Date(Date.parse(z.arr.rt) + (z.walkTo ? (z.walkEnd || 0) * MIN : 0)).toISOString();
   return `<div class="trip-head slim"><div class="th-slim"><span class="th-dest">${t.rname ? `${ic("repeat", "i-in")} ` : ""}→ ${esc(dest)} · an ${hm(arr)}</span>
+    ${t.liveOn && t.phase !== "done" && t.follow !== true ? `<button class="chip live-off" data-liveoff="${t.id}" aria-label="Live-Link beenden" title="Live-Link beenden">${ic("x", "i-in")} Live beenden</button>` : ""}
     <button class="th-ib" data-share="${t.id}" aria-label="Teilen" title="Teilen">${ic("share")}</button>
     <button class="th-ib fav-btn" data-favt="${t.id}" aria-pressed="${isFav(t)}" aria-label="${isFav(t) ? "Favorit entfernen" : "Als Favorit merken"}" title="Favorit">${ic("star")}</button>
     ${moreBtn(`t:${t.id}`, [(t.phase === "before" || t.phase === "enroute") && { attr: `data-edit="${t.id}"`, icon: "edit", label: "Ändern" }, { attr: `data-del="${t.id}" aria-label="Fahrt löschen"`, icon: "trash", label: "Löschen", danger: true }])}</div></div>`;
@@ -2411,7 +2412,7 @@ function renderTrip(t, many) {
       <p class="small muted">Zeit, die ich mindestens zum Umsteigen brauche</p>
       <div class="chips">${MINT_OPTS.map(([m, l]) => `<button class="chip" data-tmt="${m}" aria-pressed="${(t.minT || 0) === m}">${l}</button>`).join("")}</div>
       <p class="small muted">Ticket (damit ich weiß, ob du auch andere Züge nehmen darfst)</p>
-      <div class="chips">${[["spar", "Sparpreis"], ["flex", "Flexpreis / weiß nicht"], ["dticket", "Deutschlandticket"], ["bc100", "BahnCard 100"]].map(([k, l]) => `<button class="chip" data-tk="${k}" aria-pressed="${t.ticket === k}">${l}</button>`).join("")}</div>
+      <div class="chips">${[["spar", "Sparpreis"], ["flex", "Flexpreis / weiß nicht"], ["dticket", "Deutschlandticket"], ["bc100", "BahnCard 100"]].filter(([k]) => k !== "spar" || t.ticket === "spar" || t.legs.some(isDBFV)).map(([k, l]) => `<button class="chip" data-tk="${k}" aria-pressed="${t.ticket === k}">${l}</button>`).join("")}</div>
       ${routineForm(t)}
       <div class="danger-zone"><button class="btn danger mini" data-del="${t.id}">Fahrt löschen</button><p class="small muted" style="margin:4px 0 0">Wird nicht mehr überwacht und verschwindet aus der Liste.</p></div></section>` : ""}
     ${hint}
@@ -3071,13 +3072,17 @@ function bindCommon() {
       try { const v = await api(`/api/trips/${id}/here`, { method: "POST", body: { mode: b.dataset.mode } }); trips = trips.map(x => (x.id === id ? v : x)); } catch (e) { await searchSlow(id, e); }
       hereBusy = null; return render();
     }
-    if (!navigator.geolocation) return alert("Dein Gerät gibt keinen Standort heraus.");
+    if (!navigator.geolocation) { if (b.dataset.woanders) OPT_OPEN = null; render(); return alert("Dein Gerät gibt keinen Standort heraus."); }
+    if (b.dataset.woanders) {   // Morgentest 29.12.: vor der Browser-Frage kurz sagen, wofür der Standort gebraucht wird
+      let st = ""; try { st = (await navigator.permissions?.query({ name: "geolocation" }))?.state || ""; } catch {}
+      if (st === "prompt" && !(await ask("Dein Standort für die Suche\n\nUm den besten Weg ab dort zu finden, wo du gerade bist, fragt dein Browser gleich nach deinem Standort. Ich nutze ihn nur für diese Suche.", { ok: "Weiter" }))) { OPT_OPEN = null; return render(); }
+    }
     hereBusy = id; render();
     navigator.geolocation.getCurrentPosition(async pos => {
       try { const v = await api(`/api/trips/${id}/here`, { method: "POST", body: { lat: pos.coords.latitude, lon: pos.coords.longitude, mode: b.dataset.mode || "trip" } }); trips = trips.map(x => (x.id === id ? v : x)); }
       catch (e) { await searchSlow(id, e); }
       hereBusy = null; render();
-    }, err => { hereBusy = null; render(); alert(err.code === 1 ? "Ohne Erlaubnis für den Standort kann ich nicht ab hier suchen. Du kannst sie in den Browser-Einstellungen erteilen." : "Standort gerade nicht verfügbar. Bitte gleich noch einmal versuchen."); },
+    }, err => { hereBusy = null; if (b.dataset.woanders) OPT_OPEN = null; render(); alert(err.code === 1 ? "Ohne Erlaubnis für den Standort kann ich nicht ab hier suchen. Du kannst sie in den Browser-Einstellungen erteilen – oder unter „Plan B“ ab einem Halt suchen." : "Standort gerade nicht verfügbar. Bitte gleich noch einmal versuchen."); },
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   }
   { const st = trips.find(x => x.id === openId && hereStale(x) && hereBusy !== x.id);   // veralteter „nächster Halt“: einmal automatisch neu suchen
@@ -3382,6 +3387,14 @@ async function savePlaces(list) {
   try { PLACES = await api("/api/places", { method: "PUT", body: list }); localStorage.setItem("rb_places", JSON.stringify(PLACES)); } catch (e) { alert(`Konnte nicht gespeichert werden: ${e.message}`); }
 }
 // als Start/Ziel: Anzeige mit Symbol, darunter die Adresse
+// Morgentest 29.12.: Fahrt von „Oma“ zu „Sport“ behält die eigenen Ortsnamen, auch wenn der Ort direkt an der Haltestelle liegt (dann ohne Fußweg)
+function withOwnNames(legs) {
+  if (!Array.isArray(legs) || !legs.length || !W || W.mode === "import" || W.mode === "train") return legs;
+  const door = p => ({ name: p.name, ...(p.lat != null && p.lon != null ? { lat: p.lat, lon: p.lon } : {}) }), out = legs.map(l => ({ ...l })), z = out.length - 1;
+  if (W.rFrom?.myPlace && !out[0].walkFrom?.name) out[0].walkFrom = door(W.rFrom);
+  if (W.rTo?.myPlace && !out[z].walkTo?.name) out[z].walkTo = door(W.rTo);
+  return out;
+}
 const placeObj = pl => ({ ...pl.place, name: `${pl.icon} ${pl.name}`, area: pl.place.name + (pl.place.area ? `, ${pl.place.area}` : ""), myPlace: true });
 // ---------- Einheitliche Ortsauswahl: Feld (eine Zeile) + Schnellreihe + Auswahlseite ----------
 const recentStops = () => { try { return JSON.parse(localStorage.getItem("rb_recent") || "[]"); } catch { return []; } };
@@ -4699,7 +4712,7 @@ async function saveTrip(ticket) {
     let newId = null;
     let twin = false;
     let replacedN = 0;
-    for (const legs of W.multi || [W.legs]) { const r = await api("/api/trips", { method: "POST", body: { legs: legs.map(l => ({ ...l, minT: MINT })), ticket, src: W.mode === "import" ? "import" : W.mode === "train" ? "board" : W.quick ? "quick" : W.fav ? "fav" : "search", ...(W.mode !== "import" && !W.byArr && Number.isFinite(W.when) && W.when > Date.now() + 5 * MIN ? { notBefore: new Date(W.when).toISOString() } : {}) } }); newId = r.id || newId; if (r.existed) twin = true; replacedN += r.replaced || 0; }
+    for (const legs0 of W.multi || [W.legs]) { const legs = withOwnNames(legs0); const r = await api("/api/trips", { method: "POST", body: { legs: legs.map(l => ({ ...l, minT: MINT })), ticket, src: W.mode === "import" ? "import" : W.mode === "train" ? "board" : W.quick ? "quick" : W.fav ? "fav" : "search", ...(W.mode !== "import" && !W.byArr && Number.isFinite(W.when) && W.when > Date.now() + 5 * MIN ? { notBefore: new Date(W.when).toISOString() } : {}) } }); newId = r.id || newId; if (r.existed) twin = true; replacedN += r.replaced || 0; }
     funnel("trip");
     if (W.inTrain) uiev("tr_trip");
     if (W.reg && newId && !W.multi) {

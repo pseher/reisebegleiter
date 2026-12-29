@@ -1077,6 +1077,7 @@ div.ch-b { cursor: default; }
 .th-ib[aria-pressed=true] { color: var(--watch); }
 .th-slim .more-btn, .th-slim > .more { flex: 0 0 auto; }
 .th-slim .menu-wrap { flex: 0 0 auto; }
+.th-slim .live-off { flex: 0 0 auto; min-height: 44px; padding: 0 10px; font-size: .85rem; white-space: nowrap; color: var(--bad, #c0392b); border-color: currentColor; }
 .th-slim .menu-wrap > .btn { width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0; }
 /* Trefferliste: Linien als Zeichen statt Text */
 .cl-lines { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
