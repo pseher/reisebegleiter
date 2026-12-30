@@ -1,0 +1,43 @@
+// Klicktests: Fehler aus Kiras Morgentests, die nicht wiederkommen dürfen. Das Datum nennt den Morgentest.
+import { describe, test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { start, tipp, knopf, vonNach, fahrtAnlegen, festerWeg, wegLoeschen, wegeListe, liveTeilen } from "./hilfe.mjs";
+
+let S; before(async () => { S = await start(); }); after(() => S?.ende());
+describe("Alte Fehler", { concurrency: 3 }, () => {
+const alt = (name, fn, { handy, ...opts } = {}) => test(name, { timeout: 60e3, ...opts }, async () => { const p = await S.handy(handy); await fn(p); await p.context().close(); });
+
+alt("24.12. Startseite ruft ohne Zutun keine fremden Dienste auf (Google, Besucherzähler)", async p => {
+  await p.waitForLoadState("networkidle"); assert.deepEqual(p.fremd, []);
+});
+alt("23.12. Neuladen verliert Start und Ziel nicht", async p => {
+  await tipp(p, '[data-go="add"]'); await vonNach(p); await p.waitForTimeout(500); await p.reload();
+  await p.locator(".pf", { hasText: "Berlin Hbf" }).waitFor(); await p.locator(".pf", { hasText: "Leipzig Hbf" }).waitFor();
+});
+alt("23.12. Mitteilungen abgelehnt: Erklärung auf Deutsch, keine rohe Browsermeldung", async p => {
+  await fahrtAnlegen(p); await tipp(p, knopf(p, /einschalten/i)); await p.getByText("„Zulassen“ wählen").waitFor();
+  const t = await p.locator("body").innerText(); assert.doesNotMatch(t, /permission denied|Registration failed/i);
+});
+alt("27.12. Leeres Ticket-Feld wird nicht abgeschickt", async p => {
+  let n = 0; p.on("request", r => { if (/\/api\/import/.test(r.url())) n++; });
+  await tipp(p, '[data-go="add"]'); await tipp(p, "#impOpen"); await tipp(p, "#impTextBtn"); await tipp(p, "#impGo"); await p.waitForTimeout(800);
+  assert.equal(n, 0); assert.equal(await p.getByText("Passt das so?").count(), 0);
+});
+alt("29.12. Live-Link lässt sich auch kurz vor der Abfahrt beenden (kleine Kopfzeile)", async p => {
+  await fahrtAnlegen(p); await p.locator(".trip-head.slim").waitFor(); await liveTeilen(p);
+  await tipp(p, ".trip-head.slim [data-liveoff]"); await tipp(p, ".dlg [data-yes]"); await p.locator("[data-liveoff]").first().waitFor({ state: "detached" });
+});
+alt("29.12. „Ich bin woanders“ ohne Standort: ehrlicher Hinweis statt Hängenbleiben", async p => {
+  await fahrtAnlegen(p); await tipp(p, knopf(p, "Ich bin woanders"));
+  const d = p.locator(".dlg"); await d.waitFor();
+  if (/Dein Standort für die Suche/.test(await d.innerText())) { await tipp(p, ".dlg [data-yes]"); }   // kurze Erklärung vorab
+  await d.filter({ hasText: "Ohne Erlaubnis für den Standort" }).waitFor(); await tipp(p, ".dlg [data-yes]"); await d.waitFor({ state: "detached" });
+  await knopf(p, "Ich bin woanders").waitFor();
+});
+alt("30.12. „Gelöscht“ ist gelöscht, auch wenn man sofort neu lädt", async p => {
+  // Handynetz nachstellen: Was beim Neuladen noch unterwegs ist, kommt nicht mehr an
+  let neu = false; await p.route("**/api/routines/*", r => (r.request().method() === "DELETE" && !neu ? null : r.continue()));
+  await festerWeg(p); await wegLoeschen(p); await p.waitForTimeout(500); await p.reload(); neu = true; await p.waitForTimeout(800); await wegeListe(p);
+  assert.equal(await p.locator(".rhead", { hasText: "TEST Arbeit" }).count(), 0);
+}, { todo: "wird mit PR #26 repariert – danach diese Markierung löschen" });
+});

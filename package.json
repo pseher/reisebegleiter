@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js",
+    "klicktest": "node --test klicktest/*.test.mjs",
     "dev": "node tools/dev.mjs",
     "deploy": "npx wrangler deploy"
   }
