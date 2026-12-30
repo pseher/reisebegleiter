@@ -1316,3 +1316,5 @@ body.kb-open main { padding-bottom: 60vh; }
 .undo-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .undo-bar .link { font-weight: 700; min-height: 44px; }
 .pk-row:disabled { opacity: .5; }
+.list li.too-early > button { opacity: .55; }   /* Morgentest 30.12.: fährt vor der Ankunft ab */
+.list li.too-early > button .late { opacity: 1; }

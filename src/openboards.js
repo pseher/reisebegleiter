@@ -82,8 +82,9 @@ export function normalize(data, kind) {
       replacement: !!t.replacementTransport,
       direction: (t.direction?.stopPlaces || []).map(p => ({ eva: String(p.evaNumber), name: names[String(p.evaNumber)] || "" })),
       origin: e.journeyInfo?.origin?.evaNumber ? String(e.journeyInfo.origin.evaNumber) : "",
-      via: [...(t.via || [])].sort((a, b) => (a.displayPriority ?? 0) - (b.displayPriority ?? 0))
-        .map(v => ({ eva: String(v.evaNumber), name: names[String(v.evaNumber)] || "", cancelled: isCancelled(v), extra: !!v.additional })),
+      // Reihenfolge wie geliefert = Reihenfolge der Fahrt. Früher nach displayPriority sortiert – das stellt bei langen
+      // Listen (maxVia 40) große Bahnhöfe nach vorn (Morgentest 30.12.: „Winsen vor Meckelfeld“, „Blankenese vor Jungfernstieg“)
+      via: (t.via || []).map(v => ({ eva: String(v.evaNumber), name: names[String(v.evaNumber)] || "", cancelled: isCancelled(v), extra: !!v.additional, prio: v.displayPriority ?? null })),
       messages: messageTexts(data, e.messages),
     };
   }).filter(x => x.plan);

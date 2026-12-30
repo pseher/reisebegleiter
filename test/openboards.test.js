@@ -28,7 +28,7 @@ test("normalize: Zeiten, Gleiswechsel, Richtung, Via, Meldungen", () => {
   assert.equal(re.platform, "7"); assert.equal(re.platformPlan, "6"); assert.equal(re.realtime, true);
   assert.equal(Date.parse(re.rt) - Date.parse(re.plan), 5 * 60e3);
   assert.equal(re.direction[0].name, "Hamburg Hbf");
-  assert.deepEqual(re.via.map(v => v.name), ["Reinfeld", ""]);
+  assert.deepEqual(re.via.map(v => v.name), ["", "Reinfeld"], "Reihenfolge wie geliefert (Fahrtverlauf), nicht nach displayPriority");
   assert.deepEqual(re.messages, ["Reparatur am Zug"]);
   assert.equal(sev.replacement, true); assert.match(sev.label, /Ersatzverkehr/); assert.equal(sev.realtime, false);
 });

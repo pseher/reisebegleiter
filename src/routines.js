@@ -225,6 +225,7 @@ export async function makeDue(env, now = Date.now(), watch = null) {
         if (failed) { r.made = r0.made = made; await db.update(env, "rb_routines", r.id, { made }); continue; }
         if (!c) { await noRetry(); msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung gefunden`, body: `Für ${r.arrBy ? `Ankunft bis ${r.arrBy}` : `Abfahrt ab ${r.depAt}`} habe ich keine passende Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
         const legs = await toLegs(env, c, r.min_t, r);
+        if (Date.parse(legs[0].from.plan) < now - MIN) continue;   // Morgentest 30.12.: schon abgefahren – nicht als „unterwegs“ anlegen
         countR(), keep(await db.insert(env, "rb_trips", { account_id: r.account_id, device_id: null, ticket: r.ticket, legs, obs: [], active: true,
           state: { routine: r.id, rname: r.name, day: date }, ends_at: legs[legs.length - 1].to.plan }));
         continue;
@@ -235,6 +236,7 @@ export async function makeDue(env, now = Date.now(), watch = null) {
       if (!hit) { await noRetry(); msgs.push({ acc: r.account_id, title: `↻ ${r.name}: keine Verbindung gefunden`, body: `Für heute ${r.dep} habe ich keine passende Verbindung gefunden. Bitte selbst prüfen.`, tag: `r-${r.id}` }); continue; }
       const legs = await toLegs(env, hit.c, r.min_t, r);
       const dep = Date.parse(legs[0].from.plan), label = legs.map(l => l.label).join(" → ");
+      if (dep < now - MIN) continue;   // Morgentest 30.12.: Weg nach der Abfahrt angelegt – die schon abgefahrene Fahrt nicht als „unterwegs“ übernehmen
       const note = hit.changed ? `Heute andere Verbindung: ${label}, ab ${hm(dep)} (sonst ${r.dep}).` : null;
       const trip = (countR(), keep(await db.insert(env, "rb_trips", { account_id: r.account_id, device_id: null, ticket: r.ticket, legs, obs: [], active: true,
         state: { routine: r.id, rname: r.name, day: date, ...(note ? { rnote: note } : {}) }, ends_at: legs[legs.length - 1].to.plan })));
