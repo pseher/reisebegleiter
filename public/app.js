@@ -184,6 +184,7 @@ applyTheme();
 
 // ---------- Zustand ----------
 let trips = [], loadedAt = 0, view = "home", W = null, timer = null;
+let UNDO = null;   // offenes Löschen mit „Rückgängig“ (siehe undoable)
 const go = v => { view = v; render(); scrollTo(0, 0); if (v === "add") syncFavs(true).then(ch => { if (ch && view === "add") render(); }); };
 document.addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (!b) return;
   if (b.dataset.go === "home" && view === "add" && W && (W.legs?.length || W.rFrom || W.imported)) {
@@ -201,7 +202,7 @@ async function searchSlow(id, e) {
   alert("Die Suche dauert gerade länger als sonst. Tipp gleich noch einmal auf „Aktualisieren“.");
 }
 async function loadTrips() {
-  api("/api/routines").then(r => { const ch = JSON.stringify(r) !== JSON.stringify(ROUTINES); ROUTINES = r; try { localStorage.setItem("rb_routines_cache", JSON.stringify(r)); } catch {} if (ch && view === "home" && !openId) render(); }).catch(() => {});
+  api("/api/routines").then(r => { r = pendHide(r); const ch = JSON.stringify(r) !== JSON.stringify(ROUTINES); ROUTINES = r; try { localStorage.setItem("rb_routines_cache", JSON.stringify(r)); } catch {} if (ch && view === "home" && !openId) render(); }).catch(() => {});
   try {
     trips = (await api("/api/trips")).sort((a, b) => Date.parse(a.legs[0].dep.plan) - Date.parse(b.legs[0].dep.plan)); loadedAt = Date.now(); OFFLINE = null;
     try { localStorage.setItem("rb_trips_cache", JSON.stringify({ at: Date.now(), trips })); } catch {}
@@ -264,7 +265,7 @@ function bindMore() {
   if (MORE) setTimeout(() => document.addEventListener("click", ev => { if (!MORE) return; MORE = null;
     if (ev.target.closest(".act-menu")) document.querySelectorAll(".act-menu").forEach(m => m.remove()); else render(); }, { once: true }), 0);
 }   // Startseite: nur dort die ausführliche Fußzeile mit allen Links
-function render() { HOME = false; $app.classList.remove("home-wide"); render0(); bindMore(); loadRides(); bindFb(); bindPlEdit(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
+function render() { if (UNDO && view !== UNDO.view) flushUndo(); HOME = false; $app.classList.remove("home-wide"); render0(); bindMore(); loadRides(); bindFb(); bindPlEdit(); document.body.classList.toggle("in-app", !HOME); syncHistory(); saveW(); headerBack(); markScreen(); }
 // Schutz vor Doppeltipp: Wechselt der Bildschirm, zählt ein Tipp in den ersten 350 ms nicht (sonst trifft der zweite Tipp den Knopf, der jetzt dort liegt)
 let SCREEN_AT = 0, SCREEN_SIG = "";
 function markScreen() { const sig = `${view}|${W?.step || ""}|${W?.preDone ? 2 : 1}|${openId || ""}|${sheetId || ""}`; if (sig !== SCREEN_SIG) { SCREEN_SIG = sig; SCREEN_AT = Date.now(); } }
@@ -1031,7 +1032,7 @@ function bindPk() {
   $app.querySelectorAll("[data-pkedit]").forEach(b => b.onclick = () => pkWizard(packages().find(k => k.id === b.dataset.pkedit)));
   $app.querySelectorAll("[data-pkdel]").forEach(b => b.onclick = async () => { const k = packages().find(x => x.id === b.dataset.pkdel);
     if (!k || !(await ask(`Paket „${k.name}“ löschen? Seine Fahrten werden nicht mehr überwacht.`, { ok: "Löschen", danger: true }))) return;
-    undoable(`Paket „${k.name}“ gelöscht.`, () => { ROUTINES = ROUTINES.filter(x => x.pkg !== k.id); }, async () => { await api(`/api/packages/${k.id}`, { method: "DELETE" }); await loadTrips().catch(() => {}); }); });
+    undoable(`Paket „${k.name}“ gelöscht.`, { kind: "pkg", id: k.id }, () => { ROUTINES = ROUTINES.filter(x => x.pkg !== k.id); }); });
 }
 // Umhaken nacheinander speichern: immer nur den neuesten Stand je Paket, erst am Ende neu laden (sonst überholen sich die Anfragen)
 const PK_WANT = {}; let PK_BUSY = false;
@@ -1181,19 +1182,35 @@ function skipChips(r) {
   return groups.map(([a, b]) => `<button class="chip" data-runskip="${r.id}|${a}|${b}" title="Wieder fahren">${a === b ? dateWord(a) : `${dateWord(a)} – ${dateWord(b)}`} ✕</button>`).join(" ");
 }
 async function rCall(path, opts) { try { const v = await api(path, opts); return v; } catch (e) { alert(e.message); return null; } }
-// Löschen mit „Rückgängig“ (Nielsen-Prüfung 27.12.): sofort ausblenden, erst nach 7 Sekunden wirklich löschen
-let UNDO = null;
-function undoable(text, hide, run) {
-  if (UNDO) { clearTimeout(UNDO.timer); UNDO.run(); }
-  hide();
-  const u = { text, run: () => run().catch(() => {}).finally(() => { if (UNDO === u) UNDO = null; }), timer: 0 };
-  u.timer = setTimeout(() => u.run().finally(() => reloadRoutines()), 7000);
+// Löschen mit „Rückgängig“ (Nielsen-Prüfung 27.12.): sofort ausblenden, 7 Sekunden „Rückgängig“ anbieten.
+// Morgentest 30.12.: Der Löschauftrag liegt sofort im Gerät und geht spätestens beim Wechsel des Bildschirms, beim Verlassen
+// oder Neuladen der Seite (keepalive) oder beim nächsten Start raus – wer „gelöscht“ liest, bekommt keine Warnungen mehr dazu.
+const PEND_KEY = "rb_pending_del";
+const pendRead = () => { try { return JSON.parse(localStorage.getItem(PEND_KEY) || "null"); } catch { return null; } };
+const pendWrite = v => { try { if (v) localStorage.setItem(PEND_KEY, JSON.stringify(v)); else localStorage.removeItem(PEND_KEY); } catch {} };
+function pendHide(list) { const p = UNDO?.pend || pendRead(); if (!p || !Array.isArray(list)) return list; return list.filter(r => (p.kind === "pkg" ? r.pkg : r.id) !== p.id); }
+async function pendSend(p, keepalive) {
+  if (!p || !AUTH || !/^[0-9a-f-]{36}$/i.test(p.id || "")) { if (p && !/^[0-9a-f-]{36}$/i.test(p.id || "")) pendWrite(null); return; }
+  const r = await fetch(p.kind === "pkg" ? `/api/packages/${p.id}` : `/api/routines/${p.id}`, { method: "DELETE", keepalive: !!keepalive, headers: { Authorization: `Bearer ${AUTH.id}.${AUTH.token}` } });
+  if (r.ok || r.status === 404) { if (pendRead()?.id === p.id) pendWrite(null); }
+}
+function undoable(text, pend, hide) {
+  if (UNDO) flushUndo();
+  hide(); pendWrite(pend);
+  const u = { text, pend, view, timer: 0 };
+  u.timer = setTimeout(() => flushUndo(false, true), 7000);
   UNDO = u; render();
 }
+function flushUndo(keepalive = false, reload = false) {
+  const u = UNDO; if (!u) return; clearTimeout(u.timer); UNDO = null;
+  const done = pendSend(u.pend, keepalive).catch(() => {});
+  if (!keepalive) done.then(() => loadTrips().catch(() => {})).then(() => { if (reload) reloadRoutines(); });
+}
 const undoBox = () => (UNDO ? `<div class="banner ok small undo-bar" role="status">${esc(UNDO.text)} <button class="link" data-undo>Rückgängig</button></div>` : "");
-document.addEventListener("click", e => { if (!e.target.closest?.("[data-undo]") || !UNDO) return; clearTimeout(UNDO.timer); UNDO = null; reloadRoutines(); });
-addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && UNDO) { clearTimeout(UNDO.timer); UNDO.run(); } });
-async function reloadRoutines() { ROUTINES = await api("/api/routines").catch(() => ROUTINES); render(); }
+document.addEventListener("click", e => { if (!e.target.closest?.("[data-undo]") || !UNDO) return; clearTimeout(UNDO.timer); UNDO = null; pendWrite(null); reloadRoutines(); });
+addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushUndo(true); });
+addEventListener("pagehide", () => flushUndo(true));
+async function reloadRoutines() { ROUTINES = pendHide(await api("/api/routines").catch(() => ROUTINES)); render(); }
 function bindRoutines() {
   const R = id => ROUTINES.find(r => r.id === id);
   $app.querySelectorAll("[data-ropen]").forEach(b => b.onclick = () => { R_OPEN = R_OPEN === b.dataset.ropen ? null : b.dataset.ropen; render(); });
@@ -1227,7 +1244,7 @@ function bindRoutines() {
   $app.querySelectorAll("[data-rdel]").forEach(b => b.onclick = async () => { const r = R(b.dataset.rdel);
     if (!(await ask(`„${r.name}“ löschen?\n\nEs werden keine neuen Fahrten mehr angelegt. Schon angelegte Fahrten bleiben, bis sie vorbei sind.`, { ok: "Löschen", danger: true }))) return;
     const pkNote = ROUTINES.some(x => x.pkg && x.pkgName === r.name) ? ` Dein Paket „${r.name}“ läuft weiter.` : "";
-    undoable(`Fester Weg „${r.name}“ gelöscht.${pkNote}`, () => { ROUTINES = ROUTINES.filter(x => x.id !== r.id); R_OPEN = null; }, async () => { await api(`/api/routines/${r.id}`, { method: "DELETE" }); await loadTrips().catch(() => {}); }); });
+    undoable(`Fester Weg „${r.name}“ gelöscht.${pkNote}`, { kind: "routine", id: r.id }, () => { ROUTINES = ROUTINES.filter(x => x.id !== r.id); R_OPEN = null; }); });
 }
 function changeRoutine(r) {
   if (!r) return;
@@ -4243,12 +4260,13 @@ function renderWizard() {
 
   else if (W.step === "trains") {
     const base = W.legs.length ? Date.parse(W.legs[n - 1].to.plan) : Date.now();
+    const arrMs = W.legs.length ? legArrMs(W.legs[n - 1]) : 0;   // Morgentest 30.12.: mit bekannter Verspätung
     $app.innerHTML = `${head}<h1>${W.station.eva && !W.station.ids?.length ? "Welcher Zug" : "Was fährst du"} ab ${esc(W.station.name)}?</h1>
       ${!W.legs.length && W.nearList?.length ? `<div class="qrow">${qChip(`data-nsother`, `${ic("search", "i-in")} Andere`)}${W.nearList.map((x, i) => qChip(`data-nsw="${i}" aria-pressed="${x === W.station}"`, `${esc(cleanStop(x.name))} <small class="muted">${x.dist < 1000 ? `${Math.round(x.dist / 10) * 10} m` : `${(x.dist / 1000).toFixed(1).replace(".", ",")} km`}</small>`)).join("")}</div>` : ""}
-      ${W.legs.length ? `<p class="muted small">Ankunft dort laut Plan ${hm(W.legs[n - 1].to.plan)}.</p>` : whenPicker("from")}
+      ${W.legs.length ? `<p class="muted small">Ankunft dort laut Plan ${hm(W.legs[n - 1].to.plan)}${arrMs - base >= MIN ? `, heute voraussichtlich ${hm(new Date(arrMs).toISOString())}` : ""}. Züge, die vorher abfahren, sind grau.</p>` : whenPicker("from")}
       ${err}${W.list && W.from > Date.now() + 5 * MIN && !W.legs.length ? `<button class="btn sec" id="earlier">↑ Frühere Fahrten</button>` : ""}
       ${W.list ? kindChips(W.list) : ""}
-      <div id="trains">${W.list ? trainList(kindShown(W.list)) : `<div class="spinner"></div>`}</div>
+      <div id="trains">${W.list ? trainList(kindShown(W.list), arrMs) : `<div class="spinner"></div>`}</div>
       ${W.list ? `<button class="btn sec" id="later">↓ Spätere Fahrten</button>` : ""}${back}`;
     if (!W.legs.length) bindWhen("from", () => { W.list = null; });
     $app.querySelectorAll("[data-nsw]").forEach(b => b.onclick = () => { W.station = W.nearList[+b.dataset.nsw]; W.list = null; render(); });
@@ -4308,14 +4326,18 @@ function renderWizard() {
   }
 
   else if (W.step === "leg") {
-    const tight = W.legs.slice(1).map((l, i) => ({ at: W.legs[i].to.name, gap: Math.round((Date.parse(l.from.plan) - Date.parse(W.legs[i].to.plan)) / MIN) }))
+    // Morgentest 30.12.: oben dieselbe Rechnung wie unten in der Fahrt (mit bekannter Verspätung) – nie „0 Min., ich behalte ihn im Blick“, wenn er nicht klappt
+    const gaps = previewTrip(W.legs).transfers.map(x => ({ at: x.at, gap: x.gap }));
+    const broken = gaps.filter(x => x.gap < 0).sort((a, b) => a.gap - b.gap)[0];
+    const tight = broken ? null : gaps
       // „wie geplant“ aus der Suche: Umstiegszeit ist geprüft
       .filter(x => (MINT > 0 ? x.gap < MINT : W.mode !== "route" && x.gap < 5)).sort((a, b) => a.gap - b.gap)[0];
     funnel("pick");
     $app.innerHTML = `${head.replace(/Teilstrecke \d+|Neue Reise/, "Deine Fahrt")}<h1>Passt das so?</h1>
       <p class="muted small">${new Date(W.legs[0].from.plan).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" })}</p>${askedNote(W.legs)}${W.note ? `<p class="small muted">${esc(W.note)}</p>` : ""}
       ${W.fixNote ? `<p class="small fix-line"><span class="fix-i" data-fixnote role="button" tabindex="0">ⓘ angepasst</span>${W.fixShow ? ` <span class="muted">${esc(W.fixNote)}</span>` : ""}</p>` : W.liveBad ? `<div class="banner warnbox small"><b>${esc(W.liveBad)}.</b> Besser eine andere Verbindung wählen.</div>` : ""}
-      ${tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${Math.max(0, tight.gap)} Min.</b> Ich behalte ihn im Blick.</div>` : ""}
+      ${broken ? `<div class="banner warnbox small"><b>Umstieg in ${esc(cleanStop(broken.at))} klappt nicht:</b> Der Anschluss fährt ${-broken.gap} Min. vor deiner Ankunft ab. Besser eine andere Fahrt wählen.</div>`
+        : tight ? `<div class="banner info small"><b>Knapper Umstieg in ${esc(cleanStop(tight.at))}: ${tight.gap} Min.</b> Ich behalte ihn im Blick.</div>` : ""}
       <div class="card flat chain-card">${timeline(previewTrip(W.legs))}</div>
       ${W.legs.some(l => l.walkAlt) ? `<p class="small muted">${ic("walk", "i-in")} ${W.legs.filter(l => l.walkAlt).map(l => `${esc(nice(l))} bis ${esc(cleanStop(l.to.name))}: geht auch zu Fuß, ca. ${l.walkAlt} Min.`).join(" · ")}</p>` : ""}
       ${W.legs.some(l => l.kept) ? `<p class="small muted">${W.legs.filter(l => l.kept).map(l => esc(nice(l))).join(", ")}: wie bisher</p>` : ""}
@@ -4447,12 +4469,15 @@ function kindChips(list) {
   const sel = new Set(W.kinds || []);
   return `<div class="qrow kinds">${qChip(`data-kind="*" aria-pressed="${!sel.size}"`, "Alle")}${have.map(k => qChip(`data-kind="${k}" aria-pressed="${sel.has(k)}"`, k)).join("")}</div>`;
 }
-function trainList(list) {
+// Ankunft einer Teilstrecke mit bekannter Verspätung (wie in der Fahrt: mindestens Plan + Abfahrtsverspätung)
+function legArrMs(l) { const ms = x => Date.parse(x?.rt || x?.plan); return Math.max(ms(l.to), Date.parse(l.to.plan) + Math.max(0, ms(l.from) - Date.parse(l.from.plan))); }
+function trainList(list, arrMs = 0) {
   if (!list.length) return `<p class="muted">Keine Abfahrten in diesem Zeitraum gefunden.</p>`;
-  return `<ul class="list">${list.map((e, i) => `<li><button data-j="${i}" ${e.cancelled ? "disabled" : ""}><div class="train">
+  const early = e => arrMs > 0 && Date.parse(e.rt || e.plan) < arrMs;   // Morgentest 30.12.: fährt vor der Ankunft ab → klappt nicht
+  return `<ul class="list">${list.map((e, i) => `<li${early(e) ? ` class="too-early"` : ""}><button data-j="${i}" ${e.cancelled ? "disabled" : ""}${early(e) ? ` aria-label="${esc(e.label)} ${hm(e.rt || e.plan)} – fährt vor deiner Ankunft ab"` : ""}><div class="train">
     <span class="t">${hm(e.plan || e.rt)}</span><span class="l">${esc(e.label)}${e.cancelled ? ` <span class="late">fällt aus</span>` : ""}</span>
     <span class="pl">${esc(platWord(e, e.platform))}</span>
-    <span class="d">${e.rt !== e.plan && Date.parse(e.rt) - Date.parse(e.plan) >= MIN ? `${dTag(Math.round((Date.parse(e.rt) - Date.parse(e.plan)) / MIN)).trim()} · ` : ""}${dirText(e)}${e.stop && cleanStop(e.stop.name) !== cleanStop(W.station?.name || "") ? `<br><span class="small muted">ab ${esc(cleanStop(e.stop.name))}</span>` : ""}</span>
+    <span class="d">${e.rt !== e.plan && Date.parse(e.rt) - Date.parse(e.plan) >= MIN ? `${dTag(Math.round((Date.parse(e.rt) - Date.parse(e.plan)) / MIN)).trim()} · ` : ""}${dirText(e)}${e.stop && cleanStop(e.stop.name) !== cleanStop(W.station?.name || "") ? `<br><span class="small muted">ab ${esc(cleanStop(e.stop.name))}</span>` : ""}${early(e) ? `<br><span class="small late">fährt vor deiner Ankunft (${hm(new Date(arrMs).toISOString())}) – klappt nicht</span>` : ""}</span>
   </div></button></li>`).join("")}</ul>`;
 }
 
@@ -5201,6 +5226,7 @@ funnel("open");
 window.addEventListener("appinstalled", () => funnel("install"));
 if (isIOS && standalone) funnel("ios_home");   // iPhone/iPad: zum ersten Mal vom Home-Bildschirm geöffnet (appinstalled gibt es dort nicht)
 try { const c = JSON.parse(localStorage.getItem("rb_trips_cache") || "null"); if (c?.trips?.length && Date.now() - c.at < 12 * 3600e3) { trips = c.trips; loadedAt = c.at; if (navigator.onLine === false) OFFLINE = c.at; render(); } } catch {}
+{ const p0 = pendRead(); if (p0) pendSend(p0, false).catch(() => {}); }   // Löschauftrag vom letzten Mal (App zu früh geschlossen) nachholen
 loadTrips().then(() => { render(); schedule(); takeShared(); checkPush(); syncFavs().then(() => { if (view === "add") render(); }); syncPrefs().then(ch => { if (ch) render(); });
   if (linkCode) setTimeout(() => joinDevice(linkCode), 300);
   if (shareCode) setTimeout(() => takeSharedTrip(shareCode), 300);
