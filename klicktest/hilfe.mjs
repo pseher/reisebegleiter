@@ -40,9 +40,15 @@ export async function ort(p, feld, suche, name) {
 export async function vonNach(p) { await ort(p, "Von", "Berlin", "Berlin Hbf"); await ort(p, "Nach", "Leipzig", "Leipzig Hbf"); }
 export const verbindungen = p => p.locator("main button", { hasText: /ICE \d+/ });
 
-// Fahrt Berlin → Leipzig anlegen; nr = wievielte Verbindung der Liste
+// Fahrt Berlin → Leipzig anlegen; nr = wievielte Verbindung der Liste, "bald" = die nächste, die in 5 bis 90 Min. fährt
+// (die Ansage unterwegs gibt es erst 90 Min. vor der Abfahrt – sonst hängt das Ergebnis von der Uhrzeit des Testlaufs ab)
 export async function fahrtAnlegen(p, nr = 1) {
   await tipp(p, '[data-go="add"]'); await vonNach(p); await tipp(p, "#go");
+  if (nr === "bald") { await verbindungen(p).first().waitFor();
+    const mins = await verbindungen(p).evaluateAll(bs => bs.map(b => { const m = b.innerText.match(/(\d\d):(\d\d)(?: \+(\d+) Min\.)?/); if (!m) return 1e9;
+      const now = new Date(), d = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Berlin" })), t = new Date(d); t.setHours(+m[1], +m[2] + (+m[3] || 0), 0, 0);
+      let x = (t - d) / 60e3; if (x < -120) x += 1440; return x; }));
+    nr = Math.max(0, mins.findIndex(x => x >= 5 && x <= 90)); }
   await tipp(p, verbindungen(p).nth(nr)); await tipp(p, "#done"); await tipp(p, knopf(p, /Weiß ich nicht/)); await p.locator("[data-share]").first().waitFor();
 }
 export async function festerWeg(p, name = "TEST Arbeit") {

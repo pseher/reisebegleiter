@@ -24,11 +24,11 @@ alt("27.12. Leeres Ticket-Feld wird nicht abgeschickt", async p => {
   assert.equal(n, 0); assert.equal(await p.getByText("Passt das so?").count(), 0);
 });
 alt("29.12. Live-Link lässt sich auch kurz vor der Abfahrt beenden (kleine Kopfzeile)", async p => {
-  await fahrtAnlegen(p); await p.locator(".trip-head.slim").waitFor(); await liveTeilen(p);
+  await fahrtAnlegen(p, "bald"); await p.locator(".trip-head.slim").waitFor(); await liveTeilen(p);
   await tipp(p, ".trip-head.slim [data-liveoff]"); await tipp(p, ".dlg [data-yes]"); await p.locator("[data-liveoff]").first().waitFor({ state: "detached" });
 });
 alt("29.12. „Ich bin woanders“ ohne Standort: ehrlicher Hinweis statt Hängenbleiben", async p => {
-  await fahrtAnlegen(p); await tipp(p, knopf(p, "Ich bin woanders"));
+  await fahrtAnlegen(p, "bald"); await tipp(p, knopf(p, "Ich bin woanders"));
   const d = p.locator(".dlg"); await d.waitFor();
   if (/Dein Standort für die Suche/.test(await d.innerText())) { await tipp(p, ".dlg [data-yes]"); }   // kurze Erklärung vorab
   await d.filter({ hasText: "Ohne Erlaubnis für den Standort" }).waitFor(); await tipp(p, ".dlg [data-yes]"); await d.waitFor({ state: "detached" });
