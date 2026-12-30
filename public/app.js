@@ -1331,8 +1331,8 @@ function nextCard(n, t) {
       <button class="btn quiet small-btn" data-caught="${t.id}">Doch erwischt – zurück zum Plan</button></section>`;
   // erst nach der Abfahrt sinnvoll – und nur bis 2 Std. danach
   const since = n.depAt ? Date.now() - Date.parse(n.depAt) : -1, leg = t?.legs?.[n.i];
-  const missBtn = t && t.follow !== true && n.i != null && (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN
-    ? `<button class="link small miss" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen? Neu suchen</button>` : "";
+  const missBtn = t && t.follow !== true && n.i != null && (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN && !CAUGHT.has(caughtKey(t))
+    ? `<button class="link small miss" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen? Neu suchen</button> ${sitBtn(t, n)}` : "";
   if (n.kind === "lost") return `<section class="card next"><div class="k">${n.cancelled ? "Anschluss fällt aus" : "Anschluss verpasst"}</div>
       <div><b>${esc(n.label)}</b> ${n.cancelled ? "fällt aus" : "ist schon weg"}. Bleib in <b>${esc(n.station)}</b>. Deine Möglichkeiten stehen oben und unter „Plan B“.</div></section>`;
   // Teilausfall: dein Zug endet vorher – eine klare Ansage, wo du aussteigst (der gestrichene Halt kommt hier nicht mehr vor)
@@ -1374,7 +1374,9 @@ function bestPick(t, noSame = false) {
   (t.here?.list || []).forEach((a, i) => { if (!(noSame && sameLines(t, a))) cand.push({ a, data: `${t.id}|0|${i}|here` }); });
   if (t.here?.mode !== "now") (t.transfers || []).forEach((x, k) => { if (x.status !== "DONE") (x.alt || []).forEach((a, i) => { if (!(noSame && (isSameWay(t, k, a) || sameLines(t, a)))) cand.push({ a, data: `${t.id}|${k}|${i}` }); }); });
   // nur, was nach dem Übernehmen auch „Läuft“ zeigt (grün) – sonst wählt man und es bleibt gelb
-  const green = cand.filter(c => c.a.green === true), pool = green.length ? green : cand.filter(c => c.a.green !== false);
+  const green = cand.filter(c => c.a.green === true), pool0 = green.length ? green : cand.filter(c => c.a.green !== false);
+  // „Ich bin woanders“: lieber ein knapper Weg als gar keiner (Morgentest 30.12., Dammtor mit 8 Min. Umstiegszeit: alles „knapp“ → „kein Weg“)
+  const pool = pool0.length || t.here?.mode !== "now" ? pool0 : cand;
   const i = bestIdx(pool.map(c => c.a), t.plan.dep);
   return i >= 0 ? pool[i] : null;
 }
@@ -1388,7 +1390,9 @@ function bestCard(t) {
   const away = t.here?.mode === "now", works = !away && (!bad || (bad.status !== "LOST" && bad.gap >= 0)), planArr = Date.parse(t.plan.arr), b0 = bestPick(t, works);
   // Läuft alles: nur ein schnellerer Weg lohnt. Wackelt der Plan (gelb/rot): ein sicherer (grüner) Weg auch, wenn er etwas später ankommt (bis 20 Min.)
   const b = b0 && (!works || (b0.a.green === true && Date.parse(b0.a.arr || b0.a.dep) <= planArr + (bad ? 20 : 1) * MIN)) ? b0 : null;
-  const links = `<div class="an-links"><button class="link small" data-pbmore="${t.id}">Alle Möglichkeiten</button><button class="link small" data-optclose="${t.id}">Schließen</button></div>`;
+  // Morgentest 30.12.: wer doch im geplanten Zug sitzt, kann das sagen – zurück zum Plan (wie „Doch erwischt“)
+  const right = away ? `<button class="link small" data-caught="${t.id}">Ich bin doch richtig – zurück zum Plan</button>` : "";
+  const links = `<div class="an-links">${right}<button class="link small" data-pbmore="${t.id}">Alle Möglichkeiten</button><button class="link small" data-optclose="${t.id}">Schließen</button></div>`;
   if (!b) {
     const sw = bad ? sameWayAlt(t, k) : null, nl = bad ? t.legs[k + 1] : null;
     const pl = sw?.depPl ? (bad.depPl && String(sw.depPl) === String(bad.depPl) ? (isStreet(nl) ? "gleicher Steig" : "gleiches Gleis") : platWord(nl, sw.depPl)) : "";
@@ -1401,7 +1405,7 @@ function bestCard(t) {
   return `<section class="best"><p class="an-k">${works ? "Sicherer so" : "So geht es weiter"}</p>
     <p class="cl-lines">${(a.legs || []).filter(l => !/WALK/i.test(l.mode || "")).map(l => `<span class="cl-l">${esc(nice(l))}</span>`).join(`<span class="cl-sep">›</span>`)}</p>
     <p class="an-sub">${a.walkStart >= 1 ? `${a.walkStart} Min. zu Fuß, dann ` : ""}ab <b>${esc(from)}</b> um <b>${hm(a.dep)}</b>${a.depPl ? ` · ${esc(platWord(l0, a.depPl))}` : ""}</p>
-    <p class="an-sub">an <b>${hm(a.arr || a.dep)}</b>${d >= 2 ? ` · ${d} Min. später als geplant` : d <= -2 ? ` · ${-d} Min. früher` : ""}${a.green === true ? ` · <span class="ok-t">Umstiege entspannt</span>` : ""}</p>
+    <p class="an-sub">an <b>${hm(a.arr || a.dep)}</b>${d >= 2 ? ` · ${d} Min. später als geplant` : d <= -2 ? ` · ${-d} Min. früher` : ""}${a.green === true ? ` · <span class="ok-t">Umstiege entspannt</span>` : a.green === false ? ` · <span class="late">Umstieg knapp</span>` : ""}</p>
     <button class="btn" data-adopt="${b.data}" data-zb="${a.zb ? "1" : ""}" data-adopt-text="${esc(`${a.label}: ab ${from} ${hm(a.dep)}, an ${hm(a.arr || a.dep)}`)}">So fahren</button>${links}</section>`;
 }
 const femLineC = l => /^(S|U)\s?\d/i.test(String(l?.label || "").trim()) || /TRAM|SUBWAY|FERRY|SUBURBAN/i.test(String(l?.mode || "")) || /^(Tram|STR|Fähre)\b/i.test(String(l?.label || "").trim());
@@ -1503,6 +1507,8 @@ function offCard(t) {
 // (sonst den besten anderen Weg) und passt alle Anschlüsse danach an. Keine Antwort: nach 5 Min. weg, es gilt „geklappt“.
 const CAUGHT = (() => { try { return new Set(JSON.parse(localStorage.getItem("rb_caught") || "[]")); } catch { return new Set(); } })();
 const caughtKey = t => `${t.id}|${t.next?.i}|${t.legs[t.next?.i]?.dep?.plan}`;
+// Morgentest 30.12.: „Ich sitze in der S 1“ – bestätigt den Plan, „Doch nicht eingestiegen?“ verschwindet
+const sitBtn = (t, n) => { const l = t.legs?.[n.i]; return l ? `<button class="link small" data-caughtok="${t.id}">Ich sitze ${femLineC(l) ? "in der" : "im"} ${esc(nice(l))} ✓</button>` : ""; };
 function caughtAsk(t) {
   const n = t.next;
   if (!n || !["ride-change", "ride-arrive"].includes(n.kind) || !(n.i >= 1) || t.preview) return null;
@@ -1614,7 +1620,8 @@ function ansageCard(t) {
   const pk = n.kind === "change" && n.i > 0 ? n.i - 1 : n.kind === "ride-change" ? n.i : -1, pv = pk >= 0 ? t.legs[pk] : null, sinceArr = pv ? Date.now() - Date.parse(pv.arr.rt) : -1;
   // Höchstens zwei Links (Mara-Test: vier waren zu viel) – zeitkritische zuerst; „Zurück“ nur, wenn der alte Plan noch erreichbar ist (prüft der Server)
   const links = [
-    (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN ? `<button class="link small" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen?</button>` : "",
+    (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN && !CAUGHT.has(caughtKey(t)) ? `<button class="link small" data-missed="${t.id}|${n.i}">Doch nicht eingestiegen?</button>` : "",
+    (n.kind === "ride-change" || n.kind === "ride-arrive") && since >= 0 && since <= 3 * MIN && !CAUGHT.has(caughtKey(t)) && t.follow !== true ? sitBtn(t, n) : "",
     pv && sinceArr >= 0 && sinceArr <= 4 * MIN && !overOk(t, pk) ? `<button class="link small" data-overshot="${t.id}|${pk}">Nicht ausgestiegen?</button>` : "",
     t.canUndo ? `<button class="link small" data-undo="${t.id}">Zurück zum alten Plan</button>` : t.canFirst ? `<button class="link small" data-undo="${t.id}" data-first="1">Zurück zum alten Plan</button>` : "",
     tone === "watch" || tone === "risk" || tone === "new" ? `<button class="link small" data-optopen="${t.id}">Andere Wege</button>` : "",

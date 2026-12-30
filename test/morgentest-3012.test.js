@@ -44,3 +44,24 @@ test("Abfahrtstafel beim Umsteigen: Züge vor der Ankunft sind grau und beschrif
   assert.match(js, /fährt vor deiner Ankunft \(\$\{hm\(new Date\(arrMs\)\.toISOString\(\)\)\}\) – klappt nicht/);
   assert.match(css, /li\.too-early > button \{ opacity: \.55; \}/);
 });
+
+const rjs = readFileSync(new URL("../src/routines.js", import.meta.url), "utf8");
+test("neuer fester Weg übernimmt keine schon abgefahrene Fahrt", () => {
+  assert.match(rjs, /if \(dep < now - MIN\) continue;/);
+  assert.match(rjs, /if \(Date\.parse\(legs\[0\]\.from\.plan\) < now - MIN\) continue;/);
+});
+
+test("„Ich bin doch richtig“ und „Ich sitze in der …“ sind da", () => {
+  assert.match(js, /away \? `<button class="link small" data-caught="\$\{t\.id\}">Ich bin doch richtig – zurück zum Plan<\/button>`/);
+  const m = js.match(/const sitBtn = \(t, n\) => \{[^\n]*\};/);
+  assert.ok(m);
+  const sit = new Function("esc", "nice", "femLineC", `${m[0]}; return sitBtn;`)(x => x, l => l.label, l => /^S/.test(l.label));
+  assert.match(sit({ id: "t1", legs: [{ label: "S 1" }] }, { i: 0 }), /Ich sitze in der S 1 ✓/);
+  assert.match(sit({ id: "t1", legs: [{ label: "RE 7" }] }, { i: 0 }), /Ich sitze im RE 7 ✓/);
+  assert.match(js, /!CAUGHT\.has\(caughtKey\(t\)\) \? `<button class="link small" data-missed=/, "nach „Ich sitze …“ kein „Doch nicht eingestiegen?“ mehr");
+});
+
+test("„Ich bin woanders“: knapper Weg statt „kein Weg“", () => {
+  assert.match(js, /const pool = pool0\.length \|\| t\.here\?\.mode !== "now" \? pool0 : cand;/);
+  assert.match(js, /a\.green === false \? ` · <span class="late">Umstieg knapp<\/span>`/);
+});
