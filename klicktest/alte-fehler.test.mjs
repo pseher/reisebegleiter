@@ -39,5 +39,5 @@ alt("30.12. „Gelöscht“ ist gelöscht, auch wenn man sofort neu lädt", asyn
   let neu = false; await p.route("**/api/routines/*", r => (r.request().method() === "DELETE" && !neu ? null : r.continue()));
   await festerWeg(p); await wegLoeschen(p); await p.waitForTimeout(500); await p.reload(); neu = true; await p.waitForTimeout(800); await wegeListe(p);
   assert.equal(await p.locator(".rhead", { hasText: "TEST Arbeit" }).count(), 0);
-}, { todo: "wird mit PR #26 repariert – danach diese Markierung löschen" });
+});
 });
