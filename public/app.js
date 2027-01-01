@@ -3792,7 +3792,9 @@ function connList(list) {
       const moved = W.rFrom && R.legs?.[0] && !sameStation(W.rFrom.name || "", R.legs[0].at.name);   // anderer Start: Abfahrt nicht vergleichbar
       return [moved ? "" : Math.abs(dd) < 1 ? "gleiche Abfahrt" : dd < 0 ? `${fmtSpan(-dd)} früher los` : `${fmtSpan(dd)} später los`, Math.abs(da) < 2 ? "gleich am Ziel" : da < 0 ? `${fmtSpan(-da)} früher am Ziel` : `${fmtSpan(da)} später am Ziel`].filter(Boolean).join(" · "); })() : "";
     // Tür zu Tür: große Zahlen ab/bis Adresse, Haltestellenzeiten darunter
-    const wS = (!ph || ph === "none") && c.walkStart >= 1 ? Math.round(c.walkStart) : 0, wE = (!ph || ph === "none") && c.walkEnd >= 1 ? Math.round(c.walkEnd) : 0;
+    // Morgentest 1.1.: am Bahnhof gestartet → große Zeit = Zugabfahrt (gleiche Regel wie withDoors, damit Liste und Fahrt übereinstimmen)
+    const inSt = c.walkStart >= 1 && atDoor(W?.rFrom, first.from, c.walkStart), inStE = c.walkEnd >= 1 && atDoor(W?.rTo, lastL.to, c.walkEnd);
+    const wS = (!ph || ph === "none") && c.walkStart >= 1 && !inSt ? Math.round(c.walkStart) : 0, wE = (!ph || ph === "none") && c.walkEnd >= 1 && !inStE ? Math.round(c.walkEnd) : 0;
     const shw = (iso, m) => new Date(Date.parse(iso) + m * MIN).toISOString(), bigDep = wS ? new Date(leaveAt(tripDep, wS)).toISOString() : tripDep, bigArr = wE ? shw(arr, wE) : arr, bigMins = mins + (wS ? wS + accBuf() : 0) + wE;   // dieselbe Los-Zeit wie in der Fahrt (Morgentest 23.12.)
     const nextDay = !sameDay(Date.parse(bigArr), Date.parse(bigDep)) ? ` <span class="small muted">(${new Date(bigArr).toLocaleDateString("de-DE", { weekday: "short", timeZone: "Europe/Berlin" })})</span>` : "";
     // Reiseband: jede Teilstrecke als Balken in ihrer Länge – Umstiege und Wartezeiten auf einen Blick. Nur mit Umstieg: bei Direktfahrten wäre es ein
@@ -4571,12 +4573,16 @@ const walkM = m => !m || m < 30 ? "" : ` (ca. ${m < 1000 ? `${Math.max(50, Math.
 // Start/Ziel ist der Bahnhof selbst (Morgentest 27.12.: „2 Min. zu Fuß zu Düsseldorf Hbf“, obwohl man dort ankommt)
 const isDoorStop = (p, st) => { if (!p || !st) return false; if (sameStation(p.name, st.name)) return true;
   if (p.lat == null || st.lat == null) return false; const dy = (p.lat - st.lat) * 111e3, dx = (p.lon - st.lon) * 68e3; return Math.hypot(dx, dy) < 150; };
+// Morgentest 1.1. (Peter: Ja): Ist der Start selbst ein Bahnhof oder eine Haltestelle, zählt die Abfahrt des Zuges – ein kurzer Weg im/am Bahnhof
+// (bis 5 Min.) wird nicht als „Los um“ vorgezogen. Gleiches fürs Ziel. Liste und geöffnete Fahrt zeigen so dieselben Zeiten.
+const isStationPlace = p => !!p && !p.here && !p.addr && !p.myPlace && !p.poi && !!(p.eva || p.stop);
+const atDoor = (p, st, w) => isDoorStop(p, st) || (isStationPlace(p) && (+w || 0) <= 5);
 function withDoors(legs, c, from, to) {
   if (!legs?.length || !c) return legs;
   const out = legs.slice(), z = out.length - 1, d = p => (p && p.lat != null && p.lon != null ? { name: p.name, lat: +p.lat, lon: +p.lon } : null), a = d(from), b = d(to);
   const mOf = v => (+v > 0 ? { m: Math.round(+v) } : {});
-  if (a && (c.walkStart || 0) >= 1 && !isDoorStop(a, out[0].from)) out[0] = { ...out[0], walkFrom: { ...a, min: Math.round(c.walkStart), ...mOf(c.walkStartM) } };
-  if (b && (c.walkEnd || 0) >= 1 && !isDoorStop(b, out[z].to)) out[z] = { ...out[z], walk: Math.round(c.walkEnd), walkTo: { ...b, min: Math.round(c.walkEnd), ...mOf(c.walkEndM) } };
+  if (a && (c.walkStart || 0) >= 1 && !atDoor(from, out[0].from, c.walkStart)) out[0] = { ...out[0], walkFrom: { ...a, min: Math.round(c.walkStart), ...mOf(c.walkStartM) } };
+  if (b && (c.walkEnd || 0) >= 1 && !atDoor(to, out[z].to, c.walkEnd)) out[z] = { ...out[z], walk: Math.round(c.walkEnd), walkTo: { ...b, min: Math.round(c.walkEnd), ...mOf(c.walkEndM) } };
   return out;
 }
 async function pickConnection(c) {
