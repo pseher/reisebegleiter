@@ -1386,6 +1386,7 @@ async function api(req, env, url) {
       if (t0 && b.fresh && Date.parse(t0.legs[0].from.plan) - Date.now() > leadOf(r)) { await db.remove(env, "rb_trips", t0.id); await db.update(env, "rb_routines", r.id, { made: [] }); r.made = []; }
       else if (t0) await db.update(env, "rb_trips", t0.id, { state: { ...(t0.state || {}), routine: r.id, rname: r.name } });
       await retire();
+      { const { makeDue } = await import("./routines.js"); await makeDue(env, Date.now()).catch(() => {}); }   // Morgentest 31.12.: siehe unten
       return json(routineView(r), 201);
     }
     const t = await ownTrip(env, dev, String(b.tripId || ""));
@@ -1400,6 +1401,8 @@ async function api(req, env, url) {
     if (b.fresh && dep0 - Date.now() > leadOf(r)) { await db.remove(env, "rb_trips", t.id); await db.update(env, "rb_routines", r.id, { made: [] }); r.made = []; }
     else await db.update(env, "rb_trips", t.id, { state: { ...(t.state || {}), routine: r.id, rname: r.name } });
     await retire();
+    // Morgentest 31.12.: liegt ein Fahrtag schon in der Anlegezeit (z. B. heute früh), die Fahrt gleich anlegen statt erst beim nächsten Minutenlauf
+    { const { makeDue } = await import("./routines.js"); await makeDue(env, Date.now()).catch(() => {}); }
     return json(routineView(r), 201);
   }
   // Regelmäßige Fahrt teilen: Strecke, Tage, Zeit – ohne den eigenen Namen der Fahrt (der kann persönlich sein)

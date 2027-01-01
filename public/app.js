@@ -1148,6 +1148,11 @@ function histBlock(r) {
     <p class="small" style="margin:4px 0 0">${esc(parts)}${why ? `<br><span class="muted">Kritisch ${esc(why)}.</span>` : ""}</p>
     ${h.tip ? `<p class="small explain" style="margin:6px 0 0">Hier wird es oft eng. Mit einer Verbindung früher wärst du entspannter – unter „Zeit oder Strecke ändern“.</p>` : ""}</div>`;
 }
+// Morgentest 31.12.: „schon angelegt“ nur, wenn es die Fahrt für den nächsten Fahrtag wirklich gibt – nicht nur, weil die Uhrzeit dafür spricht
+function routineMade(r) {
+  const nx = r.next; if (!nx) return false;
+  return trips.some(t => t.active !== false && t.routine === r.id && t.legs?.[0]?.dep?.plan && new Date(Date.parse(t.legs[0].dep.plan)).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }) === nx.date);
+}
 function routineRow(r) {
   const open = R_OPEN === r.id, nx = r.next, tm = r.week ? `${weekWord(r.week)} ${weekText(r.week)}` : r.win ? `${r.win[0]}–${r.win[1]}` : r.arrBy ? `Ankunft bis ${r.arrBy} (ab ${r.dep})` : r.dep;
   const nextTxt = nx ? `${dateWord(nx.date)}${nx.arrBy ? "," : ""} ${r.win ? tm : nx.arrBy ? `Ankunft ${nx.arrBy}` : r.week ? `ab ${nx.time || hm(nx.at)}` : hm(nx.at)}` : "";
@@ -1159,7 +1164,7 @@ function routineRow(r) {
       <span class="small">${state}${off}${esc(histShort(r.hist))}</span></span>${chevI(open)}</button><button class="rshare" data-rshare="${r.id}" aria-label="„${esc(r.name)}“ teilen" title="Teilen">${ic("share")}</button></div>
     ${open ? `<div class="rbody">
       ${histBlock(r)}
-      ${nx && !r.paused ? `<p class="small explain">Am Fahrtag lege ich die Fahrt ${leadTxt(r)} vorher selbst an – du musst nichts tun. ${Date.parse(nx.at) - leadMs(r) <= Date.now() ? `Die Fahrt ${esc(nextTxt)} ist schon angelegt, du findest sie auf der Startseite.` : `Nächste: ${esc(nextTxt)}, Überwachung ab ${hm(new Date(Date.parse(nx.at) - leadMs(r)).toISOString())}.`}${r.win ? " Im Zeitfenster schlage ich dir die passenden Fahrten vor; die erste nehme ich, wenn du nichts wählst." : ""}${r.week ? " Die passende Verbindung suche ich an jedem Tag neu." : ""}</p>` : ""}
+      ${nx && !r.paused ? `<p class="small explain">Am Fahrtag lege ich die Fahrt ${leadTxt(r)} vorher selbst an – du musst nichts tun. ${Date.parse(nx.at) - leadMs(r) > Date.now() ? `Nächste: ${esc(nextTxt)}, Überwachung ab ${hm(new Date(Date.parse(nx.at) - leadMs(r)).toISOString())}.` : routineMade(r) ? `Die Fahrt ${esc(nextTxt)} ist schon angelegt, du findest sie auf der Startseite.` : `Die Fahrt ${esc(nextTxt)} lege ich in den nächsten Minuten an, dann steht sie auf der Startseite.`}${r.win ? " Im Zeitfenster schlage ich dir die passenden Fahrten vor; die erste nehme ich, wenn du nichts wählst." : ""}${r.week ? " Die passende Verbindung suche ich an jedem Tag neu." : ""}</p>` : ""}
       ${r.week ? `<p class="small muted" style="margin:0 0 2px">Wochenplan (${r.week.mode === "arr" ? "Ankunft bis" : "Abfahrt ab"})</p>
       <table class="week-tab">${DOW.map((nm, i) => r.week.t[i + 1] ? `<tr><td style="padding-right:12px"><b>${nm}</b></td><td>${esc(r.week.t[i + 1])}</td></tr>` : "").join("")}</table>` : `
       <p class="small muted" style="margin:0 0 2px">${r.win ? "Zeitfenster (Abfahrt)" : "Verbindung"}</p>

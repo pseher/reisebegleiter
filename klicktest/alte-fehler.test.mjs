@@ -40,4 +40,15 @@ alt("30.12. „Gelöscht“ ist gelöscht, auch wenn man sofort neu lädt", asyn
   await festerWeg(p); await wegLoeschen(p); await p.waitForTimeout(500); await p.reload(); neu = true; await p.waitForTimeout(800); await wegeListe(p);
   assert.equal(await p.locator(".rhead", { hasText: "TEST Arbeit" }).count(), 0);
 });
+alt("31.12. Fester Weg sagt „schon angelegt“ nur, wenn es die Fahrt wirklich gibt", async p => {
+  await festerWeg(p);
+  // Nächster Fahrtag liegt schon in der Anlegezeit, die Fahrt gibt es aber (noch) nicht – wie im Morgentest nach dem Ticket-Import
+  await p.route("**/api/routines", async r => { if (r.request().method() !== "GET") return r.continue(); const res = await r.fetch(); const list = await res.json();
+    const at = new Date(Date.now() + 20 * 60e3), date = at.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+    await r.fulfill({ response: res, json: list.map(x => ({ ...x, paused: false, next: { date, at: at.toISOString() } })) }); });
+  await p.route("**/api/trips", async r => { if (r.request().method() !== "GET") return r.continue(); const res = await r.fetch(); await r.fulfill({ response: res, json: (await res.json()).filter(t => !t.routine) }); });
+  await wegeListe(p); await tipp(p, p.locator(".rhead", { hasText: "TEST Arbeit" }));
+  const t = await p.locator(".rrow.open").innerText();
+  assert.doesNotMatch(t, /schon angelegt/); assert.match(t, /lege ich in den nächsten Minuten an/);
+});
 });
