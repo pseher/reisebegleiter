@@ -306,12 +306,15 @@ const door = p => (p && p.lat != null && p.lon != null ? { name: String(p.name |
 const fold0 = n => String(n || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/hauptbahnhof/g, "hbf").replace(/[^a-z0-9äöüß]/g, "");
 export const atStop = (p, st) => { if (!p || !st) return false; if (p.name && fold0(p.name) === fold0(st.name)) return true;
   if (p.lat == null || st.lat == null) return false; return Math.hypot((p.lat - st.lat) * 111e3, (p.lon - st.lon) * 68e3) < 150; };
+// Morgentest 1.1. (Peter: Ja): Start/Ziel ist ein Bahnhof oder eine Haltestelle → bis 5 Min. Weg nicht als Fußweg vorziehen (wie im Client)
+const isStationPlace = p => !!p && !p.here && !p.addr && !p.myPlace && !p.poi && !!(p.eva || p.stop);
+const atDoor = (p, st, w) => atStop(door(p), st) || (isStationPlace(p) && (+w || 0) <= 5);
 export function withDoors(legs, c, from, to) {
   if (!legs?.length || !c) return legs;
   const out = legs.slice(), z = out.length - 1, a = door(from), b = door(to);
   const mOf = v => (Number.isFinite(+v) && +v > 0 ? { m: Math.min(20000, Math.round(+v)) } : {});
-  if (a && (c.walkStart || 0) >= 1 && !atStop(a, out[0].from)) out[0] = { ...out[0], walkFrom: { ...a, min: Math.min(60, Math.round(c.walkStart)), ...mOf(c.walkStartM) } };
-  if (b && (c.walkEnd || 0) >= 1 && !atStop(b, out[z].to)) out[z] = { ...out[z], walk: Math.min(60, Math.round(c.walkEnd)), walkTo: { ...b, min: Math.min(60, Math.round(c.walkEnd)), ...mOf(c.walkEndM) } };
+  if (a && (c.walkStart || 0) >= 1 && !atDoor(from, out[0].from, c.walkStart)) out[0] = { ...out[0], walkFrom: { ...a, min: Math.min(60, Math.round(c.walkStart)), ...mOf(c.walkStartM) } };
+  if (b && (c.walkEnd || 0) >= 1 && !atDoor(to, out[z].to, c.walkEnd)) out[z] = { ...out[z], walk: Math.min(60, Math.round(c.walkEnd)), walkTo: { ...b, min: Math.min(60, Math.round(c.walkEnd)), ...mOf(c.walkEndM) } };
   return out;
 }
 export async function resolveConnection(env, legs) {

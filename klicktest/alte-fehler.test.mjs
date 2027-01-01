@@ -1,7 +1,7 @@
 // Klicktests: Fehler aus Kiras Morgentests, die nicht wiederkommen dürfen. Das Datum nennt den Morgentest.
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { start, tipp, knopf, vonNach, fahrtAnlegen, festerWeg, wegLoeschen, wegeListe, liveTeilen } from "./hilfe.mjs";
+import { start, tipp, knopf, vonNach, verbindungen, fahrtAnlegen, festerWeg, wegLoeschen, wegeListe, liveTeilen } from "./hilfe.mjs";
 
 let S; before(async () => { S = await start(); }); after(() => S?.ende());
 describe("Alte Fehler", { concurrency: 3 }, () => {
@@ -50,5 +50,15 @@ alt("31.12. Fester Weg sagt „schon angelegt“ nur, wenn es die Fahrt wirklich
   await wegeListe(p); await tipp(p, p.locator(".rhead", { hasText: "TEST Arbeit" }));
   const t = await p.locator(".rrow.open").innerText();
   assert.doesNotMatch(t, /schon angelegt/); assert.match(t, /lege ich in den nächsten Minuten an/);
+});
+alt("1.1. Start am Bahnhof: große Zeit ist die Zugabfahrt, Liste und Fahrt zeigen dasselbe", async p => {
+  // Wie Frankfurt Hbf im Morgentest: die Suche meldet ein paar Minuten Weg bis zum Gleis
+  await p.route("**/api/connections?*", async r => { const res = await r.fetch(); const j = await res.json();
+    const add = c => ({ ...c, walkStart: 4, legs: c.legs.map((l, i) => i ? l : { ...l, from: { ...l.from, name: "TEST Europaplatz", lat: (l.from.lat || 52.525) + 0.005 } }) }); await r.fulfill({ response: res, json: Array.isArray(j) ? j.map(add) : { ...j, connections: (j.connections || []).map(add) } }); });
+  await tipp(p, '[data-go="add"]'); await vonNach(p); await tipp(p, "#go"); await verbindungen(p).first().waitFor();
+  const b = verbindungen(p).first(), big = (await b.locator(".t").innerText()).match(/\d\d:\d\d/)[0], row = await b.innerText();
+  assert.match(row, new RegExp(`ab [^\\n]*${big}`), `große Zeit ${big} ist nicht die Zugabfahrt: ${row}`);
+  assert.doesNotMatch(row, /Min\. zu Fuß/);
+  await tipp(p, b); assert.doesNotMatch(await p.locator("main").innerText(), /Los um/);
 });
 });

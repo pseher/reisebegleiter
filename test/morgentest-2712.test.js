@@ -33,7 +33,7 @@ test("Fußweg: Ziel ist der Ankunftsbahnhof selbst → kein „2 Min. zu Fuß zu
   const legs = [{ label: "ICE 1", from: { name: "Köln Hbf", plan: "x" }, to: st }];
   assert.equal(withDoors(legs, { walkEnd: 2 }, null, { name: "Düsseldorf Hbf", lat: 51.2199, lon: 6.7944 })[0].walkTo, undefined);
   assert.ok(withDoors(legs, { walkEnd: 9 }, null, { name: "Königsallee 1", lat: 51.2260, lon: 6.7790 })[0].walkTo);
-  assert.match(js, /isDoorStop\(b, out\[z\]\.to\)/);
+  assert.match(js, /!atDoor\(to, out\[z\]\.to, c\.walkEnd\)/);   // seit 1.1.: isDoorStop in atDoor
   assert.match(js, /z\.walkTo && !sameStation\(z\.walkTo\.name, z\.arr\.name\)/);
 });
 
