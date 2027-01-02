@@ -38,7 +38,8 @@ export async function ort(p, feld, suche, name) {
   await tipp(p, p.locator(".pk-row", { hasText: name }).first()); await p.locator("#pkQ").waitFor({ state: "detached" });
 }
 export async function vonNach(p) { await ort(p, "Von", "Berlin", "Berlin Hbf"); await ort(p, "Nach", "Leipzig", "Leipzig Hbf"); }
-export const verbindungen = p => p.locator("main button", { hasText: /ICE \d+/ });
+// ohne den Hinweis „Verspäteter Zug noch erreichbar: ICE …“ (auch ein Knopf) – sonst tippt der Test je nach Uhrzeit den Hinweis statt der Verbindung an
+export const verbindungen = p => p.locator("main button:not(.late-hint)", { hasText: /ICE \d+/ });
 
 // Fahrt Berlin → Leipzig anlegen; nr = wievielte Verbindung der Liste, "bald" = die nächste, die in 5 bis 90 Min. fährt
 // (die Ansage unterwegs gibt es erst 90 Min. vor der Abfahrt – sonst hängt das Ergebnis von der Uhrzeit des Testlaufs ab)
