@@ -61,4 +61,18 @@ alt("1.1. Start am Bahnhof: große Zeit ist die Zugabfahrt, Liste und Fahrt zeig
   assert.doesNotMatch(row, /Min\. zu Fuß/);
   await tipp(p, b); assert.doesNotMatch(await p.locator("main").innerText(), /Los um/);
 });
+alt("2.1. Abfahrtstafel: ein verspäteter Zug zeigt Sollzeit und heutige Abfahrt – auch nach dem Antippen", async p => {
+  // Wie die S 6 in Köln: planmäßig früh, heute 30 Min. später
+  await p.route("**/api/departures?*", async r => { const res = await r.fetch(); const l = await res.json();
+    if (l[0]) l[0] = { ...l[0], rt: new Date(Date.parse(l[0].plan) + 30 * 60e3).toISOString() };
+    await r.fulfill({ response: res, json: l }); });
+  await tipp(p, '[data-go="add"]'); await tipp(p, "#byTrain");
+  await p.locator("main input").first().fill("Berlin"); await tipp(p, p.locator("main button", { hasText: "Berlin Hbf" }).first());
+  const erste = p.locator("[data-j]").first(); await erste.waitFor();
+  const zeile = await erste.innerText(), soll = zeile.match(/\d\d:\d\d/)[0];
+  assert.match(zeile, /heute \d\d:\d\d/, `Verspätung in der Tafel nicht zu sehen: ${zeile}`);
+  await tipp(p, erste);
+  const kopf = await p.locator(".picked-train").innerText();
+  assert.match(kopf, new RegExp(`planmäßig ${soll}`)); assert.match(kopf, /heute 30 Min\. später, ab \d\d:\d\d/);
+});
 });

@@ -4313,7 +4313,7 @@ function renderWizard() {
 
   else if (W.step === "exit" && W.train.tripId) {
     const tr = W.train;
-    $app.innerHTML = `${head}<h1>Wo steigst du aus?</h1><p class="muted">${esc(tr.label)} ab ${hm(tr.rt)}${tr.stop ? ` · ${esc(cleanStop(tr.stop.name))}` : ""}${tr.platform ? ` · ${esc(platWord(tr, tr.platform))}` : ""}</p>
+    $app.innerHTML = `${head}<h1>Wo steigst du aus?</h1><p class="muted picked-train">${pickedTrain(tr)}${tr.stop ? ` · ${esc(cleanStop(tr.stop.name))}` : ""}${tr.platform ? ` · ${esc(platWord(tr, tr.platform))}` : ""}</p>
       ${err}<div>${W.tripStops ? `<ul class="list">${W.tripStops.map((s, i) => `<li><button data-ts="${i}"><b>${esc(s.name)}</b> <span class="small muted">an ${hm(s.plan)}</span></button></li>`).join("") || `<li><p class="muted">Keine Halte bekannt.</p></li>`}</ul>` : `<div class="spinner"></div>`}</div>${back}`;
     if (!W.tripStops) api(`/api/tripstops?trip=${encodeURIComponent(tr.tripId)}&after=${encodeURIComponent(tr.plan)}`)
       .then(l => { W.tripStops = l; }).catch(e => { W.tripStops = []; W.error = e.message; }).then(render);
@@ -4329,7 +4329,7 @@ function renderWizard() {
 
   else if (W.step === "exit") {
     const tr = W.train, stops = [...tr.via.filter(v => v.name), ...tr.direction.filter(d => d.name && !tr.via.some(v => v.eva === d.eva))];
-    $app.innerHTML = `${head}<h1>Wo steigst du aus?</h1><p class="muted">${esc(tr.label)} ab ${hm(tr.rt)}${tr.platform ? `, ${esc(platWord(tr, tr.platform))}` : ""}</p>
+    $app.innerHTML = `${head}<h1>Wo steigst du aus?</h1><p class="muted picked-train">${pickedTrain(tr)}${tr.platform ? `, ${esc(platWord(tr, tr.platform))}` : ""}</p>
       ${err}<ul class="list">${stops.map((s, i) => `<li><button data-s="${i}">${esc(s.name)}</button></li>`).join("") || `<li><p class="muted">Keine Halte bekannt.</p></li>`}</ul>
       <p class="small muted">Dein Bahnhof fehlt? Suche ihn:</p>
       <input type="search" id="q2" placeholder="Ausstiegsbahnhof" autocomplete="off"><ul class="list" id="res2"></ul>${back}`;
@@ -4485,11 +4485,15 @@ function kindChips(list) {
 }
 // Ankunft einer Teilstrecke mit bekannter Verspätung (wie in der Fahrt: mindestens Plan + Abfahrtsverspätung)
 function legArrMs(l) { const ms = x => Date.parse(x?.rt || x?.plan); return Math.max(ms(l.to), Date.parse(l.to.plan) + Math.max(0, ms(l.from) - Date.parse(l.from.plan))); }
+// Morgentest 2.1.: In der Tafel stand die S 6 „06:38“, nach dem Antippen „ab 07:08“ – derselbe Zug, 30 Min. zu spät, aber das fiel nicht auf.
+// Deshalb: Verspätung ab 5 Min. in der Liste gut sichtbar („heute 07:08“) und nach dem Antippen Sollzeit + heutige Zeit klar bestätigen.
+const lateMin = e => (e?.rt && e?.plan ? Math.round((Date.parse(e.rt) - Date.parse(e.plan)) / MIN) : 0);
+const pickedTrain = tr => { const d = lateMin(tr); return d >= 1 ? `${esc(tr.label)} · planmäßig ${hm(tr.plan)} – <span class="late">heute ${d} Min. später, ab ${hm(tr.rt)}</span>` : `${esc(tr.label)} ab ${hm(tr.rt || tr.plan)}`; };
 function trainList(list, arrMs = 0) {
   if (!list.length) return `<p class="muted">Keine Abfahrten in diesem Zeitraum gefunden.</p>`;
   const early = e => arrMs > 0 && Date.parse(e.rt || e.plan) < arrMs;   // Morgentest 30.12.: fährt vor der Ankunft ab → klappt nicht
   return `<ul class="list">${list.map((e, i) => `<li${early(e) ? ` class="too-early"` : ""}><button data-j="${i}" ${e.cancelled ? "disabled" : ""}${early(e) ? ` aria-label="${esc(e.label)} ${hm(e.rt || e.plan)} – fährt vor deiner Ankunft ab"` : ""}><div class="train">
-    <span class="t">${hm(e.plan || e.rt)}</span><span class="l">${esc(e.label)}${e.cancelled ? ` <span class="late">fällt aus</span>` : ""}</span>
+    <span class="t">${hm(e.plan || e.rt)}${lateMin(e) >= 5 && !e.cancelled ? `<br><small class="late">heute ${hm(e.rt)}</small>` : ""}</span><span class="l">${esc(e.label)}${e.cancelled ? ` <span class="late">fällt aus</span>` : ""}</span>
     <span class="pl">${esc(platWord(e, e.platform))}</span>
     <span class="d">${e.rt !== e.plan && Date.parse(e.rt) - Date.parse(e.plan) >= MIN ? `${dTag(Math.round((Date.parse(e.rt) - Date.parse(e.plan)) / MIN)).trim()} · ` : ""}${dirText(e)}${e.stop && cleanStop(e.stop.name) !== cleanStop(W.station?.name || "") ? `<br><span class="small muted">ab ${esc(cleanStop(e.stop.name))}</span>` : ""}${early(e) ? `<br><span class="small late">fährt vor deiner Ankunft (${hm(new Date(arrMs).toISOString())}) – klappt nicht</span>` : ""}</span>
   </div></button></li>`).join("")}</ul>`;
